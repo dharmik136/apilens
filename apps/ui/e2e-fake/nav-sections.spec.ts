@@ -1,6 +1,7 @@
 // Nav sections and cross-links (#998) against the fake identity (e2e-fake/fake-identity.ts): the
-// rail lists Incidents with its open count, then the areas that hold the pages; the top bar names the
-// page and the open incidents on a phone, and Alert rules links to the Notification channels.
+// rail lists Incidents with its open count, then the areas that hold the pages, with Access and
+// Project settings at its foot; the top bar names the page and the open incidents on a phone, and
+// Alert rules links to the Notification channels.
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
@@ -24,14 +25,16 @@ async function release(sections: Record<string, boolean>) {
 
 test.afterEach(() => release({}));
 
-test("the rail lists Incidents with its open count, then the pages by area", async ({ page }) => {
+test("the rail lists Incidents with its open count, the pages by area, then Access and Project settings", async ({ page }) => {
   await release({ incidents: true });
   await openIncidents(page, 2);
   await signIn(page, "/project/shop/traffic");
   const pages = page.getByRole("complementary", { name: "Sidebar" }).getByRole("navigation", { name: "Pages" });
   // Folded to icons until hovered, which shows the pages of the open area.
   await pages.hover();
+  await expect(pages.getByRole("button", { name: "API" })).toHaveAttribute("aria-expanded", "true");
   await expect(pages.getByRole("link")).toHaveText([/Incidents\s*2/, "Explore", "Traffic"]);
+  await expect(page.locator(".rl-foot").getByRole("link")).toHaveText(["Access", "Project settings"]);
   await page.screenshot({ path: test.info().outputPath("rail-sections.png") });
 });
 

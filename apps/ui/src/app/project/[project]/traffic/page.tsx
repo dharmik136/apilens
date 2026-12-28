@@ -7,7 +7,7 @@ import { TrafficView } from "@/components/traffic/traffic";
 import { TrafficMenu } from "@/components/traffic/menu";
 import { getContext, getSession } from "@/lib/auth/server";
 import { can } from "@/lib/capabilities";
-import { visibleEnvironments } from "@/lib/environments";
+import { pickerCounts, visibleEnvironments } from "@/lib/environments";
 import {
   type CallOptions,
   type ConsumersList,
@@ -110,6 +110,7 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
     read<{ views: SavedView[] | null }>(next, (o) => identity().listSavedViews(project, "endpoints", o)),
   ]);
   const facetValues = (f: RequestFacets | null) => (f === null ? null : (f.values ?? []));
+  const envValues = facetValues(envCounts);
 
   return (
     <AppShell
@@ -142,7 +143,7 @@ export default async function TrafficPage({ params, searchParams }: { params: Pr
         methods={methods === null ? null : (methods.values ?? [])}
         consumers={facetValues(consumerCounts)}
         statuses={facetValues(statusCounts)}
-        envCounts={facetValues(envCounts)}
+        envCounts={envValues && pickerCounts(envValues, envs?.environments ?? [], q.env)}
         appCounts={facetValues(appCounts)}
         views={savedViews === null ? null : (savedViews.views ?? [])}
         userId={context.user.id}

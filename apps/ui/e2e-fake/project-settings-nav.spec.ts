@@ -1,5 +1,5 @@
 // Project settings section nav (#800) against the fake identity (e2e-fake/fake-identity.ts): the
-// sections in order, keyboard movement, `aria-current`, the page title, the select on narrow
+// sections in order, keyboard movement, `aria-current`, the page title, the menu drawer on narrow
 // screens and the 404 for unknown sections. No email is sent.
 import { type Page, expect, test } from "@playwright/test";
 
@@ -20,14 +20,14 @@ async function signIn(page: Page, next: string, capabilities: string[] = ADMIN) 
 
 const sectionNav = (page: Page) => page.getByRole("navigation", { name: "Project settings" });
 
-const ALL = ["General", "Environments", "SDK setup", "Capture", "Privacy", "Retention", "Ingest health", "Usage", "Notification channels", "Detectors", "Health checks", "Integrations", "Danger zone"];
+const ALL = ["General", "Environments", "SDK setup", "Capture", "Privacy", "Retention", "Ingest health", "Usage", "Notification channels", "Health checks", "Integrations", "Danger zone"];
 
 test("lists the sections in order, grouped, with the current one marked", async ({ page }) => {
   await signIn(page, "/project/shop/settings/privacy");
   const nav = sectionNav(page);
   await expect(nav.getByRole("link")).toHaveText(ALL);
   for (const group of ["Project", "Data", "Alerting", "More"]) await expect(nav.getByRole("list", { name: group })).toBeVisible();
-  await expect(nav.getByRole("list", { name: "Alerting" }).getByRole("link")).toHaveText(["Notification channels", "Detectors", "Health checks"]);
+  await expect(nav.getByRole("list", { name: "Alerting" }).getByRole("link")).toHaveText(["Notification channels", "Health checks"]);
   await expect(nav.getByRole("link", { name: "Privacy" })).toHaveAttribute("aria-current", "page");
   await expect(nav.locator("[aria-current]")).toHaveCount(1);
   await expect(nav.getByRole("link", { name: "API keys" })).toHaveCount(0);
@@ -73,21 +73,27 @@ test("the danger zone is listed only with project.delete", async ({ page }) => {
   await expect(sectionNav(page).getByRole("link")).toHaveText(ALL.filter((s) => s !== "Danger zone"));
 });
 
-test("a select replaces the nav on narrow screens", async ({ page }) => {
+test("on a narrow screen the sections are in the menu drawer", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, "/project/shop/settings/retention");
-  await expect(sectionNav(page)).toBeHidden();
-  const pick = page.getByRole("combobox", { name: "Section" });
-  await expect(pick).toHaveValue("retention");
-  await pick.selectOption({ label: "Health checks" });
-  await page.waitForURL((url) => url.pathname === "/project/shop/settings/health-checks");
+  const nav = sectionNav(page);
+  await expect(nav).toBeHidden();
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await expect(nav.getByRole("link", { name: "Retention" })).toBeInViewport();
+  await expect(nav.getByRole("link", { name: "Retention" })).toHaveAttribute("aria-current", "page");
+  // Picking a section opens it and closes the drawer.
+  await nav.getByRole("link", { name: "Integrations" }).click();
+  await page.waitForURL((url) => url.pathname === "/project/shop/settings/integrations");
+  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Integrations" })).toBeVisible();
+  await expect(nav).toBeHidden();
 });
 
-test("unknown and nested sections are 404", async ({ page }) => {
+test("unknown and nested sections are 404, and so is a project the user cannot see", async ({ page }) => {
   await signIn(page, "/project/shop/settings");
-  for (const path of ["/project/shop/settings/general", "/project/shop/settings/privacy/x"]) {
+  for (const path of ["/project/shop/settings/general", "/project/shop/settings/privacy/x", "/project/nope/settings"]) {
     const res = await page.goto(path);
-    expect(res?.status()).toBe(404);
+    expect(res?.status(), path).toBe(404);
+    await expect(page.getByRole("heading", { level: 1, name: "That page doesn’t exist." })).toBeVisible();
   }
 });
 

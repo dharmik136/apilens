@@ -2,7 +2,8 @@
 // which seeds shop with five environments: production, staging and canary with data, an empty
 // preview and a hidden qa-legacy (`/__fake/environments` resets them). Covers the four states,
 // add, reorder, colour, mark as production, hide, remove (refused with the reason, and allowed),
-// the Traffic picker following the order and hidden state, and the viewer's read-only list.
+// Traffic's filter bar and Environment select following the order and hidden state, and the
+// viewer's read-only list.
 // No email is sent.
 import { type Page, expect, test } from "@playwright/test";
 
@@ -29,6 +30,14 @@ async function signIn(page: Page, capabilities: string[] = EDITOR, next = ENVS) 
 const ordered = (page: Page) => page.getByRole("list", { name: "Environments in order" });
 const row = (page: Page, name: string) => page.getByRole("listitem").filter({ has: page.getByRole("heading", { name, exact: true }) });
 const status = (page: Page) => page.getByRole("status").first();
+
+/** The environments Traffic's filter bar offers, none of them picked yet. */
+async function trafficPicker(page: Page) {
+  await page.goto("/project/shop/traffic?env=all");
+  await page.getByRole("combobox", { name: "Filter traffic" }).click();
+  await page.getByRole("listbox", { name: "Fields" }).getByRole("option", { name: "Environment", exact: true }).click();
+  return page.getByRole("listbox", { name: "Environment values" }).getByRole("option");
+}
 
 test.beforeEach(async () => {
   await post("/__fake/environments", {});
@@ -90,9 +99,7 @@ test("reorders with the move buttons, and Traffic's picker follows the order wit
   await page.reload();
   await expect(ordered(page).getByRole("heading")).toHaveText(["canary", "production", "staging", "preview"]);
 
-  await page.goto("/project/shop/traffic");
-  const picker = page.getByRole("combobox", { name: "Environment" });
-  await expect(picker.locator("option")).toHaveText(["All environments", "canary", "production", "staging", "preview"]);
+  await expect(await trafficPicker(page)).toHaveText(["canary", "production", "staging", "preview"]);
 });
 
 test("marks an environment as production and picks its colour by name", async ({ page }) => {
@@ -118,13 +125,42 @@ test("hides an environment, which leaves Traffic's picker, and shows it again", 
   await expect(ordered(page).getByRole("heading")).toHaveText(["production", "staging", "canary"]);
   await expect(page.getByText("Hidden environments 2")).toBeVisible();
 
-  await page.goto("/project/shop/traffic");
-  await expect(page.getByRole("combobox", { name: "Environment" }).locator("option")).toHaveText(["All environments", "production", "staging", "canary"]);
+  await expect(await trafficPicker(page)).toHaveText(["production", "staging", "canary"]);
 
   await page.goto(ENVS);
   await page.getByText("Hidden environments 2").click();
   await row(page, "preview").getByRole("button", { name: "Show preview" }).click();
   await expect(ordered(page).getByRole("heading")).toHaveText(["production", "staging", "canary", "preview"]);
+});
+
+test("a hidden environment that still receives data is not in Traffic's Environment select", async ({ page }) => {
+  // Two requests in production, one in staging and one in qa-legacy, which is hidden.
+  const rows = ["production", "production", "staging", "qa-legacy"].map((environment, i) => ({
+    timestamp: new Date(Date.now() - (i + 1) * 60_000).toISOString(),
+    app_id: "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
+    method: "GET",
+    path: "/orders",
+    raw_path: "/orders",
+    status_code: 200,
+    response_time_ms: 42,
+    environment,
+  }));
+  await post("/__fake/requests", { project: "shop", rows, environments: ["production", "staging"] });
+  try {
+    await signIn(page, EDITOR, "/project/shop/traffic");
+    const options = page.getByRole("dialog", { name: "Environments" }).getByRole("list", { name: "Environments" });
+    await page.getByRole("button", { name: "Environment: production" }).click();
+    await expect(options.locator(".exs-name")).toHaveText(["production", "staging"]);
+    await expect(options.locator(".exs-count")).toHaveText(["2", "1"]);
+
+    // A link to it still works, and names it with its count.
+    await page.goto("/project/shop/traffic?env=qa-legacy");
+    await page.getByRole("button", { name: "Environment: qa-legacy" }).click();
+    await expect(options.locator(".exs-name")).toHaveText(["qa-legacy", "production", "staging"]);
+    await expect(options.locator(".exs-count")).toHaveText(["1", "2", "1"]);
+  } finally {
+    await post("/__fake/requests", { project: "shop", rows: null });
+  }
 });
 
 test("refuses to remove an environment with data, explains why and offers Hide", async ({ page }) => {

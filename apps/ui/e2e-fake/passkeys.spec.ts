@@ -72,8 +72,11 @@ test("adds a passkey from the empty state and names it", async ({ page }) => {
 
   // The same authenticator cannot hold a second passkey for the account (excludeCredentials).
   await card(page).getByRole("button", { name: "Add a passkey" }).click();
-  await expect(card(page).getByRole("status")).toHaveText("This authenticator already holds a passkey for your account.");
+  const refused = card(page).getByRole("alert");
+  await expect(refused).toHaveText("This authenticator already holds a passkey for your account.");
   await expect(rows(page)).toHaveCount(1);
+  await refused.getByRole("button", { name: "Dismiss" }).click();
+  await expect(refused).toHaveCount(0);
 });
 
 test("lists passkeys with their authenticator, dates and synced badge", async ({ page }) => {
