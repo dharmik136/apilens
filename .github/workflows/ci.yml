@@ -440,6 +440,18 @@ jobs:
           fi
           # git grep exits 1 for "no match"; anything else means the check itself failed.
           [ "$status" -eq 1 ]
+      # There is no hosted dashboard or API either: a reader who follows one hands over a key.
+      - name: No doc sends readers to an upstream dashboard or API
+        run: |
+          status=0
+          git grep -nIiE '(ingest|api|app)[.]apilens[.]ai' -- \
+            apps/docs 'packages/*/README.md' packages/action-release \
+            ':!apps/docs/content/(blog)/releases/alpha-1-launch.mdx' || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "::error::These lines name an upstream host. Use example.com hosts, and link to /self-host/install for the dashboard."
+            exit 1
+          fi
+          [ "$status" -eq 1 ]
 
   sdk-install-commands:
     name: Printed SDK install commands

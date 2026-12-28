@@ -77,7 +77,7 @@ dependencies.
 
 | Value | What it is | Where to find it |
 |-------|-----------|------------------|
-| `apiKey` | **Project-level** key. One key works for every app in the project — the server derives the project from the key. | Project → API keys, in the [dashboard](https://app.apilens.ai). |
+| `apiKey` | **Project-level** key. One key works for every app in the project — the server derives the project from the key. | Project → API keys, in your dashboard. |
 | `baseUrl` | **Your ingest URL**, e.g. `https://ingest.example.com/v1`. There is no default: without it the SDK sends nothing and logs one warning. Falls back to env `APILENS_BASE_URL`. | Project settings → SDK setup, in your dashboard. |
 | `appId` | *Optional.* Name of the app (service) you're instrumenting, e.g. `"orders-api"` or `"Orders API"` — the server normalizes it to a slug and creates apps it hasn't seen. Falls back to env `APILENS_APP_ID`, then `OTEL_SERVICE_NAME`; with none set, data goes to the project's default app. | Any name you choose, or the app's page in the dashboard. |
 
@@ -1435,6 +1435,6 @@ against the Python SDK's.
 
 - Documentation — https://apilens.ai/docs
 - Email — hello@apilens.ai
-- Issues — https://github.com/apilens/apilens/issues
+- Issues — https://github.com/dharmik136/apilens/issues
 
 MIT licensed.

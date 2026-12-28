@@ -27,7 +27,7 @@ jobs:
 
       # ... build and deploy ...
 
-      - uses: apilens/apilens/packages/action-release@main
+      - uses: dharmik136/apilens/packages/action-release@main-sandbox
         with:
           api-key: ${{ secrets.APILENS_API_KEY }}
           ingest-url: https://ingest.example.com # your APILens ingest URL

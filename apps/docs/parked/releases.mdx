@@ -93,7 +93,7 @@ init({
 
 ## GitHub Action
 
-`apilens/apilens/packages/action-release` records the release with the commits
+`dharmik136/apilens/packages/action-release` records the release with the commits
 since the previous one, and a deploy when you name an environment.
 
 ```yaml
@@ -104,7 +104,7 @@ steps:
 
   # ... build and deploy ...
 
-  - uses: apilens/apilens/packages/action-release@main
+  - uses: dharmik136/apilens/packages/action-release@main-sandbox
     with:
       api-key: ${{ secrets.APILENS_API_KEY }}
       ingest-url: https://ingest.example.com # your ingest URL
