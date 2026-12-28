@@ -73,8 +73,8 @@ test("sign-up → verify → Welcome → organization → first project", async 
   await page.getByRole("button", { name: "Create project" }).click();
   await at(page, /^\/project\/e2e-api-[\w-]+\/connect$/);
 
-  // Onboarding is finished: Welcome offers the organization, not a second one.
+  // Onboarding is finished: Welcome sends the user on to their organizations (lib/onboarding.ts).
   await page.goto("/onboarding/welcome");
-  await expect(page.getByRole("heading", { name: `Welcome to ${org}` })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Create organization" })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/organizations$/);
+  await expect(page.getByRole("link", { name: org })).toBeVisible();
 });
