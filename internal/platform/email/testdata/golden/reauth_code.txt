@@ -19,4 +19,4 @@ Review sessions: https://app.example.com/settings/sessions
 --
 You're getting this because a signed-in session asked to confirm a security change.
 Security settings: https://app.example.com/settings/security
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

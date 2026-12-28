@@ -1,9 +1,9 @@
-// Drill-down from analytics to Explore (#977, decision D3 of #963) against the fake identity
-// (e2e-fake/fake-identity.ts): the Traffic table's 4xx, 5xx and p95 cells, its status-chart bars,
-// Endpoint detail's View requests, the Errors status rows and the Performance p95 tile each open
-// Explore with the matching filters, carrying the range, environment and app. Explore answers what
-// `/__fake/requests` seeded, filtered by method, route template, status, app and time window as
-// the API does, so a route template from analytics finds its requests. No email is sent here.
+// Drill-down from Traffic to Explore (#977, decision D3 of #963) against the fake identity
+// (e2e-fake/fake-identity.ts): the endpoints table's rows and its 4xx, 5xx and p95 cells each open
+// Explore on exactly the requests they count, with the range, the window picked on the chart and
+// every filter. Explore answers what `/__fake/requests` seeded, filtered by method, route template,
+// status, app and time window as the API does, so a route template from analytics finds its
+// requests. No email is sent here.
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
@@ -56,12 +56,29 @@ const ROWS = [
   row(4, { status_code: 404, consumer_id: "c_beta", consumer_name: "" }),
 ];
 
-const grid = (page: Page) => page.getByRole("grid", { name: "Requests" });
 /** The raw URLs the Explore log lists, in order. */
-const loggedPaths = (page: Page) => grid(page).locator(".ex-spacer [role=row] [role=gridcell]:nth-child(4)");
+const loggedPaths = (page: Page) => page.getByRole("grid", { name: "Requests" }).locator(".exl-body [role=row] .exl-cell--path bdi");
 
-/** The page's search params as an object, for comparing a link's filters. */
-const paramsOf = (href: string) => Object.fromEntries(new URL(href, "http://x").searchParams);
+/** Waits for Explore and returns the scope it opened with; it leaves out its default range, 24h. */
+async function exploreScope(page: Page) {
+  await page.waitForURL((url) => url.pathname === "/project/shop/explore" && url.searchParams.has("filter"));
+  const p = new URL(page.url()).searchParams;
+  return { range: p.get("range"), from: p.get("from"), to: p.get("to"), filters: p.getAll("filter") };
+}
+
+const SUMMARY = { from: "", to: "", requests: 4000, client_errors: 40, server_errors: 40, error_rate: 0.02, p50_ms: 30, p95_ms: 300, p99_ms: 900, requests_per_minute: 2.7, apdex: 0.95 };
+const POINTS = [0, 1, 2, 3].map((i) => ({ ts: bucket(i), requests: 1000, client_errors: 10, server_errors: 10, p95_ms: 300 }));
+const ORDERS = { method: "GET", path: "/orders/{id}", app_id: SHOP_APP, requests: 3000, client_errors: 30, server_errors: 40, error_rate: 0.023, p50_ms: 31, p95_ms: 220.4, apdex: 0.97 };
+const CHARGE = { method: "POST", path: "/charge", app_id: BILLING_APP, requests: 1000, client_errors: 10, server_errors: 0, error_rate: 0.01, p50_ms: 400, p95_ms: 1820, apdex: 0.6 };
+
+/** Opens Traffic of production with `query`, over the two apps' endpoints. */
+async function openTraffic(page: Page, query: string) {
+  await post("/__fake/apps", { apps: [{ id: SHOP_APP, slug: "shop", name: "Shop" }, { id: BILLING_APP, slug: "billing", name: "Billing" }] });
+  await post("/__fake/traffic", { project: "shop", envs: { production: { summary: SUMMARY, points: POINTS, endpoints: [ORDERS, CHARGE] } } });
+  await signIn(page, `/project/shop/traffic?${query}`);
+}
+/** The endpoints table's row of `path`. */
+const rowOf = (page: Page, path: string) => page.getByRole("table", { name: "Endpoints" }).locator("tbody tr").filter({ hasText: path });
 
 test.beforeEach(async () => {
   await post("/__fake/requests", { project: "shop", rows: ROWS });
@@ -71,121 +88,115 @@ test.afterEach(async () => {
   await post("/__fake/requests", { project: "shop", rows: null });
   await post("/__fake/traffic", { project: "shop", envs: {} });
   await post("/__fake/apps", { apps: [] });
-  await post("/__fake/endpoint", { project: "shop", method: "GET", path: "/orders/{id}", tabs: {} });
-  await post("/__fake/errors", { project: "shop", buckets: [], requests: [], rows: [] });
-  await post("/__fake/performance", { project: "shop" });
 });
 
-test("Traffic: 4xx, 5xx and p95 cells open the row's requests in Explore, in the page's range, environment and app", async ({ page }) => {
-  await post("/__fake/apps", { apps: [{ id: SHOP_APP, slug: "shop", name: "Shop" }, { id: BILLING_APP, slug: "billing", name: "Billing" }] });
-  const points = [0, 1, 2, 3].map((i) => ({ ts: bucket(i), requests: 1000, client_errors: 10, server_errors: 2, p95_ms: 300 }));
-  const summary = { from: "", to: "", requests: 4000, client_errors: 40, server_errors: 8, error_rate: 0.012, p50_ms: 30, p95_ms: 300, p99_ms: 900, requests_per_minute: 2.7, apdex: 0.95 };
-  const endpoints = [
-    { method: "GET", path: "/orders/{id}", app_id: SHOP_APP, requests: 3000, client_errors: 30, server_errors: 6, error_rate: 0.012, p50_ms: 31, p95_ms: 220.4, apdex: 0.97 },
-    { method: "POST", path: "/charge", app_id: BILLING_APP, requests: 1000, client_errors: 10, server_errors: 0, error_rate: 0.01, p50_ms: 400, p95_ms: 1820, apdex: 0.6 },
-  ];
-  await post("/__fake/traffic", { project: "shop", envs: { production: { summary, points, endpoints } } });
-  await signIn(page, "/project/shop/traffic?range=6h&env=production");
-
-  const table = page.getByRole("table", { name: "Endpoints" });
-  const orders = table.locator("tbody tr").filter({ hasText: "/orders/{id}" });
-  const scope = { range: "6h", env: "production", app: SHOP_APP, method: "GET", path: "/orders/{id}" };
-  await expect(orders.getByRole("link", { name: "30 4xx responses in Explore" })).toHaveAttribute("href", /\/shop\/explore\?/);
-  expect(paramsOf((await orders.getByRole("link", { name: /4xx responses/ }).getAttribute("href")) ?? "")).toEqual({ ...scope, status: "4xx" });
-  expect(paramsOf((await orders.getByRole("link", { name: /5xx responses/ }).getAttribute("href")) ?? "")).toEqual({ ...scope, status: "5xx" });
-  expect(paramsOf((await orders.getByRole("link", { name: /^p95 220 ms/ }).getAttribute("href")) ?? "")).toEqual({ ...scope, latency_min: "220" });
-  // A row of another app opens that app's requests.
-  const charge = table.locator("tbody tr").filter({ hasText: "/charge" });
-  expect(paramsOf((await charge.getByRole("link", { name: /4xx responses/ }).getAttribute("href")) ?? "")).toEqual({ ...scope, app: BILLING_APP, method: "POST", path: "/charge", status: "4xx" });
-  // No 5xx: nothing to open.
-  await expect(charge.getByRole("link", { name: /5xx responses/ })).toHaveCount(0);
+test("4xx, 5xx and p95 cells open the row's requests in Explore, in the page's range, environment and app", async ({ page }) => {
+  await openTraffic(page, "range=6h&env=production");
+  const orders = rowOf(page, "/orders/{id}");
+  const scope = { range: "6h", from: null, to: null };
 
   // The route template matches in Explore: the 4xx of every /orders/<id> of Shop, not /charge.
-  await orders.getByRole("link", { name: /4xx responses/ }).click();
-  await page.waitForURL(/\/shop\/explore\?/);
+  await orders.getByRole("link", { name: "30 4xx responses in Explore" }).click();
+  expect(await exploreScope(page)).toEqual({ ...scope, filters: ["env:eq:production", `app:eq:${SHOP_APP}`, "method:eq:GET", "status:eq:4xx", "path:eq:/orders/{id}"] });
   await expect(loggedPaths(page)).toHaveText(["/orders/1001", "/orders/1004"]);
-});
-
-test("Traffic: a status-chart bar opens its bucket's requests in Explore, by click or Enter", async ({ page }) => {
-  const points = [0, 1, 2, 3].map((i) => ({ ts: bucket(i), requests: 1000, client_errors: 10, server_errors: 2, p95_ms: 300 }));
-  const summary = { from: "", to: "", requests: 4000, client_errors: 40, server_errors: 8, error_rate: 0.012, p50_ms: 30, p95_ms: 300, p99_ms: 900, requests_per_minute: 2.7, apdex: 0.95 };
-  await post("/__fake/traffic", { project: "shop", envs: { production: { summary, points, endpoints: [] } } });
-  await signIn(page, "/project/shop/traffic?range=24h&env=production");
-
-  const chart = page.getByRole("group", { name: /Requests by status.*Press Enter to see a bucket’s requests in Explore/ });
-  await chart.focus();
-  await page.keyboard.press("Home");
-  await page.keyboard.press("ArrowRight");
-  await expect(chart.locator(".ct-tip")).toContainText("Click to see these requests in Explore");
-  await page.keyboard.press("Enter");
-  await page.waitForURL(/\/shop\/explore\?/);
-  expect(paramsOf(page.url())).toEqual({ range: "24h", env: "production", from: "2026-11-05T10:15:00Z", to: "2026-11-05T10:30:00Z" });
 
   await page.goBack();
-  const box = page.getByRole("group", { name: /Requests by status/ });
-  const r = await box.boundingBox();
-  if (!r) throw new Error("no chart");
-  // The last of four buckets: as wide as the one before it.
-  await page.mouse.move(r.x + r.width * 0.9, r.y + r.height / 2);
-  // The page is rendered again after Back: click once hovering shows the bucket's tooltip, so the
-  // click lands on a chart that handles it (a click before then went nowhere, #1040).
-  await expect(box.locator(".ct-tip")).toContainText("Click to see these requests in Explore");
-  await page.mouse.click(r.x + r.width * 0.9, r.y + r.height / 2);
-  await page.waitForURL(/\/shop\/explore\?/);
-  expect(paramsOf(page.url())).toEqual({ range: "24h", env: "production", from: "2026-11-05T10:45:00Z", to: "2026-11-05T11:00:00Z" });
+  await orders.getByRole("link", { name: "40 5xx responses in Explore" }).click();
+  expect(await exploreScope(page)).toEqual({ ...scope, filters: ["env:eq:production", `app:eq:${SHOP_APP}`, "method:eq:GET", "status:eq:5xx", "path:eq:/orders/{id}"] });
+  await expect(loggedPaths(page)).toHaveText(["/orders/1002"]);
+
+  // A row of another app opens that app's requests; without 5xx there is nothing to open.
+  await page.goBack();
+  const charge = rowOf(page, "/charge");
+  await expect(charge.getByRole("link", { name: /5xx responses/ })).toHaveCount(0);
+  await charge.getByRole("link", { name: "10 4xx responses in Explore" }).click();
+  expect(await exploreScope(page)).toEqual({ ...scope, filters: ["env:eq:production", `app:eq:${BILLING_APP}`, "method:eq:POST", "status:eq:4xx", "path:eq:/charge"] });
+  await expect(loggedPaths(page)).toHaveText(["/charge"]);
 });
 
-test("Endpoint detail: View requests opens the endpoint in Explore with its scope", async ({ page }) => {
-  const points = [0, 1].map((i) => ({ ts: bucket(i), requests: 10, successful: 8, client_errors: 2, server_errors: 0 }));
-  await post("/__fake/endpoint", {
-    project: "shop",
-    method: "GET",
-    path: "/orders/{id}",
-    tabs: { requests: { summary: { requests: 20, successful: 16, client_errors: 4, server_errors: 0, requests_per_minute: 0.1 }, points, consumers: [] } },
+test("the p95 cell opens the requests at p95 or slower", async ({ page }) => {
+  await openTraffic(page, `range=7d&env=production&app=${SHOP_APP}`);
+  await rowOf(page, "/orders/{id}").getByRole("link", { name: "p95 220 ms: requests at p95 or slower in Explore" }).click();
+  expect(await exploreScope(page)).toEqual({
+    range: "7d",
+    from: null,
+    to: null,
+    filters: ["env:eq:production", `app:eq:${SHOP_APP}`, "method:eq:GET", "path:eq:/orders/{id}", "latency:gt:220"],
   });
-  await signIn(page, "/project/shop/endpoints/GET/%2Forders%2F%7Bid%7D?range=6h&env=production&status=4xx&consumer=c_acme");
-
-  const view = page.getByRole("link", { name: "View requests" });
-  expect(paramsOf((await view.getAttribute("href")) ?? "")).toEqual({ range: "6h", env: "production", method: "GET", status: "4xx", path: "/orders/{id}", consumer_id: "c_acme" });
-  // The status chart's bars open their bucket in the same scope.
-  await expect(page.getByRole("group", { name: /Requests by status.*Press Enter/ })).toBeVisible();
-
-  await view.click();
-  await page.waitForURL(/\/shop\/explore\?/);
-  await expect(loggedPaths(page)).toHaveText(["/orders/1001"]);
+  await expect(loggedPaths(page)).toHaveText(["/orders/1002"]);
 });
 
-test("Errors: a status code's responses open in Explore", async ({ page }) => {
-  const buckets = [0, 1].map(bucket);
-  await post("/__fake/errors", {
-    project: "shop",
-    buckets,
-    requests: [1000, 1000],
-    rows: [
-      { method: "GET", path: "/orders/{id}", status_code: 404, bucket: 0, count: 12 },
-      { method: "GET", path: "/orders/{id}", status_code: 503, bucket: 1, count: 3 },
-    ],
-  });
-  await signIn(page, "/project/shop/errors?range=24h&env=all");
-
-  const statuses = page.getByRole("table", { name: "Error status codes" });
-  const link = statuses.getByRole("link", { name: "12 404 responses in Explore" });
-  expect(paramsOf((await link.getAttribute("href")) ?? "")).toEqual({ range: "24h", status: "404" });
-  await link.click();
-  await page.waitForURL(/\/shop\/explore\?/);
-  await expect(loggedPaths(page)).toHaveText(["/orders/1001", "/charge", "/orders/1004"]);
-});
-
-test("Performance: the p95 tile opens the requests at p95 or slower", async ({ page }) => {
-  const latency = {
-    summary: { requests: 100, avg_ms: 48, max_ms: 900, p50_ms: 31, p75_ms: 64, p90_ms: 140, p95_ms: 412.6, p99_ms: 800 },
-    points: [0, 1].map((i) => ({ ts: bucket(i), requests: 50, p50_ms: 30, p75_ms: 60, p95_ms: 400 })),
-    histogram: [],
+test("a window picked on the chart, by Enter, click or drag, narrows Traffic and goes along to Explore", async ({ page }) => {
+  await post("/__fake/requests", { project: "shop", rows: [...ROWS, row(5, { status_code: 404, timestamp: "2026-11-05T10:20:00Z" })] });
+  await openTraffic(page, "range=24h&env=production");
+  const plot = page.getByRole("group", { name: /^Requests over time: / });
+  const item = page.getByRole("menu", { name: "Selected range" }).getByRole("menuitem", { name: "Filter requests to selected range" });
+  const picked = async () => {
+    await page.waitForURL((url) => url.pathname === "/project/shop/traffic" && url.searchParams.has("from"));
+    return Object.fromEntries(new URL(page.url()).searchParams);
   };
-  await post("/__fake/apps", { apps: [{ id: SHOP_APP, slug: "shop", name: "Shop" }, { id: BILLING_APP, slug: "billing", name: "Billing" }] });
-  await post("/__fake/performance", { project: "shop", latency, samples_ms: [100], endpoints: [], slowest: [] });
-  await signIn(page, `/project/shop/performance?range=7d&env=production&app=${SHOP_APP}`);
+  /** Back on the whole range, once the chart shows it again and answers (#1040). */
+  const whole = async () => {
+    await expect(plot).toHaveAttribute("aria-label", /4,000 requests from 10:00 to 11:00 UTC$/);
+    await expect(plot).toHaveAttribute("data-measured", /^\d+$/);
+  };
 
-  const p95 = page.getByRole("link", { name: /^p95 413 ms: requests at p95 or slower in Explore$/ });
-  expect(paramsOf((await p95.getAttribute("href")) ?? "")).toEqual({ range: "7d", env: "production", app: SHOP_APP, latency_min: "412" });
+  await whole();
+  await plot.focus();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(item).toBeFocused();
+  await page.keyboard.press("Enter");
+  const second = { from: "2026-11-05T10:15:00Z", to: "2026-11-05T10:30:00Z" };
+  expect(await picked()).toEqual({ range: "24h", env: "production", ...second });
+
+  // The number counts that window only, and so does Explore.
+  await expect(plot).not.toHaveAttribute("aria-label", /4,000 requests/);
+  await rowOf(page, "/orders/{id}").getByRole("link", { name: /4xx responses in Explore/ }).click();
+  expect(await exploreScope(page)).toEqual({ range: null, ...second, filters: ["env:eq:production", `app:eq:${SHOP_APP}`, "method:eq:GET", "status:eq:4xx", "path:eq:/orders/{id}"] });
+  await expect(loggedPaths(page)).toHaveText(["/orders/1005"]);
+
+  const at = async (share: number) => {
+    const r = await plot.boundingBox();
+    if (!r) throw new Error("no chart");
+    return [r.x + r.width * share, r.y + r.height / 2] as const;
+  };
+  // A click takes one bar: the last of four, as wide as the one before it.
+  await page.goto("/project/shop/traffic?range=24h&env=production");
+  await whole();
+  await page.mouse.click(...(await at(0.9)));
+  await item.click();
+  expect(await picked()).toEqual({ range: "24h", env: "production", from: "2026-11-05T10:45:00Z", to: "2026-11-05T11:00:00Z" });
+
+  // A drag takes every bar it crosses.
+  await page.goto("/project/shop/traffic?range=24h&env=production");
+  await whole();
+  await page.mouse.move(...(await at(0.1)));
+  await page.mouse.down();
+  await page.mouse.move(...(await at(0.4)), { steps: 5 });
+  await page.mouse.up();
+  await item.click();
+  expect(await picked()).toEqual({ range: "24h", env: "production", from: "2026-11-05T10:00:00Z", to: "2026-11-05T10:30:00Z" });
+});
+
+test("an endpoint's row opens its requests in Explore with its scope, the consumer too", async ({ page }) => {
+  await openTraffic(page, "range=6h&env=production&status=4xx&consumer=c_beta");
+  await rowOf(page, "/orders/{id}").getByRole("link", { name: "/orders/{id}", exact: true }).click();
+  expect(await exploreScope(page)).toEqual({
+    range: "6h",
+    from: null,
+    to: null,
+    filters: ["env:eq:production", `app:eq:${SHOP_APP}`, "method:eq:GET", "status:eq:4xx", "path:eq:/orders/{id}", "consumer:eq:c_beta"],
+  });
+  await expect(loggedPaths(page)).toHaveText(["/orders/1004"]);
+});
+
+test("under a status filter an error count opens only the codes it counts", async ({ page }) => {
+  await post("/__fake/requests", { project: "shop", rows: [...ROWS, row(6, { status_code: 500 })] });
+  await openTraffic(page, "range=6h&env=production&status=4xx,503");
+  await rowOf(page, "/orders/{id}").getByRole("link", { name: /5xx responses in Explore/ }).click();
+  expect((await exploreScope(page)).filters).toEqual(["env:eq:production", `app:eq:${SHOP_APP}`, "method:eq:GET", "status:eq:503", "path:eq:/orders/{id}"]);
+  // The 503, not the 500.
+  await expect(loggedPaths(page)).toHaveText(["/orders/1002"]);
 });

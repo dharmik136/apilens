@@ -74,6 +74,17 @@ describe("legacyRedirect", () => {
     expect(legacyRedirect("/project/Not_A_Slug/changes", "")).toBeNull();
   });
 
+  it("moves Project settings › API keys to Access, keeping the query", () => {
+    expect(legacyRedirect("/project/shop/settings/keys", "")).toBe("/project/shop/access/keys");
+    expect(legacyRedirect("/project/shop/settings/keys", "?page=2&per=50")).toBe("/project/shop/access/keys?page=2&per=50");
+    expect(legacyRedirect("/shop/settings/keys", "?page=2")).toBe("/project/shop/access/keys?page=2");
+    expect(legacyRedirect("/project/shop/settings/keys/x", "")).toBeNull();
+    expect(legacyRedirect("/project/shop/settings", "")).toBeNull();
+    expect(legacyRedirect("/project/shop/settings/privacy", "")).toBeNull();
+    expect(legacyRedirect("/project/shop/access/keys", "?page=2")).toBeNull();
+    expect(legacyRedirect("/project/Not_A_Slug/settings/keys", "")).toBeNull();
+  });
+
   it("maps the old organization settings to the new organization pages", () => {
     expect(legacyRedirect("/orgs/acme/settings", "")).toBe("/org/acme/general");
     expect(legacyRedirect("/orgs/acme/settings", "?deleted=shop")).toBe("/org/acme/general?deleted=shop");

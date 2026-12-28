@@ -9,7 +9,8 @@
  *   failures in a row turn that collector off. Nothing ever throws into the app.
  * - The sampler measures its own cost (`sampler_cost_us`) and doubles its
  *   interval (up to 8x) while one sample costs more than 0.1 % of a core over
- *   the interval, coming back down once it is cheap again.
+ *   the interval, coming back down once it is cheap again. The first sample is
+ *   reported but not judged: it runs cold while the app starts.
  * - A wall-clock jump of more than twice the interval (a Lambda / Cloud Run
  *   freeze) flags the window `freeze_gap` and re-baselines the rate
  *   collectors, so frozen time never dilutes CPU.
@@ -102,6 +103,7 @@ export class ResourceSampler {
   private policyMinMs = 0;
   private policyDisabled = new Set<string>();
   private backoff = 1;
+  private warmedUp = false;
   private lastWall?: number;
   private lastSampleAt?: number;
   private lastSlowAt?: number;
@@ -310,7 +312,12 @@ export class ResourceSampler {
     const cost = Math.max((this.now() - t0) * 1000, 0);
     this.n += 1;
     this.costUs += cost;
-    this.adjustBackoff(cost);
+    // The first sample runs cold code while the app starts, a cost that does not come back:
+    // judging it would start the app at twice its interval.
+    if (this.warmedUp) {
+      this.adjustBackoff(cost);
+    }
+    this.warmedUp = true;
   }
 
   private fail(slot: Slot): void {

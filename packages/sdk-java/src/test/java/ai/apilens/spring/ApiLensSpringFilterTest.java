@@ -13,6 +13,8 @@ import ai.apilens.ApiLensClientTest.IngestServer;
 import ai.apilens.RequestInfo;
 import ai.apilens.ResponseInfo;
 import ai.apilens.SampleDecision;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletResponse;
@@ -658,6 +660,17 @@ class ApiLensSpringFilterTest {
         capturedIp(ApiLensSpringOptions.builder().captureIp(false).anonymizeIp(true).build()));
   }
 
+  /** Proxies repeat the client address in headers, so the IP options cover those too. */
+  @Test
+  void ipOptionsCoverCapturedForwardingHeaders() throws Exception {
+    assertForwardingHeaders(
+        ApiLensSpringOptions.builder().build(), "203.0.113.42, 198.51.100.7", "for=203.0.113.42");
+    assertForwardingHeaders(
+        ApiLensSpringOptions.builder().captureIp(false).build(), "[redacted]", "[redacted]");
+    assertForwardingHeaders(
+        ApiLensSpringOptions.builder().anonymizeIp(true).build(), "203.0.113.0, 198.51.100.0", "[redacted]");
+  }
+
   @Test
   void propertiesMapIpPrivacyToSpringOptions() {
     ApiLensProperties properties = new ApiLensProperties();
@@ -706,6 +719,40 @@ class ApiLensSpringFilterTest {
       int start = body.indexOf("\"ip_address\"");
       return body.substring(start, body.indexOf(',', start));
     }
+  }
+
+  private static void assertForwardingHeaders(
+      ApiLensSpringOptions options, String forwardedFor, String forwarded) throws Exception {
+    try (IngestServer server = IngestServer.start()) {
+      ApiLensClient client = testClient(server);
+      MockHttpServletRequest request = new MockHttpServletRequest("GET", "/orders");
+      request.addHeader("X-Forwarded-For", "203.0.113.42");
+      request.addHeader("X-Forwarded-For", "198.51.100.7");
+      request.addHeader("Forwarded", "for=203.0.113.42");
+      new ApiLensSpringFilter(client, options).doFilter(request, new MockHttpServletResponse(), (req, res) -> {
+        ((HttpServletResponse) res).setHeader("X-Forwarded-For", "203.0.113.42, 198.51.100.7");
+        ((HttpServletResponse) res).setHeader("Forwarded", "for=203.0.113.42");
+      });
+      client.flushAll();
+      client.shutdown(false);
+      assertSentForwardingHeaders(server, forwardedFor, forwarded);
+    }
+  }
+
+  /**
+   * The one record sent has these forwarding headers, in the request and in the response. The full
+   * address is nowhere else in what was sent unless it is in them.
+   */
+  static void assertSentForwardingHeaders(IngestServer server, String forwardedFor, String forwarded)
+      throws Exception {
+    JsonNode record = ApiLensWebFilterE2ETest.records(server, "raw_path").get(0);
+    for (String field : List.of("request_headers", "response_headers")) {
+      JsonNode headers = new ObjectMapper().readTree(record.get(field).asText());
+      assertEquals(forwardedFor, headers.get("x-forwarded-for").asText(), field);
+      assertEquals(forwarded, headers.get("forwarded").asText(), field);
+    }
+    String sent = String.join("\n", server.bodies());
+    assertEquals(forwardedFor.contains("203.0.113.42"), sent.contains("203.0.113.42"), sent);
   }
 
   private static int count(String haystack, String needle) {

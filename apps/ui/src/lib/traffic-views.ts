@@ -5,9 +5,9 @@
 import type { SavedView } from "./identity";
 import { type TrafficState, parseTrafficQuery, trafficHref } from "./traffic";
 
-/** The search params a view keeps for `q`: the URL's, without the view. */
+/** The search params a view keeps for `q`: the URL's, without the view and the table's order. */
 export function trafficStateQuery(q: TrafficState): string {
-  const url = trafficHref("x", { ...q, view: "" });
+  const url = trafficHref("x", { ...q, view: "", sort: undefined });
   const at = url.indexOf("?");
   return at < 0 ? "" : url.slice(at + 1);
 }

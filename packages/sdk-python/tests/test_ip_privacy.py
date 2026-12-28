@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 
 import pytest
@@ -14,6 +15,7 @@ from apilens.client._capture import (
     apply_ip_policy,
     capture_response,
 )
+from apilens.client._sanitize import Redactor, serialize_headers
 
 
 @pytest.fixture(autouse=True)
@@ -129,3 +131,118 @@ def test_capture_response_anonymize_ip():
 
 def test_capture_response_capture_ip_false():
     assert _captured_ip(capture_ip=False) == ""
+
+
+# ── Captured forwarding headers ─────────────────────────────────────────────
+#
+# Proxies repeat the client address in headers, so the options cover those too.
+# test_ip_headers_cross_sdk.py has the names and values; the tests here are
+# about every place that captures request or response headers.
+
+FORWARDING_HEADERS = {
+    "x-forwarded-for": "203.0.113.42, 2001:db8:85a3:8d3::1",
+    "x-real-ip": "203.0.113.42",
+    "cf-connecting-ip": "203.0.113.42",
+    "forwarded": "for=203.0.113.42",
+}
+
+ip_options = pytest.mark.parametrize(
+    "options, expected_ip, expected_headers",
+    [
+        ({"capture_ip": True, "anonymize_ip": False}, "203.0.113.42", FORWARDING_HEADERS),
+        ({"capture_ip": False, "anonymize_ip": False}, "", dict.fromkeys(FORWARDING_HEADERS, "[redacted]")),
+        (
+            {"capture_ip": True, "anonymize_ip": True},
+            "203.0.113.0",
+            {
+                "x-forwarded-for": "203.0.113.0, 2001:db8:85a3::",
+                "x-real-ip": "203.0.113.0",
+                "cf-connecting-ip": "203.0.113.0",
+                "forwarded": "[redacted]",
+            },
+        ),
+    ],
+    ids=["defaults", "capture_ip=False", "anonymize_ip=True"],
+)
+
+# A failed request that sampling had dropped takes its headers at the end.
+sampling = pytest.mark.parametrize("status, sample_rate", [(200, 1.0), (500, 0.0)], ids=["sampled", "failed"])
+
+
+def _assert_sent(client, expected_ip: str, expected_headers: dict[str, str]) -> None:
+    (record,) = client.records
+    assert record["ip_address"] == expected_ip
+    for headers in (record["request_headers"], record["response_headers"]):
+        sent = json.loads(headers)
+        assert {name: sent[name] for name in FORWARDING_HEADERS} == expected_headers
+    if expected_ip != "203.0.113.42":
+        assert "203.0.113.42" not in repr((client.records, client.logs, client.spans))
+
+
+@sampling
+@ip_options
+def test_ip_options_cover_captured_headers(
+    harness, make_stub_client, options, expected_ip, expected_headers, status, sample_rate
+):
+    client, _ = harness.request(
+        client=make_stub_client(**options),
+        headers=FORWARDING_HEADERS,
+        response_headers=FORWARDING_HEADERS,
+        status=status,
+        sample_rate=sample_rate,
+    )
+    _assert_sent(client, expected_ip, expected_headers)
+
+
+urlpatterns: list = []
+
+
+@sampling
+@ip_options
+def test_ip_options_cover_captured_headers_django(
+    monkeypatch, make_stub_client, options, expected_ip, expected_headers, status, sample_rate
+):
+    django = pytest.importorskip("django")
+    from django.conf import settings
+    from django.http import HttpResponse
+    from django.test import RequestFactory
+
+    if not settings.configured:
+        settings.configure(
+            DEBUG=False,
+            ALLOWED_HOSTS=["*"],
+            ROOT_URLCONF=__name__,
+            APILENS_API_KEY="apilens_test",
+            APILENS_APP_ID="orders-api",
+        )
+        django.setup()
+
+    import apilens.django as apilens_django
+
+    client = make_stub_client(**options)
+    monkeypatch.setattr(apilens_django, "_client_singleton", client)
+    monkeypatch.setattr(settings, "APILENS_CAPTURE_SPANS", False, raising=False)
+    monkeypatch.setattr(settings, "APILENS_SAMPLE_RATE", sample_rate, raising=False)
+    environ = {"HTTP_" + name.upper().replace("-", "_"): value for name, value in FORWARDING_HEADERS.items()}
+    middleware = apilens_django.ApiLensDjangoMiddleware(
+        lambda request: HttpResponse("ok", status=status, headers=FORWARDING_HEADERS)
+    )
+    middleware(RequestFactory().get("/orders", **environ))
+    _assert_sent(client, expected_ip, expected_headers)
+
+
+def test_env_wins_over_code_for_captured_headers(monkeypatch):
+    config = ApiLensConfig(api_key="k", capture_ip=True, anonymize_ip=False)
+    monkeypatch.setenv("APILENS_ANONYMIZE_IP", "true")
+    assert json.loads(serialize_headers({"X-Real-IP": "203.0.113.42"}, config=config)) == {"x-real-ip": "203.0.113.0"}
+    monkeypatch.setenv("APILENS_CAPTURE_IP", "false")
+    assert json.loads(serialize_headers({"X-Real-IP": "203.0.113.42"}, config=config)) == {"x-real-ip": "[redacted]"}
+
+
+def test_header_pattern_of_the_app_still_redacts_the_whole_value():
+    sent = serialize_headers(
+        {"X-Forwarded-For": "203.0.113.42, 198.51.100.7"},
+        redactor=Redactor(headers=[r"^x-forwarded-for$"]),
+        config=ApiLensConfig(api_key="k", anonymize_ip=True),
+    )
+    assert json.loads(sent) == {"x-forwarded-for": "[redacted]"}

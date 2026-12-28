@@ -217,13 +217,14 @@ The SDK reads these variables:
 - Setup: `APILENS_API_KEY`, `APILENS_APP_ID`, `APILENS_ENVIRONMENT`, `APILENS_BASE_URL`, `APILENS_ENABLED`
 - Capture: `APILENS_CAPTURE_PROFILE`, `APILENS_CAPTURE_HEADERS`, `APILENS_CAPTURE_PAYLOADS`, `APILENS_LOG_REQUEST_BODY`, `APILENS_LOG_RESPONSE_BODY`, `APILENS_MAX_PAYLOAD_BYTES`, `APILENS_CAPTURE_CONTENT_TYPES`
 - Masking and exclusions: `APILENS_REDACT_QUERY_PARAMS`, `APILENS_REDACT_HEADERS`, `APILENS_REDACT_BODY_FIELDS`, `APILENS_EXCLUDE_PATHS`, `APILENS_EXCLUDE_USER_AGENTS`, `APILENS_DEFAULT_EXCLUSIONS`
+- Client IP: `APILENS_CAPTURE_IP`, `APILENS_ANONYMIZE_IP` ([Client IP](/getting-started/data-privacy#client-ip)). `false` and `true` respectively win over code
 - Sampling and tracing: `APILENS_SAMPLE_RATE`, `APILENS_CAPTURE_SPANS`, `APILENS_CAPTURE_DEPENDENCIES`, `APILENS_KEEP_SLOW_TRACES`, `APILENS_CONTINUE_TRACE_SAMPLING`, `APILENS_PARAMETRIZE_PATHS`
 - Logs: `APILENS_CAPTURE_LOGS`
 - Delivery: `APILENS_BATCH_SIZE`, `APILENS_FLUSH_INTERVAL` (seconds), `APILENS_FLUSH_ON_SHUTDOWN`, `APILENS_SEND_HEARTBEAT`, `APILENS_SEND_METADATA`
 - Resources: `APILENS_CAPTURE_RESOURCES`, `APILENS_RESOURCES_INTERVAL` (seconds), `APILENS_CAPTURE_PROCESS_LIST`
 - Releases: `APILENS_RELEASE`, `APILENS_COMMIT`
 
-Set any other option in code. `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)). The JavaScript SDK always sends the client IP in full: it does not read `APILENS_CAPTURE_IP` or `APILENS_ANONYMIZE_IP` yet.
+Set any other option in code. `APILENS_ENABLED=false` turns the SDK off on the next deploy, as long as `enabled` is not set in code ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)).
 
 ## Next steps
 

@@ -159,7 +159,7 @@ tasks:
   docker:build:
     desc: Build the apilens image
     cmds:
-      - docker build -f deploy/docker/Dockerfile -t ghcr.io/apilens/apilens:dev .
+      - docker build -f deploy/docker/Dockerfile -t ghcr.io/dharmik136/apilens:dev .
 
   up:
     desc: Start dev datastores (Postgres, ClickHouse, Valkey, SpiceDB, Mailpit) on localhost

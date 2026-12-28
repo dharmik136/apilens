@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { permanentRedirect } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ProjectStatusProvider } from "@/components/paused-banner";
 import { getContext, getSession } from "@/lib/auth/server";
@@ -22,9 +22,11 @@ async function loadProject(slug: string): Promise<ProjectDetail | null> {
 
 // Every `/project/<project>/...` page (#821, #823, #753 D9): a slug the user's projects no longer have may
 // be one a rename retired. `GET /projects/{old}` still resolves it and names the current slug, so
-// the same page under that slug, query included, is where the link goes (permanently). Anything
-// else falls through to the page, which answers 404 as before. For a project the user has, the
-// same read says whether its ingest is paused, which the app shell shows as a banner.
+// the same page under that slug, query included, is where the link goes (permanently). Any other
+// slug that is not in the user's context is a 404, answered here: a page below a `loading.tsx`
+// would say so only after the response has started as a 200. For a project the user has, the same
+// read says whether its ingest is paused, which the app shell shows as a banner; when that read
+// fails the page renders without it.
 export default async function ProjectLayout({ children, params }: { children: ReactNode; params: Promise<{ project: string }> }) {
   const { project } = await params;
   const path = (await headers()).get(PATH_HEADER);
@@ -39,5 +41,5 @@ export default async function ProjectLayout({ children, params }: { children: Re
 
   const canonical = found ? found.canonical_slug || found.slug : null;
   if (canonical && canonical !== project && findProject(context, canonical)) permanentRedirect(renamedPath(path, project, canonical));
-  return children;
+  notFound();
 }

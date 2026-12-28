@@ -9,6 +9,14 @@
 - Fixed: heartbeats, the metadata report and the default `User-Agent` said
   version 0.1.0 whatever version was installed. They now carry the version
   in `package.json`.
+- Client IP privacy, as in the Python and Java SDKs. `captureIp: false`
+  (`APILENS_CAPTURE_IP=false`) sends no client IP; `anonymizeIp: true`
+  (`APILENS_ANONYMIZE_IP=true`) truncates IPv4 to /24 and IPv6 to /48. The
+  variables win over code only in that direction. Both also cover captured
+  headers that carry an address (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`,
+  `CF-Connecting-IP`, ...), and the metadata report lists the effective
+  policy. The defaults are unchanged: the IP is sent in full. If either
+  variable was already set for a JS service, it now takes effect.
 - Fixed: the `client` option rejected a client made by another entry point or
   by the other build (ESM or CJS) with `ApiLensClient is already initialized`.
   It is now shared, a `fetch` is traced once however many builds are loaded,

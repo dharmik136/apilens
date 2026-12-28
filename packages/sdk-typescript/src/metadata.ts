@@ -28,6 +28,7 @@ import type * as nodePath from "node:path";
 import { SDK_VERSION, type ApiLensClient } from "./client.js";
 import type { RequestExcluder } from "./exclusions.js";
 import { expressPathToTemplate } from "./routes.js";
+import type { IpPolicy } from "./ip.js";
 import type { Redactor } from "./sanitize.js";
 import { builtin, nodeVersion, processObject } from "./runtime.js";
 
@@ -226,6 +227,7 @@ export type CaptureSettings = {
   excluder: RequestExcluder;
   defaultExclusions: boolean;
   sampleRate: number;
+  ipPolicy: IpPolicy;
   callbacks: Record<string, boolean>;
 };
 
@@ -244,6 +246,8 @@ export function effectiveConfig(client: ApiLensClient, settings: CaptureSettings
     exclude_paths: settings.excluder.pathPatterns.map((p) => p.source),
     exclude_user_agents: settings.excluder.userAgentPatterns.map((p) => p.source),
     sample_rate: settings.sampleRate,
+    capture_ip: settings.ipPolicy.captureIp,
+    anonymize_ip: settings.ipPolicy.anonymizeIp,
     batch_size: cfg.batchSize,
     flush_interval_ms: cfg.flushIntervalMs,
     max_queue_size: cfg.maxQueueSize,

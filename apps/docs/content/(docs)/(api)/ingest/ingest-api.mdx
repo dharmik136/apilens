@@ -99,6 +99,8 @@ Each record is validated on its own. A record with a bad timestamp, an id that i
 
 When only some records name an app that cannot be used, the others are stored and the answer is `200` with a `rejected` list: `error` is `app_create_forbidden` (the key cannot create apps), `app_not_allowed` (the key is limited to other apps), `app_deleted`, `app_limit` (`ingest.max_apps_per_project`), `app_rate_limit` (`ingest.max_new_apps_per_hour`), `invalid_app_name` or `unknown_app` (an app UUID that matches no app). Records of an environment a pinned key may not send for are rejected the same way, per record, with `error` `environment_not_allowed` and the record's `environment` in the entry; heartbeats and metadata reports for such an environment answer `403`.
 
+If the store that counts quotas and rate limits (Valkey) is down, batches are accepted without either limit, so an outage there loses no data.
+
 ## Building a client? Copy the SDK's manners
 
 - Batch up to 200–1,000 records; flush every few seconds.

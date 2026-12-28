@@ -13,6 +13,6 @@ None yet.
 
 ## Contacting maintainers
 
-- Questions and ideas: [GitHub Discussions](https://github.com/apilens/apilens/discussions)
-- Security reports: [private vulnerability reporting](https://github.com/apilens/apilens/security/advisories/new) (see [SECURITY.md](SECURITY.md))
+- Questions and ideas: [GitHub Discussions](https://github.com/dharmik136/apilens/discussions)
+- Security reports: [private vulnerability reporting](https://github.com/dharmik136/apilens/security/advisories/new) (see [SECURITY.md](SECURITY.md))
 - Code of Conduct concerns: see the enforcement section of [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)

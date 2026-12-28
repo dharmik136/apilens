@@ -1,28 +1,51 @@
-// Public links shown on the auth and onboarding shell (footer, top bar, sign-up fine print).
-// Defaults point at apilens.ai; self-hosted installs override any of them at build time with
-// APILENS_LINKS_TERMS, APILENS_LINKS_PRIVACY, APILENS_LINKS_STATUS, APILENS_LINKS_DOCS,
-// APILENS_LINKS_HELP and APILENS_LINKS_CONTACT (passed through to the client bundle by next.config.ts).
+// Links to pages outside the dashboard. Terms, privacy, support and contact pages belong to whoever
+// runs the install, so the sign-in pages show each one only when it is set, at build time, with
+// APILENS_LINKS_TERMS, APILENS_LINKS_PRIVACY, APILENS_LINKS_HELP or APILENS_LINKS_CONTACT.
+// APILENS_LINKS_DOCS replaces the docs site. next.config.ts passes them to the client bundle.
 
 export interface PublicLinks {
-  terms: string;
-  privacy: string;
-  status: string;
+  terms?: string;
+  privacy?: string;
+  help?: string;
+  contact?: string;
   docs: string;
-  help: string;
-  contact: string;
 }
 
-const pick = (value: string | undefined, fallback: string) => (value && value.trim() ? value.trim() : fallback);
+const set = (value: string | undefined) => value?.trim() || undefined;
 
 // Each variable is read with a literal `process.env.X` so Next inlines it into client components.
 export const LINKS: PublicLinks = {
-  terms: pick(process.env.APILENS_LINKS_TERMS, "https://apilens.ai/terms"),
-  privacy: pick(process.env.APILENS_LINKS_PRIVACY, "https://apilens.ai/privacy"),
-  status: pick(process.env.APILENS_LINKS_STATUS, "https://status.apilens.ai"),
-  docs: pick(process.env.APILENS_LINKS_DOCS, "https://apilens.ai/docs"),
-  help: pick(process.env.APILENS_LINKS_HELP, "https://apilens.ai/help"),
-  contact: pick(process.env.APILENS_LINKS_CONTACT, "https://apilens.ai/contact"),
+  terms: set(process.env.APILENS_LINKS_TERMS),
+  privacy: set(process.env.APILENS_LINKS_PRIVACY),
+  help: set(process.env.APILENS_LINKS_HELP),
+  contact: set(process.env.APILENS_LINKS_CONTACT),
+  docs: set(process.env.APILENS_LINKS_DOCS) ?? "https://apilens.ai/docs",
 };
+
+export interface NamedLink {
+  label: string;
+  href: string;
+}
+
+const named = (all: { label: string; href?: string }[]) => all.filter((l): l is NamedLink => l.href !== undefined);
+
+/** The auth top bar's links: the ones this install has set. */
+export function authLinks(links: PublicLinks = LINKS): NamedLink[] {
+  return named([
+    { label: "Terms", href: links.terms },
+    { label: "Privacy", href: links.privacy },
+    { label: "Support", href: links.help },
+    { label: "Contact", href: links.contact },
+  ]);
+}
+
+/** What a new account agrees to: the documents this install has set, or nothing. */
+export function agreementLinks(links: PublicLinks = LINKS): NamedLink[] {
+  return named([
+    { label: "Terms", href: links.terms },
+    { label: "Privacy Policy", href: links.privacy },
+  ]);
+}
 
 /** Anchor props for a public link: external URLs open in a new tab without a referrer. */
 export function extLink(href: string) {

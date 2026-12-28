@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,6 +26,9 @@ import (
 // not happen: partial writes, secrets at rest, and lost owners.
 
 var acme = bootstrap.Options{OrgSlug: "acme", ProjectSlug: "shop", AppSlug: "storefront", Environment: "production"}
+
+// state counts the rows EnsureMember writes.
+const state = `SELECT (SELECT count(*) FROM users) + (SELECT count(*) FROM memberships) + (SELECT count(*) FROM outbox) + (SELECT count(*) FROM audit_events)`
 
 func count(t *testing.T, pool *pgxpool.Pool, query string, args ...any) int {
 	t.Helper()
@@ -154,7 +158,6 @@ func TestEnsureMemberRefusals(t *testing.T) {
 	exec(t, pool, `UPDATE users SET deleted_at = now() WHERE id = $1`, gone.UserID)
 	mustMember(t, pool, "member@example.com", orgs.RoleMember)
 	exec(t, pool, `INSERT INTO organizations (id, slug, name, deleted_at) VALUES ($1, 'closed', 'Closed', now())`, uuid.New())
-	const state = `SELECT (SELECT count(*) FROM users) + (SELECT count(*) FROM memberships) + (SELECT count(*) FROM outbox) + (SELECT count(*) FROM audit_events)`
 	before := count(t, pool, state)
 
 	for name, c := range map[string]struct {
@@ -179,6 +182,101 @@ func TestEnsureMemberRefusals(t *testing.T) {
 				t.Errorf("a refused change wrote %d rows", after-before)
 			}
 		})
+	}
+}
+
+// The operator is told that the command failed, so a mistyped organization
+// must not leave the account behind, and the next try has to start afresh.
+func TestEnsureMemberMistypedOrganizationLeavesNothing(t *testing.T) {
+	pool := testutil.MigratedPostgres(t)
+	mustSeed(t, pool)
+	// Creating a member counts its address as verified, but only when it works.
+	exec(t, pool, `INSERT INTO users (id, email) VALUES ($1, 'unverified@example.com')`, uuid.New())
+	before := count(t, pool, state)
+
+	for _, email := range []string{"new@example.com", "unverified@example.com"} {
+		res, err := bootstrap.EnsureMember(context.Background(), pool, bootstrap.MemberOptions{Email: email, OrgSlug: "amce", Role: orgs.RoleOwner, Create: true})
+		if !errors.Is(err, bootstrap.ErrOrgNotFound) || res != (bootstrap.MemberResult{}) {
+			t.Errorf("EnsureMember(%s) = %+v, %v; want ErrOrgNotFound", email, res, err)
+		}
+	}
+	if after := count(t, pool, state); after != before {
+		t.Errorf("the failed commands left %d rows behind", after-before)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM users WHERE email_verified_at IS NOT NULL`); n != 0 {
+		t.Errorf("the failed commands left %d addresses verified", n)
+	}
+
+	res := mustMember(t, pool, "new@example.com", orgs.RoleOwner)
+	if !res.UserCreated || res.PreviousRole != "" {
+		t.Errorf("the same email in the right organization = %+v, want a new user and member", res)
+	}
+	// The user, the membership, membership.upserted, user.created and member.added.
+	if after := count(t, pool, state); after != before+5 {
+		t.Errorf("%d rows written in all, want 5", after-before)
+	}
+}
+
+// refuseAudit makes the database refuse new audit events of kind, the last
+// write of a command. Events already there stay.
+func refuseAudit(t *testing.T, pool *pgxpool.Pool, kind string) {
+	t.Helper()
+	exec(t, pool, `ALTER TABLE audit_events ADD CONSTRAINT refused CHECK (event <> '`+kind+`') NOT VALID`)
+}
+
+func TestEnsureMemberFailedAuditLeavesNothing(t *testing.T) {
+	pool := testutil.MigratedPostgres(t)
+	mustSeed(t, pool)
+	refuseAudit(t, pool, "member.added")
+	before := count(t, pool, state)
+
+	res, err := bootstrap.EnsureMember(context.Background(), pool, bootstrap.MemberOptions{Email: "new@example.com", OrgSlug: "acme", Role: orgs.RoleOwner, Create: true})
+	if err == nil || res != (bootstrap.MemberResult{}) {
+		t.Errorf("= %+v, %v; want the audit error", res, err)
+	}
+	if after := count(t, pool, state); after != before {
+		t.Errorf("the failed command left %d rows behind", after-before)
+	}
+}
+
+// Someone signs up with the address while the command creates it. The command
+// loses on the unique address and must still find the account, inside the
+// transaction in which its insert has just failed.
+func TestEnsureMemberFindsAnAccountCreatedMeanwhile(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	pool := testutil.MigratedPostgres(t)
+	mustSeed(t, pool)
+	signUp, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = signUp.Rollback(ctx) }()
+	id := uuid.New()
+	if _, err := signUp.Exec(ctx, `INSERT INTO users (id, email) VALUES ($1, 'new@example.com')`, id); err != nil {
+		t.Fatal(err)
+	}
+
+	var res bootstrap.MemberResult
+	done := make(chan error, 1)
+	go func() {
+		var err error
+		res, err = bootstrap.EnsureMember(ctx, pool, bootstrap.MemberOptions{Email: "new@example.com", OrgSlug: "acme", Role: orgs.RoleMember, Create: true})
+		done <- err
+	}()
+	// Wait until the command's insert waits for the sign-up to finish.
+	for count(t, pool, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'transactionid'`) == 0 {
+		select {
+		case err := <-done:
+			t.Fatalf("the command did not wait for the sign-up: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if err := signUp.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil || res.UserCreated || res.UserID != id {
+		t.Errorf("= %+v, %v; want the account that signed up", res, err)
 	}
 }
 
@@ -296,6 +394,33 @@ func TestMagicLinkIsSingleUseAndSupersedesTheLast(t *testing.T) {
 	}
 	if _, err := tokens.VerifyLink(ctx, second); !errors.Is(err, emailauth.ErrInvalidLink) {
 		t.Errorf("a used link: %v, want ErrInvalidLink", err)
+	}
+}
+
+// A failed command prints no link, so it must not retire the last one.
+func TestMagicLinkFailedAuditKeepsTheLast(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.MigratedPostgres(t)
+	mustSeed(t, pool)
+	mustMember(t, pool, "owner@example.com", orgs.RoleOwner)
+	last, err := bootstrap.MagicLink(ctx, pool, "https://ui.example.com", "owner@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refuseAudit(t, pool, "login.requested")
+
+	if res, err := bootstrap.MagicLink(ctx, pool, "https://ui.example.com", "owner@example.com"); err == nil || res.MagicLink != "" {
+		t.Errorf("= %+v, %v; want the audit error", res, err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM auth_email_tokens`); n != 1 {
+		t.Errorf("%d tokens stored, want the last one only", n)
+	}
+	u, err := url.Parse(last.MagicLink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := emailauth.New(emailauth.NewStore(pool), emailauth.Options{}).VerifyLink(ctx, u.Query().Get("token")); err != nil {
+		t.Errorf("the last link no longer works: %v", err)
 	}
 }
 

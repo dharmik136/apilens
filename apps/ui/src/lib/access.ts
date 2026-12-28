@@ -46,17 +46,3 @@ export function accessTab(tab: string[] | undefined, visible: readonly AccessTab
 export function accessTitle(projectName: string): string {
   return `Access · ${projectName}`;
 }
-
-/**
- * Where the old `/project/<project>/settings/keys` sends a reader: `keysPath` with the same query (the
- * page they were on, its size), so a bookmark keeps its place.
- */
-export function movedKeysHref(keysPath: string, search: Record<string, string | string[] | undefined>): string {
-  const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(search)) {
-    if (v === undefined) continue;
-    for (const one of Array.isArray(v) ? v : [v]) q.append(k, one);
-  }
-  const s = q.toString();
-  return s ? `${keysPath}?${s}` : keysPath;
-}

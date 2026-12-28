@@ -58,8 +58,9 @@ pip install apilenss
 ```
 
 The releases on PyPI so far (up to 0.5.0) have a built-in ingest address and
-send to it when you set none, and their `ApiLensConfig` doesn't read
-`APILENS_BASE_URL`. With them, always set `base_url` in code.
+send to it when you set none. With them, always set `base_url` in code, or the
+environment variable `APILENS_BASE_URL`, which 0.5.0 reads and earlier releases
+ignore.
 
 Framework extras pull in the matching web framework if you don't already depend on it:
 
@@ -555,7 +556,10 @@ Set the release in code, or leave it empty and let the SDK find it:
 ```python
 from apilens.client import ApiLensConfig
 
-ApiLensConfig(api_key="...", release="2026.12.14", commit="4f2a9c1")
+ApiLensConfig(
+    api_key="...", base_url="https://ingest.example.com/v1",
+    release="2026.12.14", commit="4f2a9c1",
+)
 ```
 
 ### Release detection
@@ -1101,7 +1105,9 @@ def export(stats: ClientStats) -> None:
     for reason, count in stats.drop_counts.items():
         dropped.labels(reason).set(count)
 
-client = ApiLensClient(ApiLensConfig(api_key="...", on_stats=export))
+client = ApiLensClient(
+    ApiLensConfig(api_key="...", base_url="https://ingest.example.com/v1", on_stats=export)
+)
 ```
 
 With StatsD the callback is the same shape (`statsd.gauge("apilens.queued_records",
@@ -1406,6 +1412,20 @@ exit. In Kubernetes, `terminationGracePeriodSeconds` (default 30 s) must exceed
   `redact_headers` and `redact_body_fields` (Django: `APILENS_REDACT_*`) add
   your own patterns on top — they extend the defaults, never replace them.
   Patterns are compiled once per middleware, never per request.
+- **Client IP.** `capture_ip=False` sends no client IP; `anonymize_ip=True`
+  truncates IPv4 to /24 and IPv6 to /48 (`203.0.113.42` is sent as
+  `203.0.113.0`). `APILENS_CAPTURE_IP=false` and `APILENS_ANONYMIZE_IP=true` win
+  over code. Both options also cover captured headers that carry an address:
+  `X-Forwarded-For`, `Forwarded`, and headers named like `X-Real-IP`,
+  `CF-Connecting-IP`, `True-Client-IP` or `CloudFront-Viewer-Address`. With
+  `capture_ip=False` their value is `[redacted]`; with `anonymize_ip=True` each
+  address in the list is truncated and anything else in it, such as a
+  `Forwarded` element, is `[redacted]`. Add a proxy header with another name to
+  `redact_headers`. Not covered: an address your app itself puts in a URL, a
+  body, a consumer id, a log or an error message, and the span attributes sent
+  through the [OpenTelemetry exporter](#opentelemetry-interoperability).
+  `sample_on_request` and the mask callbacks run in your process and still see
+  the full address.
 - **Body mask callbacks** handle what field patterns can't (form-encoded, XML,
   free text). `mask_request_body(info, body)` gets an `apilens.RequestInfo`
   (`method`, `path`, `raw_path`, `headers`, `content_type`) and
@@ -1423,6 +1443,7 @@ exit. In Kubernetes, `terminationGracePeriodSeconds` (default 30 s) must exceed
       return body
 
   app.add_middleware(ApiLensMiddleware, api_key="...", app_id="...",
+                     base_url="https://ingest.example.com/v1",
                      mask_request_body=mask_request_body)
   # Django: APILENS_MASK_REQUEST_BODY = "myapp.apilens.mask_request_body"
   ```

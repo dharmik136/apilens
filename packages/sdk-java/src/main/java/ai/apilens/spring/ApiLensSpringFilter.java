@@ -300,8 +300,8 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
         .consumer(consumer)
         .requestPayload(requestPayload)
         .responsePayload(responsePayload)
-        .requestHeaders(captureHeaders ? redactor.serializeHeaders(requestHeaders(request)) : "")
-        .responseHeaders(captureHeaders ? redactor.serializeHeaders(responseHeaders(response)) : "")
+        .requestHeaders(captureHeaders ? headersJson(requestHeaders(request)) : "")
+        .responseHeaders(captureHeaders ? headersJson(responseHeaders(response)) : "")
         .baseUrl(baseUrl(request))
         .traceId(trace.traceId())
         .spanId(trace.spanId())
@@ -516,6 +516,11 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
       return "";
     }
     return value.split(",", 2)[0].trim();
+  }
+
+  /** Captured headers as they are sent: secrets masked, client addresses under the IP options. */
+  private String headersJson(Map<String, Object> headers) {
+    return redactor.serializeHeaders(headers, options.captureIp(), options.anonymizeIp());
   }
 
   private Map<String, Object> requestHeaders(HttpServletRequest request) {

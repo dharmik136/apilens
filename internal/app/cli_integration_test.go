@@ -276,3 +276,28 @@ func TestSeedAndUserCommands(t *testing.T) {
 		t.Fatalf("magic-link for an unknown user: exit %d: %s", code, stderr)
 	}
 }
+
+// A seed that fails prints no keys, so it must not leave any behind.
+func TestFailedSeedLeavesNothing(t *testing.T) {
+	pool := testutil.MigratedPostgres(t)
+	env := []string{
+		"APILENS_POSTGRES__URL=" + pool.Config().ConnString(),
+		"APILENS_IDENTITY__KEY_ENCRYPTION_KEY=ZGV2LW9ubHktaWRlbnRpdHkta2VrLTAxMjM0NTY3ODk=",
+		"APILENS_LOG__FORMAT=text",
+	}
+	// The owner is added after the organization, project, app and keys.
+	var stdout, stderr bytes.Buffer
+	code := Main([]string{"seed", "-user-email=admin"}, &stdout, &stderr, env)
+	if code == 0 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "invalid email") {
+		t.Errorf("exit %d, printed %q and %q; want an invalid email", code, stdout.String(), stderr.String())
+	}
+	for _, table := range []string{"organizations", "projects", "apps", "environments", "api_keys"} {
+		var n int
+		if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM `+table).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 0 {
+			t.Errorf("the failed seed left %d rows in %s", n, table)
+		}
+	}
+}

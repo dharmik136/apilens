@@ -11,9 +11,16 @@
 nameOverride: ""
 fullnameOverride: ""
 
+# Registry and namespace of the project's images (`apilens` and `web`). None are
+# published yet: set it to the registry you pushed your own to. It replaces
+# ghcr.io/apilens, the upstream project's registry, in image.repository and
+# web.image.repository; a repository set to anything else is left alone.
+imageRegistry: ghcr.io/dharmik136
+
 image:
   repository: ghcr.io/apilens/apilens
-  # Defaults to the chart appVersion.
+  # Defaults to the chart appVersion. Required (or digest) while that is a -dev
+  # version, which has no published image.
   tag: ""
   # Optional "sha256:..." digest; takes precedence over tag when set.
   digest: ""
@@ -323,6 +330,7 @@ web:
   replicas: 1
   image:
     repository: ghcr.io/apilens/web
+    # As image.tag; use the same version for both images.
     tag: ""
     digest: ""
     pullPolicy: IfNotPresent

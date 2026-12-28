@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import time
 from dataclasses import dataclass
-from typing import Iterable
+from typing import TYPE_CHECKING, Iterable
 
-from .client import ApiLensClient
+if TYPE_CHECKING:
+    # Types only: ``client`` imports ``_sanitize``, which imports this module.
+    from .client import ApiLensClient
 
 
 @dataclass(slots=True)
@@ -179,6 +182,22 @@ def apply_ip_policy(ip_address: str, *, capture_ip: bool = True, anonymize: bool
     if anonymize or env_anonymize_ip_enabled():
         return anonymize_ip(ip_address)
     return ip_address
+
+
+# ``forwarded``, ``x-forwarded-for``, ``x-vercel-proxied-for``; any ``...-ip``
+# (``x-real-ip``, ``cf-connecting-ip``, ``x-azure-clientip``, ``cf-pseudo-ipv4``);
+# any ``...-addr`` / ``...-address`` (``x-remote-addr``, ``cloudfront-viewer-address``).
+# The same rule as the TypeScript and Java SDKs, held together by the shared
+# table ``tests/data/ip_headers.json``.
+_IP_HEADER_RE = re.compile(
+    r"^(?:x-)?forwarded$|(?:forwarded|proxied)-for|(?:^|-|client|socket)ip(?:v?[46])?$"
+    r"|-ip-addr(?:ess)?$|(?:^|-)(?:client|external|peer|remote|source|viewer)-?addr(?:ess)?$"
+)
+
+
+def is_ip_header(name: str) -> bool:
+    """Whether the header ``name`` (lower-cased) carries a client or proxy address."""
+    return _IP_HEADER_RE.search(name.replace("_", "-")) is not None
 
 
 def _extract_user_agent(headers: dict[str, str]) -> str:

@@ -1,15 +1,15 @@
 # APILens — self-hosted, all-in-one.
 #
 #   cp .env.example .env   # then fill in the secrets
-#   docker compose up -d --wait
+#   docker compose up -d --wait --build
 #   docker compose run --rm --entrypoint /apilens apilens seed
 #
 # Then sign up on the dashboard at http://localhost:3000. With the default
 # `log` email provider the sign-in code is in `docker compose logs apilens`.
 #
 # Exposes only the API port (8080: ingest, identity, dashboard API) and the
-# dashboard (3000). Terminate TLS in front of both (Caddy, nginx, a cloud load
-# balancer, ...).
+# dashboard (3000), on APILENS_BIND_ADDR (unset: every interface). Terminate TLS
+# in front of both (Caddy, nginx, a cloud load balancer, ...).
 # Datastores (and SpiceDB) are reachable only on the internal compose network.
 name: apilens
 
@@ -27,9 +27,10 @@ x-hardened: &hardened
   security_opt: ["no-new-privileges:true"]
 
 x-apilens-image: &apilens-image
-  image: ghcr.io/apilens/apilens:${APILENS_VERSION:-edge}
-  # `docker compose up --build` builds from source; otherwise the published
-  # image is used.
+  # An image that cannot be pulled (none are published yet) is built from source:
+  # `docker compose up` warns, then builds. `--build` skips the pull. Use it after
+  # every update of these files too, or Compose starts the images it built before.
+  image: ${APILENS_IMAGE_REGISTRY:-ghcr.io/dharmik136}/apilens:${APILENS_VERSION:-edge}
   build:
     context: ../..
     dockerfile: deploy/docker/Dockerfile
@@ -149,6 +150,39 @@ x-apilens-env: &apilens-env
   APILENS_REPLAY__STORAGE__S3__PATH_STYLE: ${APILENS_REPLAY__STORAGE__S3__PATH_STYLE:-false}
 
 services:
+  # One-shot: refuses to start a new install with the change-me-* values older
+  # copies of .env.example shipped, before a datastore is created with them. An
+  # install that already has a Postgres database only gets a warning.
+  check-secrets:
+    image: postgres:17.11-bookworm@sha256:858bb5e98eed02eb8cafbcdc007f9a65d1b613972028944a8ec2133ccaf80d27
+    restart: "no"
+    network_mode: none
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      SPICEDB_PRESHARED_KEY: ${SPICEDB_PRESHARED_KEY:?set SPICEDB_PRESHARED_KEY in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data:ro
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        found=""
+        for k in POSTGRES_PASSWORD CLICKHOUSE_PASSWORD VALKEY_PASSWORD SESSION_SECRET SPICEDB_PRESHARED_KEY; do
+          case "$$(printenv "$$k")" in change-me*) found="$$found $$k" ;; esac
+        done
+        [ -n "$$found" ] || exit 0
+        if [ -f /var/lib/postgresql/data/PG_VERSION ]; then
+          echo "warning: placeholder secrets in .env, replace them (deploy/README.md, Placeholder secrets):$$found" >&2
+          exit 0
+        fi
+        echo "error: placeholder secrets in .env, set each to a random value (openssl rand -hex 32):$$found" >&2
+        exit 1
+    logging: *logging
+
   postgres:
     image: postgres:17.11-bookworm@sha256:858bb5e98eed02eb8cafbcdc007f9a65d1b613972028944a8ec2133ccaf80d27
     restart: unless-stopped
@@ -158,6 +192,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     # SpiceDB's Watch API needs commit timestamps.
     command: ["postgres", "-c", "track_commit_timestamp=on"]
+    depends_on:
+      check-secrets:
+        condition: service_completed_successfully
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -182,6 +219,9 @@ services:
       CLICKHOUSE_USER: apilens
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    depends_on:
+      check-secrets:
+        condition: service_completed_successfully
     volumes:
       - clickhouse-data:/var/lib/clickhouse
       - clickhouse-logs:/var/log/clickhouse-server
@@ -208,6 +248,9 @@ services:
     command: ["valkey-server", "--requirepass", "${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}", "--save", "", "--appendonly", "no"]
     environment:
       VALKEYCLI_AUTH: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
+    depends_on:
+      check-secrets:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"]
       interval: 5s
@@ -300,7 +343,7 @@ services:
     environment:
       <<: *apilens-env
     ports:
-      - "${APILENS_INGEST_PORT:-8080}:8080"
+      - "${APILENS_BIND_ADDR:+${APILENS_BIND_ADDR}:}${APILENS_INGEST_PORT:-8080}:8080"
     tmpfs:
       - /tmp:size=64m
     depends_on:
@@ -323,10 +366,17 @@ services:
     logging: *logging
 
   web:
-    image: ghcr.io/apilens/web:${APILENS_VERSION:-edge}
+    image: ${APILENS_IMAGE_REGISTRY:-ghcr.io/dharmik136}/web:${APILENS_VERSION:-edge}
     build:
       context: ../..
       dockerfile: apps/ui/Dockerfile
+      # Your own pages, linked from the sign-in pages; a change needs --build.
+      args:
+        APILENS_LINKS_TERMS: ${APILENS_LINKS_TERMS:-}
+        APILENS_LINKS_PRIVACY: ${APILENS_LINKS_PRIVACY:-}
+        APILENS_LINKS_HELP: ${APILENS_LINKS_HELP:-}
+        APILENS_LINKS_CONTACT: ${APILENS_LINKS_CONTACT:-}
+        APILENS_LINKS_DOCS: ${APILENS_LINKS_DOCS:-}
     restart: unless-stopped
     <<: *hardened
     # Read at runtime by apps/ui/src/lib/env.ts (see apps/ui/README.md).
@@ -346,7 +396,7 @@ services:
       # Other hosts the pages may load images and fonts from (browsers block the rest).
       APILENS_CSP_EXTRA_HOSTS: ${APILENS_CSP_EXTRA_HOSTS:-}
     ports:
-      - "${APILENS_WEB_PORT:-3000}:3000"
+      - "${APILENS_BIND_ADDR:+${APILENS_BIND_ADDR}:}${APILENS_WEB_PORT:-3000}:3000"
     tmpfs:
       - /tmp:size=64m
       # Next.js writes its image/fetch cache here; the web image runs as 65532.
@@ -354,6 +404,14 @@ services:
     depends_on:
       apilens:
         condition: service_healthy
+    # The sign-in page renders without a session, so it answers 200 as soon as
+    # the dashboard serves. `up --wait` waits for it.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/sign-in', {redirect: 'manual'}).then((r) => process.exit(r.status === 200 ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
     deploy:
       resources:
         limits:

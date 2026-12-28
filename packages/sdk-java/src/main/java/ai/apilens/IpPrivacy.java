@@ -3,6 +3,7 @@ package ai.apilens;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 
 /**
  * Client IP privacy: {@code captureIp=false} drops the IP entirely, {@code anonymizeIp=true}
@@ -10,10 +11,22 @@ import java.util.function.UnaryOperator;
  *
  * <p>The {@code APILENS_CAPTURE_IP=false} and {@code APILENS_ANONYMIZE_IP=true} environment
  * variables can only tighten what the code configures, never loosen it.
+ *
+ * <p>Besides the record's own IP, the address also arrives in the forwarding headers proxies and
+ * CDNs add: {@link Redactor#serializeHeaders(java.util.Map, boolean, boolean)} applies the same
+ * options to those.
  */
 public final class IpPrivacy {
   private static final Set<String> TRUTHY = Set.of("1", "true", "yes", "on", "enabled");
   private static final Set<String> FALSEY = Set.of("0", "false", "no", "off", "disabled");
+
+  // `forwarded`, `x-forwarded-for`, `x-vercel-proxied-for`; any `...-ip` (`x-real-ip`,
+  // `cf-connecting-ip`, `x-azure-clientip`, `cf-pseudo-ipv4`); any `...-addr` / `...-address`
+  // (`x-remote-addr`, `cloudfront-viewer-address`). The same rule as the Python and TypeScript
+  // SDKs, held together by the shared table src/test/resources/ip_headers.json.
+  private static final Pattern IP_HEADER = Pattern.compile(
+      "^(?:x-)?forwarded$|(?:forwarded|proxied)-for|(?:^|-|client|socket)ip(?:v?[46])?$"
+          + "|-ip-addr(?:ess)?$|(?:^|-)(?:client|external|peer|remote|source|viewer)-?addr(?:ess)?$");
 
   private IpPrivacy() {}
 
@@ -43,6 +56,11 @@ public final class IpPrivacy {
   /** Whether captured IPs are anonymised under {@code anonymize} and {@code APILENS_ANONYMIZE_IP}. */
   public static boolean effectiveAnonymizeIp(boolean anonymize) {
     return anonymize || envAnonymizeIpEnabled(System::getenv);
+  }
+
+  /** Whether the header {@code name} (lower-cased) carries a client or proxy address. */
+  static boolean isIpHeader(String name) {
+    return IP_HEADER.matcher(name.replace('_', '-')).find();
   }
 
   static boolean envCaptureIpEnabled(UnaryOperator<String> env) {

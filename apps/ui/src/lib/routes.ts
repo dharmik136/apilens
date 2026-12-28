@@ -108,7 +108,8 @@ const RENAMED_VIEWS: readonly (readonly [string, string])[] = [
 
 /**
  * Where an old URL moved (permanently), the query string kept: `/project/<project>/changes/...` and
- * `/project/<project>/deploys/...` → `/project/<project>/releases/...` (#1051, ADR 0026), `/<project>/...` →
+ * `/project/<project>/deploys/...` → `/project/<project>/releases/...` (#1051, ADR 0026),
+ * `/project/<project>/settings/keys` → `/project/<project>/access/keys`, `/<project>/...` →
  * `/project/<project>/...`, `/orgs/<org>/settings[/<section>]` → the org page that section is now
  * part of, `/orgs/<org>` → `/org/<org>`. Null for anything else (it is a current URL, or not ours).
  * `search` is the raw query string with its `?`, or "".
@@ -131,9 +132,12 @@ export function legacyRedirect(pathname: string, search: string): string | null 
 
   if (first === "project") {
     const [, , project, view] = parts;
-    const renamed = RENAMED_VIEWS.find(([old]) => old === view);
-    if (!renamed || !project || !SLUG.test(project)) return null;
+    if (!project || !SLUG.test(project)) return null;
     const rest = parts.slice(4).join("/");
+    // API keys left Project settings for Access.
+    if (view === "settings" && rest === "keys") return projectHref(project, "access", "keys") + search;
+    const renamed = RENAMED_VIEWS.find(([old]) => old === view);
+    if (!renamed) return null;
     return `${projectHref(project, renamed[1])}${rest ? `/${rest}` : ""}${search}`;
   }
 
