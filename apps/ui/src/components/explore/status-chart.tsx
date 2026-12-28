@@ -162,6 +162,8 @@ export function StatusChart({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Keys pressed in the menu are the menu's: Enter there picks its item.
+    if (e.target !== e.currentTarget) return;
     if (e.metaKey || e.ctrlKey || e.altKey || count === 0) return;
     if (e.key === "Escape" && sel) {
       e.preventDefault();
