@@ -20,6 +20,7 @@ the offending variable. `next build` does not need them.
 | `APILENS_API_URL` | yes | `http://apilens:8080` | Base URL of the APILens backend (identity and dashboard API) the UI server calls. Absolute `http(s)` URL; usually an internal address. |
 | `SESSION_SECRET` | yes | `openssl rand -hex 32` | Key that encrypts the httpOnly session cookie. At least 32 characters. Rotating it signs everyone out. |
 | `APILENS_PUBLIC_URL` | yes | `https://apilens.example.com` | Origin users open the dashboard at, used for absolute links, redirects and cookie scope. |
+| `APILENS_CSP_EXTRA_HOSTS` | no | `https://avatars.example.com` | Other hosts the pages may load images and fonts from and send requests to, separated by spaces or commas. See [Browser security headers](#browser-security-headers). |
 | `APILENS_PUBLIC_API_URL` | no | `https://api.apilens.example.com` | Base URL browsers reach the backend at (the identity issuer). The Google and GitHub buttons link to `/api/v1/auth/oauth/{provider}/start` on it. Defaults to `APILENS_API_URL`, which is only right when that address is public. |
 | `APILENS_PUBLIC_INGEST_URL` | no | `https://ingest.apilens.example.com` | Public URL of the edge (port 8080) that SDKs and OpenTelemetry exporters send events to, used in the onboarding install snippets and the waiting screen’s troubleshooting. Defaults to `http://localhost:8080`. |
 
@@ -35,6 +36,33 @@ Where they are set:
 Only server code may read configuration: import `env()` from `@/lib/env`.
 The module imports `server-only`, so importing it from a Client Component fails
 the build and the secret never reaches the browser.
+
+## Browser security headers
+
+The dashboard shows text that comes from other people's traffic: paths, headers,
+bodies, error messages. `src/proxy.ts` therefore answers every request with
+headers that limit what a browser does with it (`src/lib/security-headers.ts`):
+
+| Header | Effect |
+|---|---|
+| `Content-Security-Policy` | A script runs only if the server marked it for this one page load. Pages load nothing from other hosts, other sites cannot show the dashboard in a frame, and forms post only to the dashboard. Answers under `/api` allow nothing at all. |
+| `X-Content-Type-Options: nosniff` | The browser believes the declared content type and does not guess another one. |
+| `Referrer-Policy` | Other sites never learn the address a user came from. On the signed-out pages, whose address can hold a sign-in link, not even the dashboard itself does. |
+| `Permissions-Policy` | Camera, microphone, location, payment and USB are off. Passkeys stay on. |
+| `Strict-Transport-Security` | Browsers use only https for the dashboard's host, for one year. Sent when `APILENS_PUBLIC_URL` is https, and only if no other address you set (`APILENS_PUBLIC_API_URL`, `APILENS_PUBLIC_INGEST_URL`) is plain http on the same host. |
+
+If your reverse proxy adds a `Content-Security-Policy` of its own, remove it
+there: a browser applies both, and the proxy cannot know the mark that changes
+with every page load. Because of that mark every page is rendered per request;
+do not cache pages in front of the dashboard.
+
+When a page needs something from another host, set `APILENS_CSP_EXTRA_HOSTS`.
+It opens images, fonts and requests, never scripts or styles. A blocked item is
+named in the browser console together with the rule that blocked it.
+
+A page or component that breaks a rule fails `e2e-fake/browser-policy.spec.ts`;
+add the address of a new page to the list there. In development the policy also
+allows `eval` and inline styles, which `next dev` needs.
 
 ## Session cookie
 

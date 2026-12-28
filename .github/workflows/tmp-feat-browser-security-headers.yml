@@ -1,0 +1,234 @@
+# Temporary: proves feat/browser-security-headers on its own. Dropped when the branches are combined.
+name: tmp browser-security-headers
+
+on:
+  push:
+    branches: [feat/browser-security-headers]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-browser-security-headers
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: auto
+  GOLANGCI_LINT_VERSION: v2.15.0
+  NEXT_TELEMETRY_DISABLED: "1"
+  # Every existing spec imports `test` from this file instead, which writes down all the browser blocks.
+  POLICY_WATCH: |
+    import { appendFileSync } from "node:fs";
+    import { type BrowserContext, test as base } from "@playwright/test";
+    export * from "@playwright/test";
+    const LOG = process.env.POLICY_LOG!;
+    export const test = base.extend<{ policyWatch: void }>({
+      policyWatch: [
+        async ({ browser, context }, use, info) => {
+          const watch = (c: BrowserContext) =>
+            c.on("console", (m) => {
+              if (/content security policy|permissions[- ]policy/i.test(m.text()))
+                appendFileSync(LOG, `${info.file.split("/").pop()} | ${info.title} | ${m.page()?.url()} | ${m.text()}\n`);
+            });
+          watch(context);
+          const open = browser.newContext.bind(browser);
+          browser.newContext = async (o) => { const c = await open(o); watch(c); return c; };
+          await use();
+          browser.newContext = open;
+        },
+        { auto: true },
+      ],
+    });
+
+jobs:
+  go:
+    name: Go (build, vet, unit tests, lint)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: go build ./...
+      - run: go vet ./...
+      - name: The server and the identity middleware
+        run: go test -race -count=1 -v -run 'TestBrowserHeaders|TestNonAuthPathsUntouched|TestSecurityHeaders|TestUseMiddlewareOrder' ./internal/platform/server/ ./internal/controlplane/identity/
+      - run: go test -race -count=1 ./...
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          install-mode: binary
+          args: --timeout=5m
+
+  web:
+    name: UI (typecheck, unit tests, build, every page in next dev, cost)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main-sandbox
+          path: base
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      # Outside this checkout, or the workspace file here would claim it.
+      - run: mv base "$RUNNER_TEMP/base"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter ui typecheck
+      - run: pnpm --filter ui test
+      - name: Build
+        run: |
+          set -o pipefail
+          pnpm --filter ui build | tee "$RUNNER_TEMP/head.txt"
+      - name: Build main-sandbox
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP/base"
+          pnpm install --frozen-lockfile
+          pnpm --filter ui build | tee "$RUNNER_TEMP/base.txt"
+      - name: Pages that were static and are now rendered per request
+        run: |
+          routes() { grep -E '^[├└┌│ ]*[○●◐ƒ] ' "$1" | sed -E 's/^[├└┌│ ]+//' | awk '{print $2, $1}' | sort -u; }
+          routes "$RUNNER_TEMP/base.txt" > "$RUNNER_TEMP/base.routes"
+          routes "$RUNNER_TEMP/head.txt" > "$RUNNER_TEMP/head.routes"
+          wc -l "$RUNNER_TEMP"/*.routes
+          diff "$RUNNER_TEMP/base.routes" "$RUNNER_TEMP/head.routes" || true
+      - name: Time to first byte, before and after
+        run: |
+          export APILENS_API_URL=http://127.0.0.1:18080 APILENS_PUBLIC_API_URL=http://localhost:18080 \
+            SESSION_SECRET=e2e-fake-only-session-secret-0123456789abcdef FAKE_IDENTITY_PORT=18080 FAKE_IDENTITY_UI_URL=http://localhost:3301
+          node --experimental-strip-types --no-warnings apps/ui/e2e-fake/fake-identity.ts & 
+          (cd "$RUNNER_TEMP/base/apps/ui" && APILENS_PUBLIC_URL=http://localhost:3301 pnpm exec next start -p 3301) &
+          (cd apps/ui && APILENS_PUBLIC_URL=http://localhost:3302 pnpm exec next start -p 3302) &
+          for p in 3301 3302; do curl -fsS --retry 60 --retry-delay 1 --retry-all-errors -o /dev/null "http://localhost:$p/sign-in"; done
+          cat > "$RUNNER_TEMP/ttfb.mjs" <<'JS'
+          const servers = { before: "http://localhost:3301", after: "http://localhost:3302" };
+          const paths = ["/sign-in", "/sign-up", "/sign-in-sso", "/auth/recovery", "/auth/recovery/done", "/no-such-page.html", "/settings", "/project/shop/traffic", "/project/shop/explore"];
+          const cookie = {};
+          for (const [name, base] of Object.entries(servers)) {
+            const res = await fetch("http://localhost:18080/__fake/handoff", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ next: "/settings" }) });
+            const { code } = await res.json();
+            const back = await fetch(`${base}/auth/callback?code=${code}`, { redirect: "manual" });
+            cookie[name] = back.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+          }
+          const at = (list, q) => list.toSorted((a, b) => a - b)[Math.floor(list.length * q)].toFixed(1);
+          console.log("page | status | cache-control before -> after | first byte, median ms before -> after | 95th percentile ms before -> after");
+          for (const path of paths) {
+            const ms = { before: [], after: [] };
+            const seen = {};
+            for (let i = 0; i < 230; i++) {
+              for (const [name, base] of Object.entries(servers)) {
+                const signedIn = path === "/settings" || path.startsWith("/project");
+                const start = performance.now();
+                const res = await fetch(base + path, { redirect: "manual", headers: signedIn ? { cookie: cookie[name] } : {} });
+                const took = performance.now() - start;
+                await res.arrayBuffer();
+                if (i >= 30) ms[name].push(took);
+                seen[name] = [res.status, res.headers.get("cache-control")];
+              }
+            }
+            console.log(`${path} | ${seen.before[0]} ${seen.after[0]} | ${seen.before[1]} -> ${seen.after[1]} | ${at(ms.before, 0.5)} -> ${at(ms.after, 0.5)} | ${at(ms.before, 0.95)} -> ${at(ms.after, 0.95)}`);
+          }
+          JS
+          node "$RUNNER_TEMP/ttfb.mjs"
+          pkill -f 'fake-identity|next' || true
+          sleep 2
+      - run: pnpm --filter ui exec playwright install --with-deps chromium
+      - name: Every page in next dev
+        run: pnpm --filter ui test:e2e:fake browser-policy theme
+
+  production-image:
+    name: Browser tests on the production image, watching for blocks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE: docker compose --env-file deploy/compose/ci.env -f deploy/compose/compose.yaml -f deploy/compose/compose.ci.yaml
+      POLICY_LOG: ${{ github.workspace }}/policy.log
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Start stack
+        run: $COMPOSE up -d --build --wait --wait-timeout 300 apilens web
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter ui exec playwright install --with-deps chromium
+      - name: Run browser e2e
+        env:
+          APILENS_E2E_UI_URL: http://localhost:3000
+          APILENS_E2E_EDGE_URL: http://127.0.0.1:8080
+          APILENS_E2E_MAILPIT_URL: http://127.0.0.1:8025
+        run: |
+          printf '%s' "$POLICY_WATCH" > apps/ui/policy-watch.ts
+          sed -i 's#from "@playwright/test"#from "../policy-watch"#' apps/ui/e2e/*.spec.ts
+          : > "$POLICY_LOG"
+          curl -fsS --retry 60 --retry-delay 2 --retry-all-errors -o /dev/null "$APILENS_E2E_UI_URL/sign-in"
+          pnpm --filter ui test:e2e --workers=1
+      - name: The answers as sent
+        if: always()
+        run: |
+          for u in localhost:3000/sign-in localhost:3000/no-such-page.html localhost:3000/api/projects/shop/requests localhost:8080/api/v1/meta localhost:8080/api/v1/no-such-path localhost:8080/v1/health; do
+            echo "== $u"; curl -sS -o /dev/null -D - "http://$u" | grep -iE '^(HTTP|content-security|x-content|referrer|permissions|strict|cache-control)' || true
+          done
+      - name: Nothing blocked, except where a test asks for it
+        if: always()
+        run: |
+          cat "$POLICY_LOG"
+          grep -q '^security-headers.spec.ts' "$POLICY_LOG"
+          ! grep -v '^security-headers.spec.ts' "$POLICY_LOG"
+      - name: Dump logs on failure
+        if: failure()
+        run: $COMPOSE logs --no-color --timestamps web apilens | tail -300
+
+  production-fakes:
+    name: Every fake-backed spec on a production build, watching for blocks (${{ matrix.shard }}/4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      POLICY_LOG: ${{ github.workspace }}/policy.log
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter ui build
+      - run: pnpm --filter ui exec playwright install --with-deps chromium
+      # Part of this suite fails on main-sandbox too; what counts here is the list of blocks.
+      - name: Run browser tests
+        continue-on-error: true
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          printf '%s' "$POLICY_WATCH" > apps/ui/policy-watch.ts
+          sed -i 's#from "@playwright/test"#from "../policy-watch"#' apps/ui/e2e-fake/*.spec.ts
+          sed -i 's#next dev -p#next start -p#' apps/ui/playwright.fake.config.ts
+          : > "$POLICY_LOG"
+          pnpm --filter ui test:e2e:fake --reporter=list "--shard=$SHARD/4"
+      - name: Nothing blocked, except where a test asks for it
+        run: |
+          cat "$POLICY_LOG"
+          ! grep -v "^browser-policy.spec.ts | a script without the page's nonce" "$POLICY_LOG"

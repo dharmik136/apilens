@@ -110,6 +110,17 @@ The `amr` claim records how the user signed in (`email`, `google`, `github`,
 
 Tests: `internal/controlplane/identity/http_test.go`.
 
+The rest of the API and the dashboard:
+
+| Threat | Control |
+|---|---|
+| A script injected into the dashboard through captured traffic (A1) | React escapes the text; behind it, `Content-Security-Policy` runs only scripts with the nonce of that page load (`apps/ui/src/lib/security-headers.ts`) |
+| The dashboard shown in another site's frame to steal clicks (A3) | `frame-ancestors 'none'` on every page |
+| Other API answers cached, or opened as a page (A5, A7) | `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and a policy that allows nothing on `/api/v1/*` (`internal/platform/server/headers.go`) |
+
+Tests: `apps/ui/e2e/security-headers.spec.ts`, `apps/ui/e2e-fake/browser-policy.spec.ts`,
+`internal/platform/server/headers_test.go`.
+
 ### 4.1 Email code (6 digits)
 
 | Threat | Control |

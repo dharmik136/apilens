@@ -93,12 +93,15 @@ export function backupCodesText(codes: readonly string[], email: string | null, 
 
 const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** The page the Print button prints: the same words as the `.txt`, in a monospaced block. */
+/**
+ * The page the Print button prints: the same words as the `.txt`, in a monospaced block. Styled by
+ * attributes: it is written into a frame of this page, whose security policy blocks a `<style>`.
+ */
 export function backupCodesPrintHtml(codes: readonly string[], email: string | null, at: Date = new Date()): string {
   return [
-    "<!doctype html><html><head><meta charset=\"utf-8\"><title>APILens backup codes</title>",
-    "<style>body{margin:48px;font:14px/1.6 ui-monospace,Menlo,monospace;color:#000}pre{margin:0;white-space:pre-wrap}</style>",
-    `</head><body><pre>${escapeHtml(backupCodesText(codes, email, at))}</pre></body></html>`,
+    "<!doctype html><html><head><meta charset=\"utf-8\"><title>APILens backup codes</title></head>",
+    "<body style=\"margin:48px;font:14px/1.6 ui-monospace,Menlo,monospace;color:#000\">",
+    `<pre style="margin:0;font:inherit;white-space:pre-wrap">${escapeHtml(backupCodesText(codes, email, at))}</pre></body></html>`,
   ].join("");
 }
 
