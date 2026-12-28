@@ -41,7 +41,7 @@ The browser endpoints (`/v1/rum`, `/v1/rum/replay`) are different: they take a p
 
 `app_id` is the service's app name (or an app's slug or UUID). An app name the project doesn't have creates the app when the key may create apps; a record without `app_id` goes to the project's default app. See [Projects, apps & API keys](/platform/projects-apps-keys).
 
-To send OpenTelemetry data, point `OTEL_EXPORTER_OTLP_ENDPOINT` at `https://ingest.example.com/otlp`. The resource attribute `apilens.app` (or else `service.name`) picks the app, and `deployment.environment.name` (or `deployment.environment`) the environment.
+To send OpenTelemetry data, point `OTEL_EXPORTER_OTLP_ENDPOINT` at `https://ingest.example.com/otlp`. The resource attribute `apilens.app` (or else `service.name`) picks the app, and `deployment.environment.name` (or `deployment.environment`) the environment. The [Go and .NET guide](/setup-guides/opentelemetry) has all the variables, and the code that goes with them.
 
 ## Example
 

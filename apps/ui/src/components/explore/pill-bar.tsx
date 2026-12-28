@@ -289,7 +289,10 @@ export function PillBar({
       return;
     }
     const index = draft?.index ?? null;
-    onChange(dedupe(index === null ? [...conds, c] : conds.map((x, i) => (i === index ? c : x))));
+    // A typed list of statuses is one condition each (any matches), as the side panel ticks them, so
+    // the legend and the Level filter follow.
+    const added = c.field === "status" && c.op === "eq" ? c.value.split(",").map((value): Cond => ({ ...c, value })) : [c];
+    onChange(dedupe(index === null ? [...conds, ...added] : conds.flatMap((x, i) => (i === index ? added : [x]))));
     reset();
   };
   const edit = (i: number) => {
@@ -470,9 +473,9 @@ export function PillBar({
             return (
               <li key={`${c.field}:${c.op}:${c.value}`} className={`exp-pill${c.op === "neq" || c.op === "ncontains" ? " is-not" : ""}${hl === n ? " is-hl" : ""}`}>
                 <Tip label={`Edit: ${words}`} keys={hl === n ? ["↵"] : undefined}>
-                  <button type="button" className="exp-pill__body" aria-label={`Edit filter: ${words}`} onClick={() => edit(i)}>
-                    <span className="exp-pill__field">{fieldDef(c.field).label}</span>
-                    <span className="exp-pill__op">{OP_LABEL[c.op]}</span>
+                  <button type="button" className="exp-pill__body" aria-label={`Edit filter: ${fieldDef(c.field).label} ${OP_LABEL[c.op]} ${value}`} onClick={() => edit(i)}>
+                    <span className="exp-pill__field">{fieldDef(c.field).label}</span>{" "}
+                    <span className="exp-pill__op">{OP_LABEL[c.op]}</span>{" "}
                     <span className={`exp-pill__value${fieldDef(c.field).mono ? " is-mono" : ""}`}>{value}</span>
                   </button>
                 </Tip>
@@ -488,7 +491,7 @@ export function PillBar({
           })}
           {draft && def ? (
             <li className="exp-pill is-draft">
-              <button type="button" className="exp-pill__seg exp-pill__field" aria-label={`Change field (${def.label})`} onMouseDown={(e) => e.preventDefault()} onClick={() => goto(null)}>
+              <button type="button" className="exp-pill__seg exp-pill__field" aria-label={`Change field: ${def.label}`} onMouseDown={(e) => e.preventDefault()} onClick={() => goto(null)}>
                 {def.label}
               </button>
               {draft.op ? (

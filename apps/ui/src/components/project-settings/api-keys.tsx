@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import { createApiKey, revokeApiKey, rotateApiKey, updateApiKeyAccess } from "@/app/project/[project]/settings/actions";
+import { CodeBlock } from "@/components/code-block";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { type RowAction, RowMenu } from "@/components/row-menu";
 import { Dialog } from "@/components/dialog";
@@ -56,6 +57,7 @@ import { activeApps } from "@/lib/app-manage";
 import { REAUTH_CANCELLED } from "@/lib/reauth";
 import type { ApiKey, ApiKeyScope, CreatedApiKey, ManagedApp, RotateOverlap, RotatedApiKey } from "@/lib/identity";
 import { INGEST_URL_MISSING } from "@/lib/install";
+import { API_URL_MISSING, agentAccessText, agentSnippets } from "@/lib/mcp-connect";
 import { type SearchParams, hrefWithoutPage, parsePage, slicePage } from "@/lib/pagination";
 import { formatDay, formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
@@ -107,6 +109,7 @@ export function ApiKeysSettings({
   apps,
   environments = null,
   ingestUrl,
+  apiUrl,
   params,
   now,
 }: {
@@ -117,6 +120,8 @@ export function ApiKeysSettings({
   environments?: string[] | null;
   /** `APILENS_PUBLIC_INGEST_URL`, in the lines shown with a new key. Empty when it is not set. */
   ingestUrl: string;
+  /** `APILENS_PUBLIC_API_URL`, in the instructions for AI agents. Empty when it is not set. */
+  apiUrl: string;
   params: SearchParams;
   now: number;
 }) {
@@ -321,8 +326,8 @@ export function ApiKeysSettings({
         </p>
       </section>
 
-      {canCreate ? <CreateKeyDialog project={project} info={info} environments={environments} ingestUrl={ingestUrl} open={creating} onClose={() => setCreating(false)} onCreated={created} /> : null}
-      {rotating ? <RotateDialog project={project} apiKey={rotating} info={info} ingestUrl={ingestUrl} onClose={() => setRotating(null)} onRotated={rotated} /> : null}
+      {canCreate ? <CreateKeyDialog project={project} info={info} environments={environments} ingestUrl={ingestUrl} apiUrl={apiUrl} open={creating} onClose={() => setCreating(false)} onCreated={created} /> : null}
+      {rotating ? <RotateDialog project={project} apiKey={rotating} info={info} ingestUrl={ingestUrl} apiUrl={apiUrl} onClose={() => setRotating(null)} onRotated={rotated} /> : null}
       {editing ? <AccessDialog project={project} apiKey={editing} info={info} onClose={() => setEditing(null)} onSaved={saved} /> : null}
       {canRevoke ? <RevokeDialog project={project} apiKey={revoking} onCancel={() => setRevoking(null)} onRevoked={revoked} /> : null}
     </div>
@@ -462,6 +467,7 @@ function CreateKeyDialog({
   info,
   environments,
   ingestUrl,
+  apiUrl,
   open,
   onClose,
   onCreated,
@@ -470,6 +476,7 @@ function CreateKeyDialog({
   info: AppsInfo;
   environments: string[] | null;
   ingestUrl: string;
+  apiUrl: string;
   open: boolean;
   onClose: () => void;
   onCreated: (key: CreatedApiKey) => void;
@@ -484,7 +491,7 @@ function CreateKeyDialog({
   return (
     <Dialog open={open} onClose={close} locked={revealed !== null} labelledBy="ak-dialog-title">
       {revealed ? (
-        <RevealKey apiKey={revealed} slugs={info.slugs} ingestUrl={ingestUrl} onDone={close} />
+        <RevealKey apiKey={revealed} slugs={info.slugs} ingestUrl={ingestUrl} apiUrl={apiUrl} onDone={close} />
       ) : (
         <CreateForm
           project={project}
@@ -714,21 +721,24 @@ function CreateForm({
 }
 
 /**
- * The new key, shown once, with the environment for a service that sends data with it; it asks for
- * the install's ingest URL when that is not set. With `acknowledge` (after a rotation), "Done"
- * stays disabled until "I have stored this key" is ticked, since the old key stops working on its
- * own. Exported for its render test.
+ * The new key, shown once, with the environment for a service that sends data with it and, when it
+ * can read, how to connect an AI agent; it asks for the install's ingest URL and API address when
+ * they are not set. With `acknowledge` (after a rotation), "Done" stays disabled until "I have
+ * stored this key" is ticked, since the old key stops working on its own. Exported for its render
+ * test.
  */
 export function RevealKey({
   apiKey,
   slugs,
   ingestUrl,
+  apiUrl,
   onDone,
   acknowledge = false,
 }: {
   apiKey: CreatedApiKey;
   slugs: ReadonlyMap<string, string>;
   ingestUrl: string;
+  apiUrl: string;
   onDone: () => void;
   acknowledge?: boolean;
 }) {
@@ -741,6 +751,7 @@ export function RevealKey({
   const access = accessOf(apiKey);
   const ingest = isIngestKey(apiKey);
   const snippet = revealSnippet(apiKey.key, access, slugs, ingestUrl);
+  const agentAccess = agentAccessText(apiKey);
 
   useEffect(() => {
     copyButton.current?.focus();
@@ -802,6 +813,23 @@ export function RevealKey({
                 Couldn’t copy. Select the lines and copy them with your keyboard.
               </p>
             ) : null}
+          </div>
+        ) : null}
+        {agentAccess ? (
+          <div className="ob-f ins-snippets" role="group" aria-labelledby="ak-agent-label">
+            <p className="ob-l" id="ak-agent-label">
+              Connect an AI agent
+            </p>
+            <p className="ak-hint">{agentAccess}</p>
+            {!apiUrl ? (
+              <Notice tone="warn" role="note">
+                {API_URL_MISSING}
+              </Notice>
+            ) : null}
+            {agentSnippets(apiUrl, apiKey.key).map((s) => (
+              <CodeBlock key={s.id} snippet={s} />
+            ))}
+            <p className="ak-hint">Both contain your key, so don’t commit them to Git.</p>
           </div>
         ) : null}
         {acknowledge ? (
@@ -946,6 +974,7 @@ function RotateDialog({
   apiKey,
   info,
   ingestUrl,
+  apiUrl,
   onClose,
   onRotated,
 }: {
@@ -953,6 +982,7 @@ function RotateDialog({
   apiKey: ApiKey;
   info: AppsInfo;
   ingestUrl: string;
+  apiUrl: string;
   onClose: () => void;
   onRotated: (key: RotatedApiKey) => void;
 }) {
@@ -982,7 +1012,7 @@ function RotateDialog({
   return (
     <Dialog onClose={onClose} locked={pending || revealed !== null} labelledBy={revealed ? "ak-dialog-title" : titleId} initialFocus={cancel}>
       {revealed ? (
-        <RevealKey apiKey={revealed} slugs={info.slugs} ingestUrl={ingestUrl} onDone={onClose} acknowledge />
+        <RevealKey apiKey={revealed} slugs={info.slugs} ingestUrl={ingestUrl} apiUrl={apiUrl} onDone={onClose} acknowledge />
       ) : (
         <form className="ak-form" onSubmit={submit} noValidate>
           <div className="ah-dialog__head">

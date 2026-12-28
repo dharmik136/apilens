@@ -2,7 +2,8 @@
 // Install step), Project settings → SDK setup, and the dialog that shows a new API key. The
 // commands and code have their own tests (lib/connect.test.ts, lib/install.test.ts,
 // lib/api-keys.test.ts); these check that they are shown with the install's own ingest URL, and
-// that the page asks for that URL when it is not set.
+// that the page asks for that URL when it is not set. The same goes for the API address in the
+// new-key dialog's instructions for AI agents (lib/mcp-connect.test.ts).
 import { type ReactNode, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -11,6 +12,7 @@ import { SdkSetup } from "@/components/project-settings/sdk-setup";
 import { FRAMEWORKS, connectSnippet } from "@/lib/connect";
 import type { CreatedApiKey } from "@/lib/identity";
 import { INGEST_URL_MISSING, INGEST_URL_PLACEHOLDER, KEY_PLACEHOLDER } from "@/lib/install";
+import { API_URL_MISSING, agentSnippets } from "@/lib/mcp-connect";
 import { CapabilitiesProvider } from "@/lib/permissions";
 import { ConnectWizard } from "./connect-wizard";
 
@@ -21,7 +23,10 @@ vi.mock("next/navigation", () => ({
 }));
 
 const INGEST = "https://ingest.example.com";
-const IDS = FRAMEWORKS.map((f) => f.id);
+const API = "https://api.example.com";
+const isOtel = (f: { language: string }) => f.language === "go" || f.language === "dotnet";
+const IDS = FRAMEWORKS.filter((f) => !isOtel(f)).map((f) => f.id);
+const OTEL_IDS = FRAMEWORKS.filter(isOtel).map((f) => f.id);
 
 /** The text of a page, without its markup. */
 function shown(page: ReactNode): string {
@@ -61,7 +66,8 @@ const NEW_KEY: CreatedApiKey = {
   rotated_to: null,
 };
 
-const newKey = (ingestUrl: string) => shown(createElement(RevealKey, { apiKey: NEW_KEY, slugs: new Map<string, string>(), ingestUrl, onDone: () => {} }));
+const newKey = (ingestUrl: string, scopes = NEW_KEY.scopes, apiUrl = API) =>
+  shown(createElement(RevealKey, { apiKey: { ...NEW_KEY, scopes }, slugs: new Map<string, string>(), ingestUrl, apiUrl, onDone: () => {} }));
 
 const setup = (ingestUrl: string) => shown(createElement(SdkSetup, { project: "shop", projectName: "Shop", load: { apps: [], ingest: null, ingestUrl } }));
 
@@ -80,6 +86,23 @@ describe("Connect an app: Install", () => {
     const page = wizard(framework, "");
     expect(page).toContain(INGEST_URL_MISSING);
     expect(page.indexOf(`${INGEST_URL_PLACEHOLDER}/v1`)).toBeGreaterThan(page.indexOf(INGEST_URL_MISSING));
+  });
+});
+
+describe("Connect an app: Install, with OpenTelemetry", () => {
+  it.each(OTEL_IDS)("%s shows its commands, its variables with the install's ingest URL, and its code", (framework) => {
+    const page = wizard(framework, INGEST);
+    const s = connectSnippet({ framework, apiKey: KEY_PLACEHOLDER, appName: "payments-api", environment: "production", ingestUrl: INGEST });
+    for (const part of [s.install, s.installNote, s.variables, s.code]) expect(page).toContain(part);
+    expect(page).toContain(`${INGEST}/otlp`);
+    expect(page).toContain("Waiting for payments-api’s first request");
+    expect(page).not.toContain(INGEST_URL_PLACEHOLDER);
+  });
+
+  it.each(OTEL_IDS)("%s asks for the ingest URL when it is not set", (framework) => {
+    const page = wizard(framework, "");
+    expect(page).toContain(INGEST_URL_MISSING);
+    expect(page).toContain(`${INGEST_URL_PLACEHOLDER}/otlp`);
   });
 });
 
@@ -109,5 +132,18 @@ describe("Access → API keys: a new key", () => {
     const page = newKey("");
     expect(page).toContain(INGEST_URL_MISSING);
     expect(page.indexOf(`export APILENS_BASE_URL=${INGEST_URL_PLACEHOLDER}/v1`)).toBeGreaterThan(page.indexOf(INGEST_URL_MISSING));
+  });
+
+  it("that can read comes with the instructions for an AI agent", () => {
+    const page = newKey(INGEST, ["read"]);
+    for (const { code } of agentSnippets(API, NEW_KEY.key)) expect(page).toContain(code);
+    expect(page).not.toContain(API_URL_MISSING);
+    expect(newKey(INGEST)).not.toContain("Connect an AI agent");
+  });
+
+  it("asks for the API address, above the command, when it is not set", () => {
+    const page = newKey(INGEST, ["read"], "");
+    expect(page).toContain(API_URL_MISSING);
+    expect(page.indexOf(agentSnippets("", NEW_KEY.key)[0].code)).toBeGreaterThan(page.indexOf(API_URL_MISSING));
   });
 });

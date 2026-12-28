@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, type MouseEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { consumerOf, formatBytes, isSampledOut, latencyTone, moveFocus, rowKey, statusClass, visibleWindow } from "@/lib/explore";
 import { type ColumnId, type ColumnPrefs, autoHidden, columnDef, densityRowH, gridTemplate, visibleColumns } from "@/lib/explore-columns";
 import { formatCount } from "@/lib/consumers";
@@ -104,8 +104,8 @@ export function LogTable({
   useEffect(() => {
     pendingFocus.current = null;
   }, [focusKey]);
-  const auto = autoHidden(rows ?? []);
-  const cols = visibleColumns(prefs, auto, size.w);
+  // Kept between renders: a new list would draw every row again on each scroll step (LogRow is memoised).
+  const cols = useMemo(() => visibleColumns(prefs, autoHidden(rows ?? []), size.w), [prefs, rows, size.w]);
   const template = phone ? "40px minmax(0, 1fr)" : gridTemplate(cols);
 
   useLayoutEffect(() => {

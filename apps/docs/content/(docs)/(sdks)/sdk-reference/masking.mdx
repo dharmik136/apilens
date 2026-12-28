@@ -354,7 +354,7 @@ When a request raises or returns a 5xx, the SDK sends an `ERROR` log record with
 
 The ingest edge masks every request and log record again before writing it to ClickHouse, whichever SDK or client sent it. It applies the built-in defaults above, plus the project's policy, plus the record's app's policy, so a pattern added here catches what an SDK config missed without a redeploy.
 
-Set it in the project under **Settings → Privacy**, or with the API (signed-in session; owners, admins and members):
+Set it in the project under **Settings → Privacy**, or with the API (signed-in session; project admins and editors):
 
 ```http
 PUT /api/v1/projects/{slug}/privacy-policy

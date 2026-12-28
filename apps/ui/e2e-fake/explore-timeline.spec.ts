@@ -227,7 +227,9 @@ test("zooms from the keyboard", async ({ page }) => {
   await expect(timeline(page).locator(".exc-focus")).toHaveCount(1);
   await page.keyboard.press("Shift+ArrowLeft");
   await page.keyboard.press("Shift+ArrowLeft");
+  await expect(timeline(page).locator(".exc-sel")).toHaveCount(1);
   await expect(timeline(page).getByText(/^Selected \d\d:\d\d to \d\d:\d\d UTC\./)).toHaveCount(1);
+  await expect(applyRange(page)).toHaveCount(0);
   // Enter opens the menu on the selection, Enter again takes its item.
   await page.keyboard.press("Enter");
   await expect(applyRange(page)).toBeFocused();

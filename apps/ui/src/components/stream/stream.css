@@ -132,3 +132,21 @@
   .st-table tr > :first-child { padding-left: var(--space-4); }
   .st-table tr > :last-child { padding-right: var(--space-4); }
 }
+
+/* The list goes by the width of its pane, not of the window: the sidebar and the section menu take
+   their share first. The time axis goes when its columns no longer fit (Duration says the same in
+   words); on a phone a row's facts wrap under its title. */
+.st-wrap { container-type: inline-size; }
+@container (max-width: 819px) {
+  .st-table { min-width: 0; }
+  .st-table .inl-axis { display: none; }
+}
+@container (max-width: 559px) {
+  .st-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .st-table, .st-table tbody, .st-group, .st-group th { display: block; }
+  .st-table .inl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 12px var(--page-gutter) 12px calc(var(--page-gutter) + 20px); border-bottom: 1px solid var(--border); }
+  .st-table .inl-row > :is(th, td) { width: auto; padding: 0; border: 0; }
+  .st-table .inl-row > th { flex: 0 0 calc(100% + 20px); margin-left: -20px; }
+  .st-table .inl-row > .tbl-num { display: flex; align-items: baseline; gap: 6px; }
+  .st-table .inl-impact:has(.st-quiet) { display: none; }
+}

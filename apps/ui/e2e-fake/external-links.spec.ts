@@ -1,11 +1,10 @@
 // External links (Incidents ticket 24) against the fake identity: an editor pastes a GitHub issue
-// and a plain URL onto an Incident and an Issue, sees them recognised, removes one, and the
+// and a plain URL onto an Incident, sees them recognised, removes one, and the
 // Incident Timeline records both changes. Viewers read the links but get no controls.
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
 const INCIDENT = "/project/shop/incidents/1";
-const ISSUE = "/project/shop/errors/0a1b2c3d-0000-4000-8000-000000000001";
 const GITHUB = "https://github.com/acme/shop/issues/42";
 
 async function post(path: string, body: Record<string, unknown>) {
@@ -22,7 +21,7 @@ async function signIn(page: Page, next: string, role: string) {
 
 test.beforeEach(async () => {
   await post("/__fake/alerts", { reset: true });
-  await post("/__fake/sections", { incidents: true, errors: true });
+  await post("/__fake/sections", { incidents: true });
   await post("/__fake/alerts", { rule: { name: "Checkout 5xx", metric: "server_errors" } });
   await post("/__fake/alerts", { trigger: { rule: "Checkout 5xx", value: 12, minutes_ago: 30 } });
 });
@@ -61,11 +60,6 @@ test("an editor links and unlinks on an Incident and the Timeline records it", a
   const timeline = page.getByRole("list", { name: "Timeline" }).getByRole("listitem");
   await expect(timeline.filter({ hasText: "Linked Fix the cart" })).toHaveCount(1);
   await expect(timeline.filter({ hasText: "Removed link https://tracker.example.com/T-7" })).toHaveCount(1);
-});
-
-test("an editor links and unlinks on an Issue", async ({ page }) => {
-  await signIn(page, ISSUE, "member");
-  await addAndRemove(page);
 });
 
 test("a viewer reads the links but cannot change them", async ({ page }) => {

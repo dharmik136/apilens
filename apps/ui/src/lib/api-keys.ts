@@ -423,7 +423,7 @@ export function accessBody(a: KeyAccess): { can_create_apps: boolean; app_ids: s
 }
 
 /** What a reader without key permissions sees instead of the create, edit and revoke controls. */
-export const KEYS_READ_ONLY = "You can see this project’s keys but not change them. Project owners, admins and members can create, edit and revoke keys.";
+export const KEYS_READ_ONLY = "You can see this project’s keys but not change them. Only project admins and editors can create, edit and revoke keys.";
 
 /** The app name the snippet after creating a key shows. */
 export const APP_NAME_PLACEHOLDER = "your-service-name";

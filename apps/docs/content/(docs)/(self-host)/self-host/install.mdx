@@ -133,7 +133,7 @@ docker compose down -v   # stop and delete all data
 ```
 
 <Warning>
-Back up `deploy/compose/.env` together with your database backups. `APILENS_IDENTITY__KEY_ENCRYPTION_KEY` in it encrypts token signing keys and two-factor secrets: losing it signs everyone out and makes two-factor secrets unreadable.
+Keep a copy of `deploy/compose/.env` somewhere safe, and [back up your data](/self-host/backup). `APILENS_IDENTITY__KEY_ENCRYPTION_KEY` in it encrypts token signing keys and two-factor secrets: losing it signs everyone out and makes two-factor secrets unreadable.
 </Warning>
 
 ## On a server with a domain
@@ -155,4 +155,5 @@ Every setting is listed with comments in `deploy/compose/.env.example`. For Kube
 
 - [First admin](/self-host/first-admin): other ways to sign in for the first time.
 - [Email](/self-host/email): deliver sign-in codes and invitations.
+- [Back up and restore](/self-host/backup): be ready for the day the disk dies.
 - [SSO](/self-host/sso-oidc): sign in with your company's identity provider.

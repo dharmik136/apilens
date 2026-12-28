@@ -10,8 +10,10 @@ import "./code-block.css";
 /**
  * A titled, copyable code snippet. With `secret`, that value is masked in the code (Datadog-style)
  * until the pointer is over the code or "Show key" is pressed; Copy always copies the real code.
+ * Code that does not hold the value has nothing to show or hide.
  */
-export function CodeBlock({ snippet, secret }: { snippet: Snippet; secret?: string }) {
+export function CodeBlock({ snippet, secret: value }: { snippet: Snippet; secret?: string }) {
+  const secret = value && snippet.code.includes(value) ? value : undefined;
   const [pinned, setPinned] = useState(false);
   const [hover, setHover] = useState(false);
   const masking = Boolean(secret) && !pinned && !hover;

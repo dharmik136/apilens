@@ -331,12 +331,13 @@ test("filters from a deep link, edits them in the bar and keeps them in the URL"
   await seed(ROWS);
   // A shared link from before the filter bar reproduces the filtered view: the pills, the panel and the rows.
   await signIn(page, `${PAGE}?range=6h&method=POST&status=5xx`);
-  await expect(pills(page)).toHaveText(["Last 6 hours", "Method=POST", "Status=5xx"]);
+  await expect(pills(page)).toHaveText(["Last 6 hours", "Method = POST", "Status = 5xx"]);
   await expect(bodyRows(page)).toHaveCount(1);
   await expect(cell(page, 0, "path")).toHaveText("/charge");
   await expect(footer(page)).toHaveText("Showing 1 of 1 request");
   await expect(facets(page).getByRole("checkbox", { name: "POST" })).toBeChecked();
-  await expect(facets(page).getByRole("checkbox", { name: "GET" })).not.toBeChecked();
+  // Method counts the values the other filters leave: only the POST failed.
+  await expect(facets(page).getByRole("checkbox", { name: "GET" })).toHaveCount(0);
   await expect(legend(page).getByRole("button", { name: /^Error/ })).toHaveAttribute("aria-pressed", "true");
 
   // The poll reads the same filters: a new GET row does not show up.
@@ -350,7 +351,7 @@ test("filters from a deep link, edits them in the bar and keeps them in the URL"
   // An invalid status says why and leaves the URL alone; a valid one applies.
   const entries = await page.evaluate(() => history.length);
   const before = search(page);
-  await page.getByRole("button", { name: "Edit filter: Status is 5xx" }).click();
+  await page.getByRole("button", { name: "Edit filter: Status = 5xx" }).click();
   await expect(bar(page)).toHaveValue("5xx");
   await bar(page).fill("9xx");
   await bar(page).press("Enter");
@@ -360,7 +361,7 @@ test("filters from a deep link, edits them in the bar and keeps them in the URL"
   expect(search(page)).toBe(before);
   await bar(page).fill("4XX, 5xx");
   await bar(page).press("Enter");
-  await expectConditions(page, ["method:eq:POST", "status:eq:4xx,5xx"]);
+  await expectConditions(page, ["method:eq:POST", "status:eq:4xx", "status:eq:5xx"]);
   await expect(legend(page).getByRole("button", { name: /^Warning/ })).toHaveAttribute("aria-pressed", "true");
   expect(new URL(page.url()).searchParams.get("range")).toBe("6h");
 
@@ -368,7 +369,7 @@ test("filters from a deep link, edits them in the bar and keeps them in the URL"
   await page.keyboard.press("Escape");
   await facets(page).getByText("GET", { exact: true }).hover();
   await facets(page).getByRole("button", { name: "Only GET" }).click();
-  await expectConditions(page, ["method:eq:GET", "status:eq:4xx,5xx"]);
+  await expectConditions(page, ["method:eq:GET", "status:eq:4xx", "status:eq:5xx"]);
   await expect(bodyRows(page)).toHaveCount(1);
   await expect(cell(page, 0, "status")).toHaveText("404");
   // Edits replace the page's history entry, so Back leaves the page instead of undoing each edit.
@@ -381,7 +382,7 @@ test("filters from a deep link, edits them in the bar and keeps them in the URL"
   await page.waitForURL((u) => u.search === "?range=6h");
   await expect(bodyRows(page)).toHaveCount(4);
   await page.goBack();
-  await expectConditions(page, ["method:eq:GET", "status:eq:4xx,5xx"]);
+  await expectConditions(page, ["method:eq:GET", "status:eq:4xx", "status:eq:5xx"]);
   await expect(facets(page).getByRole("checkbox", { name: "GET" })).toBeChecked();
   await expect(bodyRows(page)).toHaveCount(1);
   await page.goForward();
@@ -392,7 +393,7 @@ test("filters from a deep link, edits them in the bar and keeps them in the URL"
 
   // Removing a pill clears that filter only; Clear clears every one.
   await page.getByRole("button", { name: "Remove filter: Method is GET" }).click();
-  await expectConditions(page, ["status:eq:4xx,5xx"]);
+  await expectConditions(page, ["status:eq:4xx", "status:eq:5xx"]);
   await expect(bodyRows(page)).toHaveCount(2);
   await toolbar(page).getByRole("button", { name: "Clear", exact: true }).click();
   await page.waitForURL((u) => u.search === "?range=6h");
@@ -455,7 +456,7 @@ test("the filter bar takes what the log shows and suggests endpoints, consumers 
   await bar(page).press("ArrowDown");
   await bar(page).press("Enter");
   await expectConditions(page, ["consumer:eq:c_acme"]);
-  await expect(pills(page)).toHaveText(["Last 24 hours", "Consumer=Acme Corp"]);
+  await expect(pills(page)).toHaveText(["Last 24 hours", "Consumer = Acme Corp"]);
   await expect(bodyRows(page)).toHaveCount(2);
   await toolbar(page).getByRole("button", { name: "Clear", exact: true }).click();
   await page.waitForURL((u) => u.search === "");
@@ -584,7 +585,7 @@ test("filters by app, names each row's app and keeps the app in the URL", async 
   await expectConditions(page, [`app:eq:${BILLING}`]);
   await expect(bodyRows(page)).toHaveCount(1);
   await expect(cell(page, 0, "path")).toHaveText("/invoices");
-  await expect(pills(page)).toHaveText(["Last 24 hours", "App=Billing"]);
+  await expect(pills(page)).toHaveText(["Last 24 hours", "App = Billing"]);
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
 
@@ -600,7 +601,7 @@ test("filters by app, names each row's app and keeps the app in the URL", async 
   const link = page.url();
   await page.goto(link);
   await expect(bodyRows(page)).toHaveCount(1);
-  await expect(pills(page)).toHaveText(["Last 24 hours", "App=Billing"]);
+  await expect(pills(page)).toHaveText(["Last 24 hours", "App = Billing"]);
   await expect(scope.getByRole("button", { name: "App: Billing" })).toBeVisible();
 
   // Removing the pill shows every app again.

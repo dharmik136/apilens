@@ -13,6 +13,8 @@
 # Secrets — never ship local env files into an image
 **/.env
 **/.env.*
+# Backups made by deploy/backup.sh
+backups
 
 # Local tool binaries and build output
 bin

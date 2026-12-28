@@ -41,5 +41,5 @@ export async function load({ project, search, next }: SectionContext): Promise<K
 }
 
 export function render({ keys, apps, environments }: KeysLoad, { project, projectName, search }: SectionContext) {
-  return <ApiKeysSettings project={project} projectName={projectName} initial={keys} apps={apps} environments={environments} ingestUrl={env().publicIngestUrl} params={search} now={Date.now()} />;
+  return <ApiKeysSettings project={project} projectName={projectName} initial={keys} apps={apps} environments={environments} ingestUrl={env().publicIngestUrl} apiUrl={env().agentApiUrl} params={search} now={Date.now()} />;
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 
 	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/ingest/pipeline"
@@ -114,6 +115,30 @@ func serverRequest(sp pipeline.SpanRow, pl spanPayload) (pipeline.RequestRow, bo
 		Commit:          sp.Commit,
 		Sampled:         true,
 	}, true
+}
+
+// completeRoute gives an HTTP server span the http.route that two OpenTelemetry
+// packages leave incomplete, so its name, its request and its exception logs
+// agree. ASP.NET Core sends a controller's route without the leading slash
+// ("customers/{id}"). Go's otelhttp around a ServeMux sends the pattern that
+// matched only in the span's name ("POST /orders/{id}/ship"). A name without a
+// placeholder may hold the raw path, so it is not taken for a route.
+func completeRoute(sp *tracepb.Span, attrs map[string]string) {
+	method := strings.ToUpper(firstNonEmpty(attrs["http.request.method"], attrs["http.method"]))
+	if sp.GetKind() != tracepb.Span_SPAN_KIND_SERVER || method == "" {
+		return
+	}
+	if route := attrs["http.route"]; route != "" {
+		if !strings.HasPrefix(route, "/") {
+			attrs["http.route"] = "/" + route
+		}
+		return
+	}
+	pattern, ok := strings.CutPrefix(sp.GetName(), method+" /")
+	pattern = strings.TrimSuffix(pattern, "{$}") // Go for "the path ends here"
+	if ok && strings.Contains(pattern, "{") {
+		attrs["http.route"] = "/" + pattern
+	}
 }
 
 // requestPath prefers the span's route template. A route that is only the

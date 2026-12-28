@@ -248,9 +248,8 @@ export function TrafficFilterBar({
             return (
               <li key={f.key} className={`exp-pill${hl === n ? " is-hl" : ""}`}>
                 <Tip label={`Change: ${words}`}>
-                  <button type="button" className="exp-pill__body" aria-label={`Change filter: ${words}`} onClick={() => pick(f.key)}>
-                    <span className="exp-pill__field">{f.label}</span>
-                    <span className="exp-pill__op">{f.op}</span>
+                  <button type="button" className="exp-pill__body" aria-label={`Change filter: ${f.label} ${f.op} ${f.value}`} onClick={() => pick(f.key)}>
+                    <span className="exp-pill__field">{f.label}</span> <span className="exp-pill__op">{f.op}</span>{" "}
                     <span className={`exp-pill__value${f.mono ? " is-mono" : ""}`}>{f.value}</span>
                   </button>
                 </Tip>

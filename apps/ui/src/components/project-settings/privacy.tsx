@@ -122,7 +122,7 @@ function PrivacyEditor({ project, initial, manage }: { project: string; initial:
     <>
       {manage ? null : (
         <Notice icon="lock" role="note">
-          You can see this policy. Only project owners, admins and members can change it.
+          You can see this policy. Only project admins and editors can change it.
         </Notice>
       )}
       <form className="os-card" onSubmit={submit} aria-labelledby="prv-title" noValidate>
