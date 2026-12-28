@@ -147,7 +147,6 @@
   .st-table .inl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 12px var(--page-gutter) 12px calc(var(--page-gutter) + 20px); border-bottom: 1px solid var(--border); }
   .st-table .inl-row > :is(th, td) { width: auto; padding: 0; border: 0; }
   .st-table .inl-row > th { flex: 0 0 calc(100% + 20px); margin-left: -20px; }
-  .inl-row .inl-dur, .inl-row .inl-sub { display: inline; }
-  .inl-row .inl-sub { margin-left: 6px; }
+  .st-table .inl-row > .tbl-num { display: flex; align-items: baseline; gap: 6px; }
   .st-table .inl-impact:has(.st-quiet) { display: none; }
 }
