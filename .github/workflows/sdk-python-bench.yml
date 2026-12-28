@@ -75,6 +75,28 @@ jobs:
             --max-sample-ms 1 --max-core-pct 0.1 \
             --output resources-overhead.md --json resources-overhead.json
           cat resources-overhead.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Diagnose the sampler cost (temporary)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          echo "processes: $(find /proc -maxdepth 1 -name '[0-9]*' | wc -l)"
+          nproc
+          grep -m1 'model name' /proc/cpuinfo
+          py="$PWD/.venv/bin/python"
+          for i in 1 2 3; do
+            echo "== host pid namespace, run $i"
+            "$py" benchmarks/resources_overhead.py --iterations 600 2>&1 | grep -E 'us \||over'
+            echo "== own pid namespace, run $i"
+            sudo unshare --pid --fork --mount-proc "$py" benchmarks/resources_overhead.py --iterations 600 2>&1 | grep -E 'us \||over'
+          done
+          git fetch -q --depth=1 https://github.com/apilens/apilens.git 6e5085b1ee65b4dc65f5224ab0a1ee26e6e3dc60
+          git worktree add -q ../../../sampler-base FETCH_HEAD
+          for i in 1 2 3; do
+            echo "== version that introduced the gate, run $i"
+            PYTHONPATH="$PWD/../../../sampler-base/packages/sdk-python" "$py" ../../../sampler-base/packages/sdk-python/benchmarks/resources_overhead.py --iterations 600 2>&1 | grep -E 'us \||over'
+          done
+          PYTHONPATH="$PWD/../../../sampler-base/packages/sdk-python" "$py" -c 'import apilens; print(apilens.__file__)'
+          true
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
