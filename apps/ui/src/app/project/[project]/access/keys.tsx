@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { ApiKeysSettings } from "@/components/project-settings/api-keys";
 import { getSession } from "@/lib/auth/server";
 import { KEYS_PAGE, filterKeys, parseKeyFilter, pickableEnvironments } from "@/lib/api-keys";
+import { env } from "@/lib/env";
 import { type ApiKey, type ManagedApp, identity, isApiError } from "@/lib/identity";
 import { pageRedirect } from "@/lib/pagination";
 import { isSessionExpired, redirectToRefresh } from "@/lib/server-session";
@@ -40,5 +41,5 @@ export async function load({ project, search, next }: SectionContext): Promise<K
 }
 
 export function render({ keys, apps, environments }: KeysLoad, { project, projectName, search }: SectionContext) {
-  return <ApiKeysSettings project={project} projectName={projectName} initial={keys} apps={apps} environments={environments} params={search} now={Date.now()} />;
+  return <ApiKeysSettings project={project} projectName={projectName} initial={keys} apps={apps} environments={environments} ingestUrl={env().publicIngestUrl} params={search} now={Date.now()} />;
 }
