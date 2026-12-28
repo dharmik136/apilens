@@ -16,7 +16,7 @@ on:
     branches: [main, v2, main-sandbox]
   merge_group:
   push:
-    branches: [v2, main-sandbox, fix/ci-coverage-gaps]
+    branches: [v2, main-sandbox]
 
 permissions: {}
 
