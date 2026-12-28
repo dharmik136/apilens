@@ -1,0 +1,138 @@
+---
+title: "Back up and restore"
+description: "Save your apiLens install with one command, and bring it back on the same or a new server."
+---
+
+Two commands come with apiLens. `deploy/backup.sh` saves a running install into one folder. `deploy/restore.sh` puts that folder back, on the same server or on a new one. Both are for the [Docker Compose install](/self-host/install).
+
+To get apiLens back you need two things, so keep both:
+
+| What | Where it is | When to save it |
+|---|---|---|
+| Your `.env` file | `apilens/deploy/compose/.env` | once now, and after every change you make to it |
+| A backup folder | `apilens/backups/apilens-backup-…` | regularly: a restore goes back to the last one |
+
+<Warning>
+**The backup does not contain `.env`, and it cannot be restored without it.** A key in that file, `APILENS_IDENTITY__KEY_ENCRYPTION_KEY`, decrypts the two-factor secrets and the keys that sign people in. Nobody can recreate it. Copy the file somewhere safe today, for example into a password manager, but not next to the backups: whoever has both can read everything.
+</Warning>
+
+## Back up
+
+Run this in the folder apiLens is installed in:
+
+```bash
+cd apilens
+./deploy/backup.sh
+```
+
+apiLens keeps running and receiving requests meanwhile. The last lines name the new folder:
+
+```text
+==> Backup finished: /home/you/apilens/backups/apilens-backup-20261228T120000Z (12M)
+```
+
+To write it somewhere else, such as a second disk, name the folder: `./deploy/backup.sh /mnt/backup-disk`.
+
+The backup needs free disk space for a moment: about the size of your ClickHouse data on the Docker disk, and the same again where the folder goes. The command checks this first. If any step fails, it says why, removes what it had written and ends with an error, so a folder without `.partial` in its name is a complete backup.
+
+<Note>
+Do you store session replays in S3 (`APILENS_REPLAY__STORAGE__BACKEND=s3`)? They are not in the backup. Back up that bucket too.
+</Note>
+
+## Keep it somewhere else
+
+A backup on the same disk is lost with that disk. Copy the folder to another machine:
+
+```bash
+scp -r backups/apilens-backup-20261228T120000Z you@another-machine:
+```
+
+The folder is readable only by you, because it holds your users' email addresses and the requests you recorded. Encrypt it before you store it anywhere other people can reach. This asks for a passphrase and writes one encrypted file:
+
+```bash
+tar -C backups -czf - apilens-backup-20261228T120000Z | gpg --symmetric -o apilens-backup.tar.gz.gpg
+
+# To get the folder back:
+gpg -d apilens-backup.tar.gz.gpg | tar -xzf -
+```
+
+## Restore on a new server
+
+<Steps>
+  <Step title="Install Docker">
+    With the Compose v2 plugin: `docker compose version` should print a version.
+  </Step>
+  <Step title="Put your saved .env in place">
+    ```bash
+    mkdir -p apilens/deploy/compose
+    cp /path/to/your/saved.env apilens/deploy/compose/.env
+    ```
+  </Step>
+  <Step title="Install apiLens">
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/dharmik136/apilens/main-sandbox/deploy/install.sh | sh
+    ```
+
+    It keeps the `.env` it finds. When it asks for the email of the first owner, press Enter: your accounts are in the backup.
+  </Step>
+  <Step title="Restore the backup">
+    ```bash
+    cd apilens
+    ./deploy/restore.sh /path/to/apilens-backup-20261228T120000Z
+    ```
+
+    It checks the backup first, then loads it and starts apiLens.
+  </Step>
+  <Step title="Sign in">
+    Open the dashboard and sign in as before. Your projects, keys and requests are there.
+  </Step>
+</Steps>
+
+If people reach apiLens at a domain, point the domain to the new server. Passkeys and links in emails keep working only while the address stays the same.
+
+## Restore over an install that has data
+
+`restore.sh` refuses to touch an install that already has accounts or requests, and says what it found. To go back to an older state, add `--replace`:
+
+```bash
+./deploy/restore.sh --replace backups/apilens-backup-20261228T120000Z
+```
+
+<Warning>
+`--replace` deletes the accounts, projects and requests the install has now. Run `./deploy/backup.sh` first if you may want them back.
+</Warning>
+
+## After a restore
+
+- **Everything is as it was when the backup was made.** Requests that arrived later are gone.
+- **Changes made later are undone too.** An API key you revoked or a person you removed since the backup has access again: revoke or remove them once more.
+- **Some people have to sign in again.**
+
+## Check a backup
+
+`restore.sh` compares every file with its checksum before it changes anything, and refuses a damaged backup. To check a copy without restoring it:
+
+```bash
+cd apilens-backup-20261228T120000Z
+sha256sum -c SHA256SUMS     # on macOS: shasum -a 256 -c SHA256SUMS
+```
+
+Every line should end in `OK`. That shows the copy is intact. The real test is to restore it on a spare machine and sign in there, so do that once in a while. The copy behaves like the original and can send emails and alerts: set `APILENS_EMAIL__PROVIDER=log` in its `.env` before you restore, and keep the spare machine off the internet if you use other alert channels.
+
+## What these commands do not do
+
+- **No schedule.** They run when you run them. For a backup every night, start `deploy/backup.sh` from cron or a similar tool.
+- **No cleaning up.** Old backups stay until you delete them.
+- **No remote storage.** They write to a folder on this server; copying it elsewhere is up to you.
+- **No Kubernetes.** They work with the Docker Compose install only. On Kubernetes you run Postgres and ClickHouse yourself, so back them up with their own tools, together with the Secret that holds the encryption key.
+
+## If something goes wrong
+
+| The message says | What to do |
+|---|---|
+| `postgres is not running` | Start apiLens: `cd deploy/compose && docker compose up -d --wait` |
+| `not enough free space` | Free some space, or name a folder on a bigger disk |
+| `.env is not the one this backup needs` | Put the `.env` of the install the backup came from at `deploy/compose/.env` |
+| `this backup is damaged` | Use another copy of the folder, or another backup |
+| `comes from a newer apiLens than these files` | Update apiLens first: [run the installer again](/self-host/install#upgrade-stop-uninstall) |
+| `the restore stopped half way` | The backup is still fine. Fix the cause shown above the message, then run the command it prints |

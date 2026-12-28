@@ -133,6 +133,8 @@ jobs:
             compose:
               - 'deploy/compose/**'
               - 'deploy/install.sh'
+              - 'deploy/backup*.sh'
+              - 'deploy/restore.sh'
               - 'deploy/test/**'
               - 'deploy/docker/**'
               - 'apps/ui/Dockerfile'
@@ -546,6 +548,8 @@ jobs:
           ./deploy/install.sh --build
           cmp deploy/compose/.env env.before
           test "$(stat -c %a deploy/compose/.env)" = 600
+      - name: Back up, lose the server, restore on a new one
+        run: deploy/test/backup_test.sh
       - name: Images that cannot be pulled are built from source
         working-directory: deploy/compose
         env:
@@ -564,9 +568,11 @@ jobs:
           fi
           test "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -aq web)")" = unhealthy
       # Last, and always, so a lint finding does not hide whether the install works.
-      - name: shellcheck (deploy/install.sh)
+      - name: shellcheck (deploy/install.sh, backup.sh, restore.sh)
         if: ${{ !cancelled() }}
-        run: shellcheck -s sh deploy/install.sh
+        run: |
+          shellcheck -s sh deploy/install.sh
+          shellcheck -s sh -x -a deploy/backup.sh deploy/restore.sh
       - name: Logs on failure
         if: failure()
         working-directory: deploy/compose
