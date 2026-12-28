@@ -38,6 +38,7 @@ procs:
     shell: pnpm --filter ui dev
     env:
       APILENS_API_URL: http://localhost:8080
+      APILENS_PUBLIC_API_URL: http://localhost:8080
       # Development-only key; never reuse it anywhere else.
       SESSION_SECRET: dev-only-session-secret-0123456789abcdef
       APILENS_PUBLIC_URL: http://localhost:3200

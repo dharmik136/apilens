@@ -21,6 +21,12 @@ export interface ServerEnv {
    */
   publicApiUrl: string;
   /**
+   * The API address in the instructions for AI agents (`APILENS_PUBLIC_API_URL`), no trailing
+   * slash. Empty when unset, and the dialog says so: {@link apiUrl} may be a host name that only
+   * the web service resolves.
+   */
+  agentApiUrl: string;
+  /**
    * Public base URL the SDKs send events to (the edge, port 8080), no
    * trailing slash: the install snippets use it. Empty when unset, and the pages say so: guessing
    * an address would print snippets that send data to the wrong place.
@@ -77,9 +83,10 @@ export function parseEnv(source: Source): ServerEnv {
     );
   }
   const publicUrl = httpUrl(source, "APILENS_PUBLIC_URL");
-  const publicApiUrl = source.APILENS_PUBLIC_API_URL?.trim() ? httpUrl(source, "APILENS_PUBLIC_API_URL") : apiUrl;
+  const agentApiUrl = source.APILENS_PUBLIC_API_URL?.trim() ? httpUrl(source, "APILENS_PUBLIC_API_URL") : "";
+  const publicApiUrl = agentApiUrl || apiUrl;
   const publicIngestUrl = source.APILENS_PUBLIC_INGEST_URL?.trim() ? httpUrl(source, "APILENS_PUBLIC_INGEST_URL") : "";
-  return { apiUrl, sessionSecret, publicUrl, publicApiUrl, publicIngestUrl };
+  return { apiUrl, sessionSecret, publicUrl, publicApiUrl, agentApiUrl, publicIngestUrl };
 }
 
 let cached: ServerEnv | undefined;

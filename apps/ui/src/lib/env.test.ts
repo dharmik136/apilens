@@ -21,6 +21,12 @@ describe("parseEnv: APILENS_PUBLIC_API_URL", () => {
     expect(() => parseEnv({ ...BASE, APILENS_PUBLIC_API_URL: "javascript:alert(1)" })).toThrow(EnvError);
     expect(() => parseEnv({ ...BASE, APILENS_PUBLIC_API_URL: "api.example.com" })).toThrow(EnvError);
   });
+
+  it("is shown to AI agents only when it is set, never replaced by the internal address", () => {
+    expect(parseEnv({ ...BASE, APILENS_PUBLIC_API_URL: "https://api.example.com/" }).agentApiUrl).toBe("https://api.example.com");
+    expect(parseEnv({ ...BASE, APILENS_PUBLIC_API_URL: " " }).agentApiUrl).toBe("");
+    expect(parseEnv(BASE).agentApiUrl).toBe("");
+  });
 });
 
 describe("parseEnv: APILENS_PUBLIC_INGEST_URL", () => {

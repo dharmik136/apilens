@@ -27,6 +27,26 @@ Authenticate with a project **read key**: `Authorization: Bearer <read_key>`. Th
 
 The endpoint speaks streamable HTTP with plain JSON responses and keeps no session.
 
+### From the dashboard
+
+Open **Access → API keys** and create a key with the **Read** scope. The dialog that shows the new key also shows how to connect an agent, with your install's address and the key filled in:
+
+- a command for Claude Code, to run in the folder you work in;
+- an `mcp.json` for other clients, in the form shown above.
+
+```bash title="Claude Code"
+claude mcp add --transport http apilens https://api.example.com/api/v1/mcp \
+  --header "Authorization: Bearer <read_key>"
+```
+
+`claude mcp list` then shows whether Claude Code is connected. Both forms contain the key, so don't commit them to Git.
+
+An agent with a key that has only the **Read** scope can read that project's data and nothing else. If the key also has the **Ingest** scope, the agent's tools still only read, but the key itself can also send data, so give an agent a key of its own. A key without the **Read** scope is refused with status 403.
+
+The full key is shown once. If you closed the dialog, use the command or the JSON on this page with the key you stored, or create a new key.
+
+If the dialog shows `https://your-api-host.invalid`, the dashboard doesn't know the address your API is reached at. Replace that part yourself, or set `APILENS_PUBLIC_API_URL` on the web service. With Docker Compose, set `APILENS_IDENTITY__ISSUER` in `.env`; with Helm, set `identity.issuer`.
+
 ## Tools
 
 | Tool | What it does |
