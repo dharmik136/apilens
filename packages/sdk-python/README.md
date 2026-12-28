@@ -58,8 +58,9 @@ pip install apilenss
 ```
 
 The releases on PyPI so far (up to 0.5.0) have a built-in ingest address and
-send to it when you set none, and their `ApiLensConfig` doesn't read
-`APILENS_BASE_URL`. With them, always set `base_url` in code.
+send to it when you set none. With them, always set `base_url` in code, or the
+environment variable `APILENS_BASE_URL`, which 0.5.0 reads and earlier releases
+ignore.
 
 Framework extras pull in the matching web framework if you don't already depend on it:
 
@@ -555,7 +556,10 @@ Set the release in code, or leave it empty and let the SDK find it:
 ```python
 from apilens.client import ApiLensConfig
 
-ApiLensConfig(api_key="...", release="2026.12.14", commit="4f2a9c1")
+ApiLensConfig(
+    api_key="...", base_url="https://ingest.example.com/v1",
+    release="2026.12.14", commit="4f2a9c1",
+)
 ```
 
 ### Release detection
@@ -1101,7 +1105,9 @@ def export(stats: ClientStats) -> None:
     for reason, count in stats.drop_counts.items():
         dropped.labels(reason).set(count)
 
-client = ApiLensClient(ApiLensConfig(api_key="...", on_stats=export))
+client = ApiLensClient(
+    ApiLensConfig(api_key="...", base_url="https://ingest.example.com/v1", on_stats=export)
+)
 ```
 
 With StatsD the callback is the same shape (`statsd.gauge("apilens.queued_records",
@@ -1423,6 +1429,7 @@ exit. In Kubernetes, `terminationGracePeriodSeconds` (default 30 s) must exceed
       return body
 
   app.add_middleware(ApiLensMiddleware, api_key="...", app_id="...",
+                     base_url="https://ingest.example.com/v1",
                      mask_request_body=mask_request_body)
   # Django: APILENS_MASK_REQUEST_BODY = "myapp.apilens.mask_request_body"
   ```
