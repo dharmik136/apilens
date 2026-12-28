@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.BiFunction;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 
 /**
@@ -216,20 +217,57 @@ public final class Redactor {
     return semicolon >= 0 ? value.substring(0, semicolon).trim() : value;
   }
 
+  /** {@link #serializeHeaders(Map, boolean, boolean)} with the default IP options. */
   public String serializeHeaders(Map<String, ?> rawHeaders) {
+    return serializeHeaders(rawHeaders, true, false);
+  }
+
+  /**
+   * Turns captured headers into the JSON that is sent: names lower-cased, the values of sensitive
+   * names (built-in and extra header patterns) {@link #REDACTED}.
+   *
+   * <p>Headers that carry an address ({@code X-Forwarded-For}, {@code Forwarded},
+   * {@code X-Real-IP}, {@code CF-Connecting-IP}, ...) follow the IP options and their environment
+   * variables like {@link IpPrivacy#apply} does: {@link #REDACTED} when no IP may be sent, else
+   * each entry of the list anonymised. An entry that is not a plain address ({@code unknown}, an
+   * RFC 7239 {@code for=...;proto=...}) is redacted whole.
+   */
+  public String serializeHeaders(Map<String, ?> rawHeaders, boolean captureIp, boolean anonymizeIp) {
+    return serializeHeaders(rawHeaders, captureIp, anonymizeIp, System::getenv);
+  }
+
+  String serializeHeaders(
+      Map<String, ?> rawHeaders, boolean captureIp, boolean anonymizeIp, UnaryOperator<String> env) {
     if (rawHeaders == null || rawHeaders.isEmpty()) {
       return "";
     }
+    boolean hideIp = !captureIp || !IpPrivacy.envCaptureIpEnabled(env);
+    boolean shortenIp = anonymizeIp || IpPrivacy.envAnonymizeIpEnabled(env);
     Map<String, String> safe = new LinkedHashMap<>();
     rawHeaders.forEach((key, value) -> {
       String name = Strings.clean(key).toLowerCase(Locale.ROOT);
       if (name.isEmpty()) {
         return;
       }
-      boolean sensitive = SENSITIVE_HEADERS.contains(name) || matches(headers, name);
-      safe.put(name, sensitive ? REDACTED : headerValue(value));
+      if (SENSITIVE_HEADERS.contains(name) || matches(headers, name)
+          || (hideIp && IpPrivacy.isIpHeader(name))) {
+        safe.put(name, REDACTED);
+      } else if (shortenIp && IpPrivacy.isIpHeader(name)) {
+        safe.put(name, anonymizeList(headerValue(value)));
+      } else {
+        safe.put(name, headerValue(value));
+      }
     });
     return trimHeaderJson(safe);
+  }
+
+  private static String anonymizeList(String value) {
+    List<String> out = new ArrayList<>();
+    for (String entry : value.split(",", -1)) {
+      String ip = IpPrivacy.anonymize(entry);
+      out.add(ip.isEmpty() ? REDACTED : ip);
+    }
+    return String.join(", ", out);
   }
 
   public static String decodeUtf8Safe(byte[] bytes, int maxBytes) {

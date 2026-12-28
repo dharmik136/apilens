@@ -14,15 +14,15 @@ apiLens runs as one Docker Compose stack: the apiLens server, the dashboard, Pos
 ## Install
 
 ```bash
-curl -fsSL https://docs.apilens.ai/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/dharmik136/apilens/main-sandbox/deploy/install.sh | sh
 ```
 
 The script:
 
 1. Downloads apiLens into `./apilens`.
 2. Writes `apilens/deploy/compose/.env` with new random passwords and keys (readable only by you).
-3. Pulls the images, or builds them from source when they can't be pulled.
-4. Starts the stack and waits until every service is healthy.
+3. Pulls the images, or builds them from source when they can't be pulled or were built from another version of the code. No images are published yet, so for now it always builds them, which takes a few minutes.
+4. Starts the stack and waits until every service is healthy, the dashboard included.
 
 On a terminal it first asks for the **email of the first owner**. Type yours and the script makes you the owner of an organization and prints a one-time sign-in link, so you never need email set up. Press Enter to skip and create your account in the browser instead.
 
@@ -36,6 +36,8 @@ The last screen has everything you need:
 
   Open the dashboard
     http://localhost:3000
+    Network    this machine only; put a TLS proxy in front to share it, or set
+               APILENS_BIND_ADDR=0.0.0.0 in .env and run: docker compose up -d
 
   Sign in
     Email      you@example.com
@@ -83,14 +85,14 @@ cd apilens/deploy/compose && docker compose logs apilens | grep -i "not delivere
 Not on a terminal (a script, CI or cloud-init)? Pass the email as an option instead:
 
 ```bash
-curl -fsSL https://docs.apilens.ai/install.sh | sh -s -- --email you@example.com --org acme
+curl -fsSL https://raw.githubusercontent.com/dharmik136/apilens/main-sandbox/deploy/install.sh | sh -s -- --email you@example.com --org acme
 ```
 </Tip>
 
-Prefer to read the script first? Download it, look, then run it (or read [`deploy/install.sh`](https://github.com/apilens/apilens/blob/main-sandbox/deploy/install.sh) on GitHub):
+Prefer to read the script first? Download it, look, then run it (or read [`deploy/install.sh`](https://github.com/dharmik136/apilens/blob/main-sandbox/deploy/install.sh) on GitHub):
 
 ```bash
-curl -fsSLo install.sh https://docs.apilens.ai/install.sh
+curl -fsSLo install.sh https://raw.githubusercontent.com/dharmik136/apilens/main-sandbox/deploy/install.sh
 less install.sh
 sh install.sh
 ```
@@ -103,11 +105,13 @@ From a clone of the repository, run `./deploy/install.sh`: it uses that checkout
 |---|---|---|
 | `--dir` | Where to install. Env: `APILENS_DIR` | `./apilens` |
 | `--ref` | Branch or tag to install. Env: `APILENS_REF` | `main-sandbox` |
+| `--repo` | GitHub repository to install from. Kept for later runs. Env: `APILENS_REPO` | `dharmik136/apilens` |
 | `--email` | Create this email as the first owner and print a sign-in link; no email is sent. Env: `APILENS_EMAIL` | asked on a terminal |
 | `--org` | The first owner's organization (and first project). Env: `APILENS_ORG` | `default` |
 | `--build` | Build the images from source instead of pulling them. Env: `APILENS_BUILD=1` | off |
 | | Dashboard port, set on the first install. Env: `APILENS_WEB_PORT` | `3000` |
 | | API and ingest port, set on the first install. Env: `APILENS_INGEST_PORT` | `8080` |
+| | Host address both ports listen on, set on the first install. Env: `APILENS_BIND_ADDR` | `127.0.0.1` |
 
 Pass options after `sh -s --` when piping, for example `curl … | sh -s -- --dir /opt/apilens`.
 
@@ -115,11 +119,13 @@ Pass options after `sh -s --` when piping, for example `curl … | sh -s -- --di
 
 Point an SDK at `http://<host>:8080/v1` with an API key from **Access → API keys** (or the one `--email` printed), or an OpenTelemetry exporter at `http://<host>:8080/otlp`. The [Quickstart](/getting-started/quickstart) has the SDK code.
 
+A new install listens on `127.0.0.1`, so only this machine can send to it. For other machines, [put a TLS proxy in front](#on-a-server-with-a-domain), or set `APILENS_BIND_ADDR=0.0.0.0` in `deploy/compose/.env` and run `docker compose up -d` there. That opens both ports without encryption, so use it on a trusted network only.
+
 ## Upgrade, stop, uninstall
 
 ```bash
 # Upgrade: run the installer again. It keeps .env, so your data and sign-ins stay.
-curl -fsSL https://docs.apilens.ai/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/dharmik136/apilens/main-sandbox/deploy/install.sh | sh
 
 cd apilens/deploy/compose
 docker compose down      # stop (data is kept in Docker volumes)
@@ -140,6 +146,8 @@ APILENS_PUBLIC_INGEST_URL=https://api.apilens.example.com
 APILENS_IDENTITY__ISSUER=https://api.apilens.example.com
 APILENS_IDENTITY__WEBAUTHN__RP_ID=apilens.example.com
 ```
+
+Run the proxy on the same machine and forward to `127.0.0.1:3000` and `127.0.0.1:8080`. Installs made before `APILENS_BIND_ADDR` existed listen on every network interface; add `APILENS_BIND_ADDR=127.0.0.1` to close them once the proxy runs.
 
 Every setting is listed with comments in `deploy/compose/.env.example`. For Kubernetes, use the Helm chart in `deploy/helm/apilens`.
 

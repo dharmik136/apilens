@@ -15,6 +15,8 @@
 //   DELETE /api/v1/users/me/identities/{id}        204, or 410 oauth_identity_gone
 //   POST /api/v1/auth/handoff                      redeems a one-time code (session bundle or 2fa_required)
 //   POST /api/v1/auth/2fa/exchange                 spends a pre-auth token with a TOTP or backup code
+//   POST /api/v1/auth/2fa/pending                  whether a pre-auth token can still be spent, and the
+//                                                  attempts left; never offers to trust the browser
 //   POST /api/v1/auth/logout                       204
 //   GET  /api/v1/users/me/context                  one org (acme) with one project (shop); the
 //                                                  role and capabilities follow the fake user's role,
@@ -70,14 +72,16 @@
 //   GET  /api/v1/auth/sso/{org}/callback           302 to {ui}/auth/callback?code=… or /sign-in?error=…
 //   POST /api/v1/auth/email/start                  403 sso_required (+ start_url) on an enforced
 //                                                  domain, else {sent: true} (never sends mail) and keeps
-//                                                  an outstanding code for the address (with `next`)
+//                                                  an outstanding code for the address (with `next`, and the
+//                                                  names a sign-up typed; its resend, without any, keeps them)
 //   POST /api/v1/auth/email/verify                 {email, code, remember?} as internal/controlplane/identity/email_verify.go:
 //                                                  the code is 211226 (FAKE_IDENTITY_OTP overrides it; six
 //                                                  digits), spaces and hyphens ignored, for an address that
 //                                                  called email/start in the last 15 minutes. Answers the
 //                                                  session bundle (next: the start's `next`, else
 //                                                  /onboarding/welcome); the Next.js Route Handler sets the
-//                                                  cookie. Single use; invalid_code (400) for a wrong code or
+//                                                  cookie. A sign-up's names name the fake user when it has no
+//                                                  name. Single use; invalid_code (400) for a wrong code or
 //                                                  no outstanding code, code_expired (400), and the fifth
 //                                                  wrong code answers too_many_attempts (429) until a new
 //                                                  start. No 2FA or rate limit here
@@ -214,6 +218,8 @@
 //   GET  /api/v1/requests/facets?project=&field=   Explore's facet counts (#1052): the seeded rows in the
 //                                                  window under every `filter=` condition but the field's,
 //                                                  counted per value, `limit` from `offset` with `has_more`; `/__fake/facets-down` makes them 503
+//   GET  /api/v1/requests/fields?project=          the query parameters and JSON body fields of the seeded rows,
+//                                                  most seen first, narrowed by method, path, namespace and search
 //   (requests, timeline and facets all honour `filter=field:op:value` conditions, #1052)
 //   GET  /api/v1/project?project=shop              shop's apps (#598): one app `shop` unless seeded
 //   GET|PUT /api/v1/apps/{id}/capture-policy       the app's capture policy (#598): everything captured
@@ -325,7 +331,8 @@
 //   GET  /api/v1/auth/invitations/{token}          invitation landing (#337): inv_globex (for
 //                                                  you@example.com), inv_other (another address),
 //                                                  inv_expired (invite_expired), inv_checkout (you@example.com,
-//                                                  carrying a Viewer role on Globex's Checkout, #809); else invalid_token
+//                                                  carrying a Viewer role on Globex's Checkout, #809); else invalid_token.
+//                                                  With a session, `viewer` says whether it is for that user
 //   POST /api/v1/auth/invitations/{token}/accept   joins globex (project storefront) as a member, plus
 //                                                  checkout as a viewer for inv_checkout;
 //                                                  invite_email_mismatch for inv_other
@@ -436,6 +443,8 @@ const token = () => randomBytes(24).toString("base64url");
 
 /** Mirrors identity.PreAuthMaxAttempts. */
 const PRE_AUTH_MAX_ATTEMPTS = 5;
+/** How long a pending second factor lasts, in seconds; the fake never expires one by itself. */
+const PRE_AUTH_TTL_S = 300;
 
 /** The one-time code every fake sign-in email "carries" (identity.dev_email_code in the real stack). */
 const EMAIL_OTP = process.env.FAKE_IDENTITY_OTP || "211226";
@@ -449,6 +458,9 @@ interface EmailCode {
   next: string;
   expiresAt: number;
   attempts: number;
+  intent: "signin" | "signup";
+  /** The names a sign-up typed, for the account its code creates. */
+  names: string[];
 }
 const emailCodes = new Map<string, EmailCode>();
 
@@ -2190,7 +2202,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return send(res, 200, { sso: true, enforced: org.enforce, org_name: org.name, start_url: ssoStartUrl(org.slug) });
   }
   if (req.method === "POST" && path === "/api/v1/auth/email/start") {
-    const { email, next: rawNext } = await readBody(req);
+    const { email, next: rawNext, intent: rawIntent, first_name: first, last_name: last } = await readBody(req);
     const org = ssoOrgFor(String(email ?? ""));
     if (org?.enforce) {
       return send(res, 403, { status: 403, title: "Forbidden", code: "sso_required", start_url: ssoStartUrl(org.slug) }, "application/problem+json");
@@ -2198,8 +2210,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const addr = normalizeEmail(email);
     const next = typeof rawNext === "string" && rawNext !== "" ? safeNext(rawNext) : "";
     if (addr === null || next === null) return problem(res, 400, "invalid_request");
+    const intent = rawIntent === "signup" ? "signup" : "signin";
+    const typed = intent === "signup" ? [first, last].flatMap((n) => (typeof n === "string" && n.trim() !== "" ? [n.trim()] : [])) : [];
+    // Only the sign-up form knows the names: "Resend code" asks without them, and the new email
+    // keeps those of the one it replaces (email_start.go).
+    const latest = emailCodes.get(addr);
+    const names = typed.length === 0 && latest?.intent === intent ? latest.names : typed;
     // A new email replaces the address's outstanding one, as in emailauth.Issue.
-    emailCodes.set(addr, { next, expiresAt: Date.now() + EMAIL_CODE_TTL_MS, attempts: 0 });
+    emailCodes.set(addr, { next, expiresAt: Date.now() + EMAIL_CODE_TTL_MS, attempts: 0, intent, names });
     return send(res, 200, { sent: true, retry_after: 30 });
   }
   if (req.method === "POST" && path === "/api/v1/auth/email/verify") {
@@ -2217,6 +2235,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       return problem(res, locked ? 429 : 400, locked ? "too_many_attempts" : "invalid_code");
     }
     emailCodes.delete(addr);
+    // users.SetNameIfEmpty: a name the account already has stays.
+    if (profile.name === "") profile.name = pending.names.join(" ");
     // Every fake sign-in is a new user: with no `next`, onboarding, as identity does for a first sign-in.
     const b = bundle(pending.next || "/onboarding/welcome");
     totps.set(b.access_token, { pending: null, secret: null, confirmedAt: null, backupCodes: new Set(), stale: false });
@@ -2356,6 +2376,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     preAuths.delete(raw as string);
     return send(res, 200, bundle(pre.next));
   }
+  if (req.method === "POST" && path === "/api/v1/auth/2fa/pending") {
+    const { pre_auth_token: raw } = await readBody(req);
+    const pre = typeof raw === "string" ? preAuths.get(raw) : undefined;
+    if (!pre) return send(res, 200, { status: "expired" });
+    return send(res, 200, { status: "active", expires_in: PRE_AUTH_TTL_S, attempts_left: PRE_AUTH_MAX_ATTEMPTS - pre.attempts });
+  }
   if (req.method === "POST" && path === "/api/v1/auth/logout") return send(res, 204);
   if (req.method === "GET" && path === "/api/v1/users/me/context") {
     if (!req.headers.authorization?.startsWith("Bearer at_")) return problem(res, 401, "unauthenticated");
@@ -2381,6 +2407,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (!inv) return problem(res, 401, "invalid_token");
       if (inv.expired) return problem(res, 410, "invite_expired");
       return send(res, 200, {
+        ...(signedInUser(req) ? { viewer: inv.email === profile.email ? "invitee" : "other" } : {}),
         org: { name: GLOBEX.name, slug: GLOBEX.slug },
         inviter_name: "Olive Owner",
         email_masked: inv.masked,
@@ -3358,6 +3385,51 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
     const values = all.slice(offset, offset + limit);
     return send(res, 200, { field, values, has_more: all.length > offset + limit });
+  }
+  // The fields Explore's filter bar suggests, as `GET /requests/fields` answers them: the query
+  // parameters and the JSON body fields of the seeded rows, the most seen first.
+  if (req.method === "GET" && path === "/api/v1/requests/fields") {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const slug = url.searchParams.get("project") ?? "";
+    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
+    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
+    const method = (url.searchParams.get("method") ?? "").toUpperCase();
+    const route = url.searchParams.get("path") ?? "";
+    const namespace = url.searchParams.get("namespace") ?? "";
+    const search = (url.searchParams.get("search") ?? "").toLowerCase();
+    const limit = Math.min(200, Number(url.searchParams.get("limit") ?? 100) || 100);
+    const fields = new Map<string, { numeric: boolean; seen: number; last_seen: string }>();
+    for (const r of requestsSeed.get(slug) ?? []) {
+      if ((method && r.method !== method) || (route && r.path !== route)) continue;
+      const found = new Map<string, boolean>();
+      const add = (name: string, numeric: boolean) => found.set(name, (found.get(name) ?? true) && numeric);
+      const walk = (name: string, v: unknown) => {
+        if (Array.isArray(v)) for (const x of v) walk(`${name}[]`, x);
+        else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(`${name}.${k}`, x);
+        else add(name, typeof v === "number");
+      };
+      for (const k of new URLSearchParams(String(r.raw_path ?? "").split("?")[1] ?? "").keys()) add(`query.${k}`, false);
+      const sent = (r.detail as { request?: Record<string, unknown> } | undefined)?.request;
+      for (const [name, body] of [["body", sent?.request_body], ["response", sent?.response_body]] as const) {
+        try {
+          const v: unknown = JSON.parse(String(body ?? ""));
+          if (v && typeof v === "object") walk(name, v);
+        } catch {
+          // not JSON: no fields
+        }
+      }
+      const at = String(r.timestamp);
+      for (const [name, numeric] of found) {
+        const cur = fields.get(name);
+        fields.set(name, { numeric: numeric && (cur?.numeric ?? true), seen: (cur?.seen ?? 0) + 1, last_seen: cur && cur.last_seen > at ? cur.last_seen : at });
+      }
+    }
+    const out = [...fields.entries()]
+      .filter(([name]) => (!namespace || name.startsWith(`${namespace}.`)) && name.toLowerCase().includes(search))
+      .map(([field, v]) => ({ field, type: v.numeric ? "number" : "string", seen: v.seen, last_seen: v.last_seen }))
+      .sort((x, y) => y.seen - x.seen || x.field.localeCompare(y.field));
+    return send(res, 200, { fields: out.slice(0, limit) });
   }
   // The Explore timeline (#587), as `GET /requests/timeline` answers it: the seeded rows inside the
   // window (the range ending now, narrowed by from/to) counted per bucket by status class. The

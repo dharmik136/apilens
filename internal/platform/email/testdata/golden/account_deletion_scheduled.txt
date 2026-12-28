@@ -16,4 +16,4 @@ Didn't delete your account? Restore it now, secure your email inbox, then turn o
 
 --
 You're getting this because the account neel@acme.dev was deleted. This email is always sent.
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

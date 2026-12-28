@@ -19,4 +19,4 @@ Didn't ask for this? Ignore this email. Nobody can sign in without the code.
 --
 You're getting this because someone used neel@acme.dev to sign in to APILens.
 Security settings: https://app.example.com/settings/security
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

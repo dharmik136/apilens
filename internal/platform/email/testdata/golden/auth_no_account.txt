@@ -16,4 +16,4 @@ Didn't try to sign in? You can ignore this email.
 
 --
 You're getting this because someone used neel@acme.dev to sign in to APILens.
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

@@ -55,6 +55,7 @@ import { ACCESS } from "@/lib/access";
 import { activeApps } from "@/lib/app-manage";
 import { REAUTH_CANCELLED } from "@/lib/reauth";
 import type { ApiKey, ApiKeyScope, CreatedApiKey, ManagedApp, RotateOverlap, RotatedApiKey } from "@/lib/identity";
+import { INGEST_URL_MISSING } from "@/lib/install";
 import { type SearchParams, hrefWithoutPage, parsePage, slicePage } from "@/lib/pagination";
 import { formatDay, formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
@@ -105,6 +106,7 @@ export function ApiKeysSettings({
   initial,
   apps,
   environments = null,
+  ingestUrl,
   params,
   now,
 }: {
@@ -113,6 +115,8 @@ export function ApiKeysSettings({
   initial: ApiKey[] | null;
   apps: ManagedApp[] | null;
   environments?: string[] | null;
+  /** `APILENS_PUBLIC_INGEST_URL`, in the lines shown with a new key. Empty when it is not set. */
+  ingestUrl: string;
   params: SearchParams;
   now: number;
 }) {
@@ -317,8 +321,8 @@ export function ApiKeysSettings({
         </p>
       </section>
 
-      {canCreate ? <CreateKeyDialog project={project} info={info} environments={environments} open={creating} onClose={() => setCreating(false)} onCreated={created} /> : null}
-      {rotating ? <RotateDialog project={project} apiKey={rotating} info={info} onClose={() => setRotating(null)} onRotated={rotated} /> : null}
+      {canCreate ? <CreateKeyDialog project={project} info={info} environments={environments} ingestUrl={ingestUrl} open={creating} onClose={() => setCreating(false)} onCreated={created} /> : null}
+      {rotating ? <RotateDialog project={project} apiKey={rotating} info={info} ingestUrl={ingestUrl} onClose={() => setRotating(null)} onRotated={rotated} /> : null}
       {editing ? <AccessDialog project={project} apiKey={editing} info={info} onClose={() => setEditing(null)} onSaved={saved} /> : null}
       {canRevoke ? <RevokeDialog project={project} apiKey={revoking} onCancel={() => setRevoking(null)} onRevoked={revoked} /> : null}
     </div>
@@ -457,6 +461,7 @@ function CreateKeyDialog({
   project,
   info,
   environments,
+  ingestUrl,
   open,
   onClose,
   onCreated,
@@ -464,6 +469,7 @@ function CreateKeyDialog({
   project: string;
   info: AppsInfo;
   environments: string[] | null;
+  ingestUrl: string;
   open: boolean;
   onClose: () => void;
   onCreated: (key: CreatedApiKey) => void;
@@ -478,7 +484,7 @@ function CreateKeyDialog({
   return (
     <Dialog open={open} onClose={close} locked={revealed !== null} labelledBy="ak-dialog-title">
       {revealed ? (
-        <RevealKey apiKey={revealed} slugs={info.slugs} onDone={close} />
+        <RevealKey apiKey={revealed} slugs={info.slugs} ingestUrl={ingestUrl} onDone={close} />
       ) : (
         <CreateForm
           project={project}
@@ -708,10 +714,24 @@ function CreateForm({
 }
 
 /**
- * The new key, shown once. With `acknowledge` (after a rotation), "Done" stays disabled until "I
- * have stored this key" is ticked, since the old key stops working on its own.
+ * The new key, shown once, with the environment for a service that sends data with it; it asks for
+ * the install's ingest URL when that is not set. With `acknowledge` (after a rotation), "Done"
+ * stays disabled until "I have stored this key" is ticked, since the old key stops working on its
+ * own. Exported for its render test.
  */
-function RevealKey({ apiKey, slugs, onDone, acknowledge = false }: { apiKey: CreatedApiKey; slugs: ReadonlyMap<string, string>; onDone: () => void; acknowledge?: boolean }) {
+export function RevealKey({
+  apiKey,
+  slugs,
+  ingestUrl,
+  onDone,
+  acknowledge = false,
+}: {
+  apiKey: CreatedApiKey;
+  slugs: ReadonlyMap<string, string>;
+  ingestUrl: string;
+  onDone: () => void;
+  acknowledge?: boolean;
+}) {
   const tz = useTimeZone();
   const [stored, setStored] = useState(false);
   const [keyCopy, setKeyCopy] = useState<boolean | null>(null);
@@ -720,7 +740,7 @@ function RevealKey({ apiKey, slugs, onDone, acknowledge = false }: { apiKey: Cre
   const copyButton = useRef<HTMLButtonElement>(null);
   const access = accessOf(apiKey);
   const ingest = isIngestKey(apiKey);
-  const snippet = revealSnippet(apiKey.key, access, slugs);
+  const snippet = revealSnippet(apiKey.key, access, slugs, ingestUrl);
 
   useEffect(() => {
     copyButton.current?.focus();
@@ -768,6 +788,11 @@ function RevealKey({ apiKey, slugs, onDone, acknowledge = false }: { apiKey: Cre
               </p>
               <CopyAction className="ah-btn ah-btn--ghost ah-btn--sm os-copy" ariaLabel="Copy environment" text={() => snippet} onResult={(ok) => setSnippetFailed(!ok)} />
             </div>
+            {!ingestUrl ? (
+              <Notice tone="warn" role="note" className="ak-ingest">
+                {INGEST_URL_MISSING}
+              </Notice>
+            ) : null}
             <pre className="ak-snippet" tabIndex={0} aria-labelledby="ak-env-label">
               {snippet}
             </pre>
@@ -916,7 +941,21 @@ function EnvironmentFields({ value, options, onChange }: { value: string[] | nul
  * (D12). Then the new key is shown once: Escape does nothing and "Done" waits for "I have stored
  * this key". Focus goes back to the control that opened it when that is still on the page.
  */
-function RotateDialog({ project, apiKey, info, onClose, onRotated }: { project: string; apiKey: ApiKey; info: AppsInfo; onClose: () => void; onRotated: (key: RotatedApiKey) => void }) {
+function RotateDialog({
+  project,
+  apiKey,
+  info,
+  ingestUrl,
+  onClose,
+  onRotated,
+}: {
+  project: string;
+  apiKey: ApiKey;
+  info: AppsInfo;
+  ingestUrl: string;
+  onClose: () => void;
+  onRotated: (key: RotatedApiKey) => void;
+}) {
   const cancel = useRef<HTMLButtonElement>(null);
   const tz = useTimeZone();
   const [overlap, setOverlap] = useState<RotateOverlap>(DEFAULT_OVERLAP);
@@ -943,7 +982,7 @@ function RotateDialog({ project, apiKey, info, onClose, onRotated }: { project: 
   return (
     <Dialog onClose={onClose} locked={pending || revealed !== null} labelledBy={revealed ? "ak-dialog-title" : titleId} initialFocus={cancel}>
       {revealed ? (
-        <RevealKey apiKey={revealed} slugs={info.slugs} onDone={onClose} acknowledge />
+        <RevealKey apiKey={revealed} slugs={info.slugs} ingestUrl={ingestUrl} onDone={onClose} acknowledge />
       ) : (
         <form className="ak-form" onSubmit={submit} noValidate>
           <div className="ah-dialog__head">

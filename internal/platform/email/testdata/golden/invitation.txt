@@ -21,4 +21,4 @@ Not expecting it? You can ignore this email.
 
 --
 You're getting this because Amit Shah invited neel@acme.dev to Acme <Labs>.
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

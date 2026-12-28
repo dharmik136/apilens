@@ -45,7 +45,7 @@ sboms:
 # Keyless cosign signature (Sigstore bundle) over the checksums file, which
 # covers every archive. Verify with:
 #   cosign verify-blob --bundle checksums.txt.sigstore.json \
-#     --certificate-identity-regexp '^https://github.com/apilens/apilens/' \
+#     --certificate-identity-regexp '^https://github.com/dharmik136/apilens/' \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
 signs:
   - cmd: cosign
@@ -64,5 +64,5 @@ release:
   # release-please already created the release; only upload assets.
   mode: keep-existing
   github:
-    owner: apilens
+    owner: dharmik136
     name: apilens

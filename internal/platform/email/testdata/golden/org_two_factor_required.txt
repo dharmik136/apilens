@@ -15,4 +15,4 @@ Set up two-step verification: https://app.example.com/settings/security
 --
 You're getting this because you're a member of Acme <Labs>.
 Security settings: https://app.example.com/settings/security
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

@@ -68,7 +68,10 @@ test("a viewer sees the lists read-only and can still use the tester", async ({ 
   await expect(page.getByText("You can see this policy. Only project owners, admins and members can change it.")).toBeVisible();
   await expect(form(page).getByRole("button", { name: "Save" })).toHaveCount(0);
   await expect(form(page).getByRole("button", { name: "Add pattern" })).toHaveCount(0);
-  await tester(page).getByLabel("Body").fill('{"password":"p","name":"ada"}');
+  const body = tester(page).getByLabel("Body");
+  // React resets the selection when it takes the field over; text typed meanwhile lands before the sample.
+  await expect.poll(() => body.evaluate((el) => Object.keys(el).some((key) => key.startsWith("__reactProps")))).toBe(true);
+  await body.fill('{"password":"p","name":"ada"}');
   await expect(tester(page).getByLabel("As stored").nth(2)).toHaveText('{"password":"[redacted]","name":"ada"}');
 });
 

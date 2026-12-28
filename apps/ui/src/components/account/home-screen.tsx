@@ -130,7 +130,7 @@ function HomeScreenCard({ initial }: { initial: HomeScreen | null }) {
     <form className="os-card" onSubmit={submit} aria-labelledby={`${id}-head`}>
       <div className="os-card__head">
         <h2 id={`${id}-head`}>Home screen</h2>
-        <p>What a project opens on when you sign in. A project without data opens SDK setup instead.</p>
+        <p>What a project opens on. A project without data opens Connect an app instead.</p>
       </div>
       <div className="os-card__body">
         <fieldset className="ac-home" disabled={pending}>

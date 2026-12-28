@@ -1,8 +1,7 @@
-// Endpoint detail (#593) against the fake identity (e2e-fake/fake-identity.ts), which plays the
-// query role: `GET /endpoints/{method}/{path}/{requests|errors|latency|transfer}` answer what
-// `/__fake/endpoint` seeded and log every read, so each test can tell that only the open tab read
-// its data; the endpoint settings are kept per app. No email is sent by any test here.
-import AxeBuilder from "@axe-core/playwright";
+// Endpoint settings (#593): expected status codes, the slow-request threshold and leaving an
+// endpoint out of the metrics, against the fake identity (e2e-fake/fake-identity.ts), which keeps
+// them per app. The page they were on is gone and no screen changes them now, though the API still
+// does: these tests fail until a control is back. No email is sent by any test here.
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
@@ -10,15 +9,6 @@ const PAGE = "/project/shop/endpoints/GET/%2Forders%2F%7Bid%7D";
 
 const bucket = (i: number) => new Date(Date.UTC(2026, 10, 5, 10, 0) + i * 15 * 60_000).toISOString();
 const ts = (i: number) => ({ ts: bucket(i) });
-
-/** The hover tooltip of chart `name` at bucket `i` (0-based), reached with the keyboard. */
-async function tipAt(page: Page, name: RegExp, i: number) {
-  const box = page.getByRole("group", { name });
-  await box.focus();
-  await page.keyboard.press("Home");
-  for (let k = 0; k < i; k++) await page.keyboard.press("ArrowRight");
-  return box.locator(".ct-tip");
-}
 
 const REQUESTS = {
   summary: { requests: 8200, successful: 7908, client_errors: 290, server_errors: 2, requests_per_minute: 5.69 },
@@ -114,22 +104,6 @@ async function seed(tabs: Record<string, unknown> = { requests: REQUESTS, errors
   expect(res.status).toBe(204);
 }
 
-/** The endpoint reads the page made since the last seed. */
-async function reads(): Promise<{ tab: string; method: string; path: string; query: Record<string, string> }[]> {
-  const res = await fetch(`${IDENTITY}/__fake/endpoint-reads`);
-  const { reads: all } = (await res.json()) as { reads: { tab: string; method: string; path: string; query: Record<string, string> }[] };
-  // Other spec files may open other endpoints on the same fake meanwhile.
-  return all.filter((r) => r.method === "GET" && r.path === "/orders/{id}");
-}
-
-async function queryDown(down: boolean) {
-  await fetch(`${IDENTITY}/__fake/query-down`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ project: "shop", down }),
-  });
-}
-
 /**
  * `url` reading all environments unless it names one: a URL without `env` reads the project's
  * production environment (#993), and these specs seed and check the all-environments numbers.
@@ -152,168 +126,9 @@ async function signIn(page: Page, next = PAGE, seeds: Record<string, unknown> = 
 }
 
 const tiles = (page: Page) => page.locator("dl.ep-tiles");
-const tabs = (page: Page) => page.getByRole("navigation", { name: "Endpoint views" });
 
 test.afterEach(async () => {
-  await queryDown(false);
   await seed({});
-});
-
-test("Requests tab: locked scope, tiles, status chart and top consumers, reading only its own data", async ({ page }) => {
-  await seed();
-  await signIn(page);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("GET /orders/{id}");
-  // The top bar's trail leads back to Traffic and names the endpoint.
-  const crumbs = page.getByRole("navigation", { name: "Scope" });
-  await expect(crumbs.getByRole("link", { name: "Traffic" })).toBeVisible();
-  await expect(crumbs.locator('[aria-current="page"]')).toHaveText("GET /orders/{id}");
-  // With one app there is nothing to pick between.
-  await expect(page.getByRole("combobox", { name: "App" })).toHaveCount(0);
-  await expect(tabs(page).getByRole("link")).toHaveText(["Requests", "Errors", "Response times", "Data transferred"]);
-  await expect(tabs(page).getByRole("link", { name: "Requests" })).toHaveAttribute("aria-current", "page");
-
-  await expect(tiles(page).locator("dt")).toHaveText(["Requests", "Successful", "Client errors (4xx)", "Server errors (5xx)"]);
-  await expect(tiles(page).locator(".tr-tile__value")).toHaveText(["8,200", "7,908", "290", "2"]);
-  await expect(tiles(page).locator(".tr-tile__sub")).toHaveText(["5.7 per minute", "96.4% of requests", "3.5% of requests", "<0.1% of requests"]);
-  const chart = page.getByRole("img", { name: /Requests by status/ });
-  await expect(chart).toHaveAttribute("aria-label", /8,200 requests in the last 24 hours: 290 4xx and 2 5xx/);
-  await expect(chart.locator(".tr-hit")).toHaveCount(4);
-  await expect(chart).toHaveAttribute("data-measured", /^\d+$/);
-
-  const consumers = page.getByRole("table", { name: "Top consumers" });
-  await expect(consumers.getByRole("columnheader")).toHaveText(["Consumer", "Requests", "Successful", "4xx", "5xx"]);
-  await expect(consumers.locator("tbody tr").nth(0).getByRole("cell")).toHaveText(["Acme Corp", "5,100", "5,000", "98", "2"]);
-  // A consumer without a name shows its id.
-  await expect(consumers.locator("tbody tr").nth(1).getByRole("cell").first()).toHaveText("c_globex");
-
-  // Lazy: the page read the Requests tab only.
-  expect((await reads()).map((r) => r.tab)).toEqual(["requests"]);
-
-  const a11y = await new AxeBuilder({ page }).include(".ep").analyze();
-  expect(a11y.violations).toEqual([]);
-
-  // A consumer row narrows the page to that consumer, kept in the URL and sent to the read.
-  await consumers.getByRole("link", { name: "Acme Corp" }).click();
-  await page.waitForURL(/consumer=c_acme/);
-  await expect(page.locator(".ep-chip")).toContainText("c_acme");
-  expect((await reads()).at(-1)).toEqual({ tab: "requests", method: "GET", path: "/orders/{id}", query: { range: "24h", consumer: "c_acme" } });
-  await page.getByRole("link", { name: "Clear consumer c_acme" }).click();
-  await page.waitForURL((url) => !url.search.includes("consumer"));
-});
-
-test("Errors tab: error rates, status codes, validation errors and server exceptions with the stack trace", async ({ page }) => {
-  await seed();
-  await signIn(page);
-  await tabs(page).getByRole("link", { name: "Errors" }).click();
-  await page.waitForURL(/tab=errors/);
-  await expect(tabs(page).getByRole("link", { name: "Errors" })).toHaveAttribute("aria-current", "page");
-
-  await expect(tiles(page).locator(".tr-tile__value")).toHaveText(["8,200", "3.5%", "<0.1%", "None"]);
-  await expect(tiles(page).locator(".tr-tile__sub")).toHaveText(["in the last 24 hours", "290 4xx", "2 5xx", "every 4xx and 5xx counts"]);
-  const chart = page.getByRole("img", { name: /Error rate/ });
-  await expect(page.getByRole("list", { name: "Error rate legend" }).getByRole("listitem")).toHaveText(["4xx rate", "5xx rate"]);
-  await expect(chart.locator("path.ep-line")).toHaveCount(2);
-  const rate = await tipAt(page, /^Error rate\. Use the arrow keys/, 1);
-  await expect(rate.locator("dd")).toHaveText(["4.0%", "<0.1%"]);
-
-  const statuses = page.getByRole("table", { name: "Error status codes" });
-  await expect(statuses.locator("tbody tr")).toHaveCount(3);
-  await expect(statuses.locator("tbody tr").nth(0).getByRole("cell")).toHaveText(["404", "210", "2.6%", "4", "Nov 5, 2026, 10:44 AM UTC"]);
-  const validation = page.getByRole("table", { name: "Validation errors" });
-  await expect(validation.locator("tbody tr").first().getByRole("cell")).toHaveText([
-    "query.limit",
-    "Input should be less than or equal to 100 (less_than_equal)",
-    "80",
-    "2",
-    "Nov 5, 2026, 10:40 AM UTC",
-  ]);
-
-  const exceptions = page.getByRole("list", { name: "Server exceptions" });
-  // Grouped by type and top in-app frame: the same type and message raised in two places are two rows.
-  await expect(exceptions.getByRole("listitem")).toHaveCount(2);
-  await expect(exceptions.locator(".ep-exc__frame")).toHaveText(["in orders.py:get_order", "in refunds.py:refund"]);
-  const first = exceptions.getByRole("listitem").first();
-  await expect(first.locator("summary")).toContainText("KeyError 'currency'");
-  await expect(first.locator("summary")).toContainText("2 times, 1 consumers, first Nov 5, 2026, 10:05 AM UTC");
-  await expect(first.locator("pre.ep-stack")).toBeHidden();
-  await first.locator("summary").click();
-  await expect(first.locator("pre.ep-stack")).toContainText('total = order["currency"]');
-
-  // The errors read takes no status filter, so the bar offers none here.
-  await expect(page.getByRole("combobox", { name: "Status" })).toHaveCount(0);
-  expect((await reads()).map((r) => r.tab)).toEqual(["requests", "errors"]);
-
-  const a11y = await new AxeBuilder({ page }).include(".ep").analyze();
-  expect(a11y.violations).toEqual([]);
-});
-
-test("Response times tab: percentiles, Apdex, the p50/p75/p95 trend and the histogram, filtered by status", async ({ page }) => {
-  await seed();
-  await signIn(page, `${PAGE}?tab=latency&range=7d`);
-  await expect(tabs(page).getByRole("link", { name: "Response times" })).toHaveAttribute("aria-current", "page");
-  await expect(tiles(page).locator("dt")).toHaveText(["p50", "p95", "p99", "Apdex"]);
-  await expect(tiles(page).locator(".tr-tile__value")).toHaveText(["31 ms", "220 ms", "980 ms", "0.97"]);
-  await expect(tiles(page).locator(".tr-tile__sub")).toHaveText(["average 48 ms", "p75 64 ms, p90 140 ms", "slowest 2.31 s", "Excellent, target app default"]);
-
-  await expect(page.getByRole("list", { name: "Response time percentiles legend" }).getByRole("listitem")).toHaveText(["p50", "p75", "p95"]);
-  const trend = page.getByRole("img", { name: /Response time percentiles/ });
-  await expect(trend.locator("path.ep-line")).toHaveCount(3);
-  await expect(trend.locator('path[data-series="p95_ms"]')).toHaveAttribute("d", /^M[\d.]+,[\d.]+(L[\d.]+,[\d.]+){2}$/);
-  const hist = page.getByRole("img", { name: /Response time histogram/ });
-  // #1004: the empty buckets at the end (5 s and up) are left out; p50 and p95 are marked (no T:
-  // this endpoint uses the app's default).
-  await expect(hist.locator(".tr-hit")).toHaveCount(12);
-  await expect(page.getByRole("list", { name: "Response time histogram marks" }).getByRole("listitem")).toHaveText(["p50 31 ms", "p95 220 ms"]);
-  const bar = await tipAt(page, /^Response time histogram\. Use the arrow keys/, 5);
-  await expect(bar.locator(".ct-tip__title")).toHaveText("20–50 ms");
-  await expect(bar.locator("dd").first()).toHaveText("2,600");
-  await page.keyboard.press("End");
-  await expect(bar.locator(".ct-tip__title")).toHaveText("2–5 s");
-  await expect(bar.locator("dd").first()).toHaveText("6");
-  expect((await reads()).map((r) => [r.tab, r.query])).toEqual([["latency", { range: "7d" }]]);
-
-  // The status filter is in the URL and sent to the read.
-  await page.getByRole("combobox", { name: "Status" }).selectOption("5xx");
-  await page.waitForURL(/status=5xx/);
-  await expect(page.getByRole("img", { name: /Response time percentiles/ })).toHaveAttribute("aria-label", /in the last 7 days, 5xx responses/);
-  expect((await reads()).at(-1)?.query).toEqual({ range: "7d", status: "5xx" });
-  // Tabs keep the scope.
-  await expect(tabs(page).getByRole("link", { name: "Data transferred" })).toHaveAttribute("href", `${PAGE}?tab=transfer&range=7d&env=all&status=5xx`);
-});
-
-test("Data transferred tab: bytes in and out, the in/out series and both size histograms", async ({ page }) => {
-  await seed();
-  await signIn(page, `${PAGE}?tab=transfer`);
-  await expect(tabs(page).getByRole("link", { name: "Data transferred" })).toHaveAttribute("aria-current", "page");
-  await expect(tiles(page).locator("dt")).toHaveText(["Requests", "Received", "Sent", "Total"]);
-  await expect(tiles(page).locator(".tr-tile__value")).toHaveText(["8,200", "1.5 MB", "22 MB", "24 MB"]);
-  await expect(tiles(page).locator(".tr-tile__sub")).toHaveText(["in the last 24 hours", "192 B per request", "2.7 KB per response", "request and response bodies"]);
-
-  await expect(page.getByRole("list", { name: "Bytes in and out legend" }).getByRole("listitem")).toHaveText(["Received (requests)", "Sent (responses)"]);
-  const series = page.getByRole("img", { name: /Bytes in and out/ });
-  await expect(series.locator(".tr-hit")).toHaveCount(4);
-  await expect(series.locator(".ep-c-in")).toHaveCount(4);
-  await expect(series.locator(".ep-c-out")).toHaveCount(4);
-  const bytes = await tipAt(page, /^Bytes in and out\. Use the arrow keys/, 0);
-  await expect(bytes.locator("dt")).toHaveText(["Received (requests)", "Sent (responses)", "Total"]);
-  await expect(bytes.locator("dd").first()).toHaveText("391 KB");
-  await expect(bytes.locator("dd").nth(1)).toHaveText("5.3 MB");
-
-  const req = page.getByRole("img", { name: /Request size histogram/ });
-  const res = page.getByRole("img", { name: /Response size histogram/ });
-  // #1004: the empty buckets at the end are left out.
-  await expect(req.locator(".tr-hit")).toHaveCount(3);
-  await expect(res.locator(".tr-hit")).toHaveCount(5);
-  const reqBar = await tipAt(page, /^Request size histogram\. Use the arrow keys/, 0);
-  await expect(reqBar.locator(".ct-tip__title")).toHaveText("0 B");
-  await expect(reqBar.locator("dd").first()).toHaveText("6,000");
-  const resBar = await tipAt(page, /^Response size histogram\. Use the arrow keys/, 3);
-  await expect(resBar.locator(".ct-tip__title")).toHaveText("1–4 KB");
-  await expect(resBar.locator("dd").first()).toHaveText("5,800");
-  expect((await reads()).map((r) => r.tab)).toEqual(["transfer"]);
-
-  const a11y = await new AxeBuilder({ page }).include(".ep").analyze();
-  expect(a11y.violations).toEqual([]);
 });
 
 test("the settings menu saves expected status codes, the threshold and exclusion", async ({ page }) => {
@@ -397,37 +212,6 @@ test.describe("with several apps", () => {
     await fetch(`${IDENTITY}/__fake/apps`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ apps: [] }) });
   });
 
-  test("All apps is the default; scoped to one app the page shows that app's numbers", async ({ page }) => {
-    await twoApps();
-    await seedPerApp();
-    await signIn(page);
-    const app = page.getByRole("combobox", { name: "App" });
-    await expect(app).toHaveValue("");
-    await expect(app.getByRole("option")).toHaveText(["All apps", "Shop", "Billing"]);
-    await expect(tiles(page).locator(".tr-tile__value")).toHaveText(["8,200", "7,908", "290", "2"]);
-    expect((await reads()).at(-1)?.query).toEqual({ range: "24h" });
-
-    await app.selectOption({ label: "Billing" });
-    await page.waitForURL(new RegExp(`app=${BILLING_ID}`));
-    await expect(tiles(page).locator(".tr-tile__value")).toHaveText(["1,200", "1,100", "60", "40"]);
-    await expect(page.getByRole("img", { name: /Requests by status/ })).toHaveAttribute("aria-label", /1,200 requests in the last 24 hours for Billing/);
-    expect((await reads()).at(-1)?.query).toEqual({ range: "24h", app: BILLING_ID });
-    // Tabs and the Traffic link keep the app.
-    await expect(tabs(page).getByRole("link", { name: "Errors" })).toHaveAttribute("href", `${PAGE}?tab=errors&range=24h&env=all&app=${BILLING_ID}`);
-    await expect(page.locator(".pagehead").getByRole("link", { name: "Traffic" })).toHaveAttribute("href", `/project/shop/traffic?range=24h&env=all&app=${BILLING_ID}`);
-  });
-
-  test("across all apps the tabs do not claim one app's settings", async ({ page }) => {
-    await twoApps();
-    await seedPerApp();
-    await signIn(page, `${PAGE}?tab=errors`);
-    await expect(tiles(page).locator(".tr-tile__value").last()).toHaveText("Per app");
-    await page.goto(allEnvs(`${PAGE}?tab=latency`));
-    await expect(tiles(page).locator(".tr-tile__sub").last()).toHaveText("Excellent, target set per app");
-    await page.goto(allEnvs(`${PAGE}?tab=latency&app=${SHOP_ID}`));
-    await expect(tiles(page).locator(".tr-tile__sub").last()).toHaveText("Excellent, target app default");
-  });
-
   test("the settings dialog asks which app and saves for that app", async ({ page }) => {
     await twoApps();
     await seedPerApp();
@@ -457,58 +241,4 @@ test.describe("with several apps", () => {
     await expect(dialog.getByRole("combobox", { name: "App" })).toHaveValue(BILLING_ID);
     await expect(codes).toHaveValue("404");
   });
-});
-
-test("says so when the endpoint had no requests, and when a tab cannot load", async ({ page }) => {
-  await seed({});
-  await signIn(page, `${PAGE}?range=1h`);
-  await expect(page.getByRole("status").filter({ hasText: "No requests to GET /orders/{id} in the last 1 hour." })).toBeVisible();
-  await expect(tiles(page)).toHaveCount(0);
-
-  await seed();
-  await queryDown(true);
-  await page.goto(allEnvs(`${PAGE}?tab=latency`));
-  const alert = page.getByRole("alert").filter({ hasText: "We couldn’t load response times just now." });
-  await expect(alert).toBeVisible();
-  await queryDown(false);
-  await alert.getByRole("link", { name: "Try again" }).click();
-  await expect(tiles(page).locator(".tr-tile__value").first()).toHaveText("31 ms");
-});
-
-test("stacks at phone width without sideways scrolling", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await seed();
-  await signIn(page, `${PAGE}?tab=errors`);
-  await expect(page.getByRole("table", { name: "Error status codes" }).locator("tbody tr")).toHaveCount(3);
-  const overflow = await page.locator(".app-main").evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-  // The filters fold behind one button (#1004); the range stays in view.
-  const filters = page.getByRole("button", { name: "Filters" });
-  await expect(page.getByRole("combobox", { name: "Environment" })).toBeHidden();
-  await filters.click();
-  await expect(filters).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("combobox", { name: "Environment" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Time range" })).toBeVisible();
-  // The response-time histogram fits the phone, its labels inside it.
-  await page.goto(`${PAGE}?tab=latency`);
-  await expect(page.getByRole("img", { name: /Response time histogram/ })).toBeVisible();
-  expect(await page.locator(".app-main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-});
-
-test("screenshots", async ({ page }) => {
-  const dir = process.env.ENDPOINT_SHOTS;
-  test.skip(!dir, "set ENDPOINT_SHOTS to a directory to capture screenshots");
-  await seed();
-  await signIn(page);
-  for (const theme of ["light", "dark"]) {
-    await page.evaluate((t) => localStorage.setItem("theme", t), theme);
-    await page.emulateMedia({ colorScheme: theme as "light" | "dark" });
-    for (const tab of ["requests", "errors", "latency", "transfer"]) {
-      await page.goto(allEnvs(`${PAGE}?tab=${tab}`));
-      for (const width of [1440, 390]) {
-        await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
-        await page.screenshot({ path: `${dir}/endpoint-${tab}-${theme}-${width}.png`, fullPage: true });
-      }
-    }
-  }
 });

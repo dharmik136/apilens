@@ -2,7 +2,7 @@
 // the query role: `GET /requests` answers the rows `/__fake/requests` seeded for shop, and
 // `GET /requests/{id}` the row with that id merged with its `detail`. No email is sent by any test here.
 import AxeBuilder from "@axe-core/playwright";
-import { type Page, expect, test } from "@playwright/test";
+import { type Locator, type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
 const PAGE = "/project/shop/explore";
@@ -113,13 +113,23 @@ async function signIn(page: Page, next = PAGE) {
   const { code } = (await res.json()) as { code: string };
   await page.goto(`/auth/callback?code=${code}`);
   await page.waitForURL((url) => url.pathname === new URL(next, "http://x").pathname);
+  // The filters are drawn in the browser only: once they are there, the page answers clicks and keys.
+  await expect(page.locator(".exf")).toBeAttached();
 }
 
 const grid = (page: Page) => page.getByRole("grid", { name: "Requests" });
 const rowAt = (page: Page, i: number) => grid(page).locator(`[data-index="${i}"]`);
-const drawer = (page: Page) => page.getByRole("dialog");
-const tab = (page: Page, name: string) => drawer(page).getByRole("tab", { name });
-const panel = (page: Page) => drawer(page).getByRole("tabpanel");
+const drawer = (page: Page) => page.getByRole("dialog", { name: "Request details" });
+const mainTabs = (page: Page) => drawer(page).getByRole("tablist", { name: "Request details" }).getByRole("tab");
+const tab = (page: Page, name: string) => drawer(page).getByRole("tablist", { name: "Request details" }).getByRole("tab", { name });
+const panel = (page: Page) => drawer(page).locator(".exd-main");
+/** The Headers, Query parameters and Body tabs inside Request or Response. */
+const part = (page: Page, name: string) => panel(page).getByRole("tablist", { name: /headers and body$/ }).getByRole("tab", { name });
+/** A key/value table's rows, by its name. */
+const pairs = (page: Page, label: string) => panel(page).locator(`dl[aria-label="${label}"] .rd-kv__row`);
+/** The Timeline's rows. */
+const steps = (page: Page) => panel(page).locator(".exd-step__row");
+const close = (page: Page) => drawer(page).getByRole("button", { name: "Close request details" });
 
 test.afterEach(async () => {
   await seed(null);
@@ -132,39 +142,56 @@ test("opens a row in the drawer and shows every tab", async ({ page, context }) 
   await rowAt(page, 0).click();
 
   await expect(drawer(page)).toBeVisible();
-  await expect(drawer(page).getByRole("heading", { level: 2 })).toHaveText("POST /orders?token=[redacted]");
-  await expect(drawer(page).getByRole("tab")).toHaveText(["Overview", "Headers", "Request body", "Response body", "Validation1", "Trace3", "Logs2"]);
-  await expect(tab(page, "Overview")).toHaveAttribute("aria-selected", "true");
+  await expect(drawer(page).getByRole("heading", { level: 2 })).toHaveText("422POST/orders?token=[redacted]");
+  await expect(mainTabs(page)).toHaveText(["Request", "Response", "Timeline5", "Services", "Raw"]);
+  // A failed request opens on its response.
+  await expect(tab(page, "Response")).toHaveAttribute("aria-selected", "true");
 
-  // Overview: the record and the drawer-only columns.
+  // Response: the field errors as a table.
+  await expect(panel(page).getByRole("region", { name: "Validation" }).getByRole("row").nth(1).getByRole("cell")).toHaveText(["body.items[0].qty", "must be greater than 0", "greater_than"]);
+
+  // The facts beside the tabs; the consumer's card names its group, and Escape closes only the card.
+  const facts = drawer(page).getByRole("complementary", { name: "Request facts" });
+  await expect(facts).toContainText("AppShop");
+  await expect(facts).toContainText("4bf92f3577b34da6a3ce929d0e0e4736");
+  await facts.getByRole("button", { name: "Acme Corp" }).focus();
+  const card = page.getByRole("dialog", { name: "Consumer Acme Corp" });
+  await expect(card.getByText("Partners")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
+  await expect(drawer(page)).toBeVisible();
+
+  // Request: the record and the drawer-only columns.
+  await tab(page, "Request").click();
   await expect(panel(page).getByText("curl/8.7.1")).toBeVisible();
-  await expect(panel(page).getByText("Partners")).toBeVisible();
-  await expect(panel(page).getByText("eu-west-1")).toBeVisible();
+  await expect(pairs(page, "Request attributes")).toHaveText(["regioneu-west-1"]);
   await expect(panel(page).getByText("https://api.example.com/orders?token=[redacted]")).toBeVisible();
 
   // Headers: redacted values are marked, not shown as data.
-  await tab(page, "Headers").click();
-  await expect(panel(page).getByRole("region", { name: "Request headers" }).getByRole("row")).toHaveCount(3);
-  const redacted = panel(page).locator(".rd-marker--redacted").first();
+  await expect(part(page, "Headers")).toHaveAttribute("aria-selected", "true");
+  await expect(pairs(page, "Request headers")).toHaveCount(3);
+  const redacted = pairs(page, "Request headers").locator(".rd-marker--redacted");
   await expect(redacted).toHaveText("[redacted]");
   await expect(redacted).toHaveAttribute("title", "Redacted by the SDK before it left your app");
-  const plain = await panel(page).locator("td").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  const plain = await pairs(page, "Request headers").locator("dd").first().evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(await redacted.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(plain);
+  await part(page, "Query parameters").click();
+  await expect(pairs(page, "Query parameters")).toHaveText(["token[redacted]"]);
 
-  // Request body: a JSON tree with the password marked.
-  await tab(page, "Request body").click();
+  // Body: a JSON tree with the password marked.
+  await part(page, "Body").click();
   await expect(panel(page).locator(".rd-j-line")).toContainText(['"email": "ada@example.com"']);
-  await expect(panel(page).locator(".rd-marker--redacted")).toHaveText('[redacted]');
+  await expect(panel(page).locator(".rd-j-line .rd-marker--redacted")).toHaveText("[redacted]");
 
-  // Validation: the field errors as a table.
-  await tab(page, "Validation").click();
-  await expect(panel(page).getByRole("row").nth(1).getByRole("cell")).toHaveText(["body.items[0].qty", "must be greater than 0", "greater_than"]);
-
-  // Trace: the spans as a waterfall, parent first, children by start; the failed span says so.
-  await tab(page, "Trace").click();
-  await expect(panel(page).locator(".rd-wf__label")).toHaveText(["POST /orders", "GET cart", "SELECT orders"]);
-  await expect(panel(page).locator(".rd-wf__item.is-error")).toHaveCount(1);
-  await expect(panel(page).getByText("3 spans over 84 ms")).toBeVisible();
+  // Timeline: the trace as a tree, parent first, children and logs by start; what failed says so.
+  await tab(page, "Timeline").click();
+  await expect(panel(page).locator(".exd-step__text")).toHaveText(["POST /orders", "GET cart", "SELECT orders", "rejected: token=[redacted]", "validating order"]);
+  await expect(panel(page).locator(".exd-step__off")).toHaveText(["0 ms", "+2.0 ms", "+10 ms", "+60 ms", "+12 ms"]);
+  await expect(panel(page).locator(".exd-step--span.exd-step--error")).toHaveCount(1);
+  await expect(panel(page).locator(".exd-step--log.exd-step--error .exd-step__lvl")).toHaveText("error");
+  await expect(panel(page).locator(".exd-step--log .rd-marker--redacted")).toBeVisible();
+  await expect(panel(page).getByText("3 spans · 2 logs")).toBeVisible();
+  await expect(panel(page).locator(".exd-tl__head")).toContainText("84 ms");
   // A span opens in place to its detail, and closes again.
   const span = panel(page).getByRole("button", { name: /GET cart/ });
   await span.click();
@@ -173,22 +200,30 @@ test("opens a row in the drawer and shows every tab", async ({ page, context }) 
   await span.click();
   await expect(panel(page).getByRole("region", { name: "Span GET cart" })).toHaveCount(0);
 
-  // Logs: oldest first, timed from the request, with their span.
-  await tab(page, "Logs").click();
-  await expect(panel(page).getByRole("row").nth(1).getByRole("cell")).toHaveText(["+12.0 ms", "INFO", "validating orderin POST /orders"]);
-  await expect(panel(page).getByRole("row").nth(2).locator(".rd-marker--redacted")).toBeVisible();
+  // Services: who called the request's service, and the service itself.
+  await tab(page, "Services").click();
+  const services = panel(page).getByRole("list", { name: "Service map" });
+  await expect(services.locator(".svc-card__name")).toContainText(["curl", "shop"]);
+  await expect(services.locator(".svc-card__kind").filter({ hasText: "This request" })).toHaveCount(1);
+
+  // Raw: the whole record as JSON.
+  await tab(page, "Raw").click();
+  await expect(panel(page).getByRole("region", { name: "Raw request" }).locator(".rd-j-line")).toContainText(['"trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"']);
 
   // Copy as cURL: the stored request, redacted values left as markers.
   await drawer(page).getByRole("button", { name: "Copy as cURL" }).click();
-  await expect(drawer(page).getByRole("status").filter({ hasText: "Copied" })).toBeVisible();
+  await expect(drawer(page).getByRole("button", { name: "Copy as cURL: copied" })).toBeVisible();
   const curl = await page.evaluate(() => navigator.clipboard.readText());
   expect(curl).toContain("curl -X POST 'https://api.example.com/orders?token=[redacted]'");
   expect(curl).toContain("-H 'Authorization: [redacted]'");
   expect(curl).not.toContain("Content-Length");
   expect(curl).toContain(`--data-raw '{"email":"ada@example.com","password":"[redacted]"`);
 
-  const a11y = await new AxeBuilder({ page }).include(".rd").analyze();
-  expect(a11y.violations).toEqual([]);
+  for (const name of ["Raw", "Services", "Timeline", "Response", "Request"]) {
+    await tab(page, name).click();
+    const a11y = await new AxeBuilder({ page }).include(".exd").analyze();
+    expect(a11y.violations, name).toEqual([]);
+  }
 
   // Escape closes it and focus goes back to the row.
   await page.keyboard.press("Escape");
@@ -200,15 +235,16 @@ test("renders a 64 KB body collapsed and virtualised, without jank", async ({ pa
   await seed(ROWS);
   await signIn(page);
   await rowAt(page, 0).click();
-  await tab(page, "Response body").click();
+  await tab(page, "Response").click();
+  await expect(part(page, "Body")).toHaveAttribute("aria-selected", "true");
   const lines = panel(page).locator(".rd-j-line");
   // Opened only as far as is cheap: the 1500 items start as one line.
-  await expect(lines).toHaveText(["▾{", '▸"items": […] 1500 items', "}"]);
+  await expect(lines).toHaveText(["{", '"items": […] 1500 items', "}"]);
 
   // Expand all: some 12 000 lines, but only the ones in view are in the DOM.
   const started = Date.now();
   await panel(page).getByRole("button", { name: "Expand all" }).click();
-  await expect(lines.first()).toHaveText("▾{");
+  await expect(lines.first()).toHaveText("{");
   await expect(panel(page).locator(".rd-json__spacer")).toHaveAttribute("style", /height: \d{5,}px/);
   expect(Date.now() - started).toBeLessThan(2000);
   expect(await lines.count()).toBeLessThan(120);
@@ -236,7 +272,7 @@ test("renders a 64 KB body collapsed and virtualised, without jank", async ({ pa
 
   // A container toggles from its line.
   await panel(page).getByRole("button", { name: "Collapse all" }).click();
-  await expect(lines).toHaveText(["▾{", '▸"items": […] 1500 items', "}"]);
+  await expect(lines).toHaveText(["{", '"items": […] 1500 items', "}"]);
   await panel(page).getByRole("button", { name: "Expand items" }).click();
   await expect(panel(page).getByRole("button", { name: "Collapse items" })).toHaveAttribute("aria-expanded", "true");
 });
@@ -247,22 +283,26 @@ test("opens with Enter, moves between tabs with arrows, and says so for a sample
   await rowAt(page, 0).focus();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(drawer(page).getByRole("heading", { level: 2 })).toHaveText("GET /health");
-  await expect(drawer(page).getByRole("tab")).toHaveText(["Overview", "Headers", "Request body", "Response body", "Validation", "Trace", "Logs"]);
-  await expect(panel(page).getByText("Sampled out: the SDK kept a base record")).toBeVisible();
+  await expect(drawer(page).getByRole("heading", { level: 2 })).toHaveText("200GET/health");
+  await expect(mainTabs(page)).toHaveText(["Request", "Response", "Timeline0", "Services", "Raw"]);
+  const notKept = panel(page).getByText("Not kept: this request was sampled out, so the SDK stored a base record");
+  await expect(tab(page, "Request")).toHaveAttribute("aria-selected", "true");
+  await expect(notKept).toBeVisible();
 
-  await tab(page, "Overview").focus();
+  await tab(page, "Request").focus();
   await page.keyboard.press("ArrowRight");
-  await expect(tab(page, "Headers")).toBeFocused();
-  await expect(tab(page, "Headers")).toHaveAttribute("aria-selected", "true");
-  await expect(panel(page).getByText("Sampled out: the SDK kept a base record")).toBeVisible();
+  await expect(tab(page, "Response")).toBeFocused();
+  await expect(tab(page, "Response")).toHaveAttribute("aria-selected", "true");
+  await expect(notKept).toBeVisible();
   await page.keyboard.press("End");
-  await expect(tab(page, "Logs")).toHaveAttribute("aria-selected", "true");
-  await expect(panel(page).getByText("This request has no trace id, so no logs are linked to it.")).toBeVisible();
+  await expect(tab(page, "Raw")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowLeft");
-  await expect(panel(page).getByText("This request has no trace id, so there is no trace to show.")).toBeVisible();
+  await expect(tab(page, "Services")).toHaveAttribute("aria-selected", "true");
+  await expect(panel(page).getByText("This request was not traced, so only its caller is shown.")).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
+  await expect(panel(page).getByText("This request has no trace id, so there are no spans or logs to show.")).toBeVisible();
 
-  await drawer(page).getByRole("button", { name: "Close request details" }).click();
+  await close(page).click();
   await expect(drawer(page)).toHaveCount(0);
 });
 
@@ -270,9 +310,9 @@ test("says so when the request is no longer stored", async ({ page }) => {
   await seed(ROWS);
   await signIn(page);
   // The log still lists it; the detail read no longer finds it.
-  await page.route("**/api/projects/shop/requests/req-gone", (route) => route.fulfill({ status: 404, json: { ok: false, code: "not_found" } }));
+  await page.route("**/api/projects/shop/requests/req-gone*", (route) => route.fulfill({ status: 404, json: { ok: false, code: "not_found" } }));
   await rowAt(page, 2).click();
-  await expect(panel(page).getByText("This request is no longer stored.")).toBeVisible();
+  await expect(drawer(page).getByText("This request is no longer stored.")).toBeVisible();
   await expect(drawer(page).getByRole("button", { name: "Copy as cURL" })).toBeDisabled();
 });
 
@@ -281,8 +321,8 @@ test("fits a phone without sideways scrolling", async ({ page }) => {
   await seed(ROWS);
   await signIn(page);
   await rowAt(page, 0).click();
-  await tab(page, "Trace").click();
-  await expect(panel(page).locator(".rd-wf__row")).toHaveCount(3);
+  await tab(page, "Timeline").click();
+  await expect(steps(page)).toHaveCount(5);
   const overflow = await drawer(page).evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
@@ -381,38 +421,46 @@ const EXC_ROWS: Row[] = [
 ];
 
 const exception = (page: Page) => panel(page).getByRole("region", { name: "Exception", exact: true });
-const blocks = (page: Page) => exception(page).locator(".rd-exb > summary");
+const raisedHead = (page: Page) => exception(page).locator(".rd-xcard__what");
+const causes = (page: Page) => exception(page).locator("details.rd-xcause");
+/** The frames of the raised exception, which stand above its causes. */
+const raisedFrames = (page: Page) => exception(page).locator(".rd-xcard > .rd-frames > li");
+/** Each frame's full location, from its title. */
+const titles = (frames: Locator) => frames.evaluateAll((els) => els.map((el) => el.getAttribute("title")));
 
-async function openTrace(page: Page, index: number) {
+async function openTimeline(page: Page, index: number) {
   await rowAt(page, index).click();
-  await tab(page, "Trace").click();
+  await tab(page, "Timeline").click();
 }
 
 test("shows the full Python exception with its cause and copies the raw payload", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await seed(EXC_ROWS);
   await signIn(page);
-  await openTrace(page, 0);
+  await rowAt(page, 0).click();
+  // A failed request opens on its response, where its exception is.
+  await expect(tab(page, "Response")).toHaveAttribute("aria-selected", "true");
 
-  await expect(exception(page).locator(".rd-exc__title")).toHaveText("RuntimeErrorpayment failed");
-  await expect(blocks(page)).toHaveText(["RaisedRuntimeErrorpayment failed", "Caused byConnectionErrorcard gateway timed out"]);
-  // The raised exception is open, its cause collapsed until asked for.
-  const raised = exception(page).locator(".rd-exb").first();
-  await expect(raised.locator(".rd-frame")).toHaveCount(2);
-  await expect(raised.locator(".rd-frame.is-app").first()).toContainText("/app/shop/views.py:15 in create_order");
-  await expect(raised.locator(".rd-frame__code").first()).toHaveText("pay()");
-  const cause = exception(page).locator(".rd-exb").nth(1);
-  await expect(cause.locator(".rd-frame").first()).toBeHidden();
-  await blocks(page).nth(1).click();
-  await expect(cause.locator(".rd-frame")).toHaveCount(2);
-  await expect(cause.locator(".rd-frame.is-app")).toHaveCount(1);
-  await expect(cause.locator(".rd-frame").nth(1)).not.toHaveClass(/is-app/);
+  await expect(raisedHead(page)).toHaveText("RuntimeErrorpayment failed");
+  await expect(causes(page).locator("summary")).toHaveText(["Caused byConnectionErrorcard gateway timed out"]);
+  // The raised exception's frames show, its cause is collapsed until asked for.
+  await expect(raisedFrames(page)).toHaveCount(2);
+  await expect(raisedFrames(page).first()).toHaveClass(/is-app/);
+  await expect(raisedFrames(page).first()).toHaveAttribute("title", "/app/shop/views.py:15 in create_order");
+  await expect(raisedFrames(page).first().locator(".rd-cframe__code")).toHaveText("pay()");
+  const frames = causes(page).locator(".rd-cframe");
+  await expect(frames.first()).toBeHidden();
+  await causes(page).locator("summary").click();
+  await expect(frames).toHaveCount(2);
+  await expect(frames.first()).toBeVisible();
+  await expect(frames.first()).toHaveClass(/is-app/);
+  await expect(frames.nth(1)).not.toHaveClass(/is-app/);
 
-  await exception(page).getByRole("button", { name: "Copy exception" }).click();
-  await expect(exception(page).getByRole("status")).toHaveText("Copied the full exception.");
+  await exception(page).getByRole("button", { name: "Copy the full exception" }).click();
+  await expect(exception(page).getByRole("button", { name: "Copy the full exception: copied" })).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(PY_PAYLOAD);
 
-  const a11y = await new AxeBuilder({ page }).include(".rd").analyze();
+  const a11y = await new AxeBuilder({ page }).include(".exd").analyze();
   expect(a11y.violations).toEqual([]);
 });
 
@@ -420,99 +468,93 @@ test("shows Node and Java exceptions with causes and the truncation notice", asy
   await seed(EXC_ROWS);
   await signIn(page);
 
-  await openTrace(page, 1);
-  await expect(blocks(page)).toHaveText(["RaisedErrorload cart failed", "Caused byRangeErrorpool exhausted"]);
+  await rowAt(page, 1).click();
+  await expect(raisedHead(page)).toHaveText("Errorload cart failed");
+  await expect(causes(page).locator("summary")).toHaveText(["Caused byRangeErrorpool exhausted"]);
   await expect(exception(page).getByText("2,048 chars were cut from the middle of this exception")).toBeVisible();
-  await expect(exception(page).locator(".rd-exb").first().locator(".rd-frame")).toHaveText([
-    "/app/src/cart.js:2 in loadapp",
-    "/app/node_modules/express/lib/router/layer.js:95 in Layer.handle",
-  ]);
-  await drawer(page).getByRole("button", { name: "Close request details" }).click();
+  expect(await titles(raisedFrames(page))).toEqual(["/app/src/cart.js:2 in load", "/app/node_modules/express/lib/router/layer.js:95 in Layer.handle"]);
+  await expect(raisedFrames(page).first()).toHaveClass(/is-app/);
+  await expect(raisedFrames(page).nth(1)).not.toHaveClass(/is-app/);
+  await close(page).click();
 
-  await openTrace(page, 2);
-  await expect(blocks(page)).toHaveText(["Raisedjava.lang.IllegalStateExceptionorder 42 rejected", "Caused byjava.net.SocketTimeoutExceptionRead timed out"]);
-  await expect(exception(page).locator(".rd-exb").first().locator(".rd-frame.is-app")).toHaveText(["OrderService.java:42 in com.shop.orders.OrderService.createapp"]);
-  await blocks(page).nth(1).click();
-  await expect(exception(page).locator(".rd-exb").nth(1).locator(".rd-frame")).toHaveText(["Native Method in sun.nio.ch.NioSocketImpl.timedRead", "... 5 more"]);
+  await rowAt(page, 2).click();
+  await expect(raisedHead(page)).toHaveText("java.lang.IllegalStateExceptionorder 42 rejected");
+  await expect(causes(page).locator("summary")).toHaveText(["Caused byjava.net.SocketTimeoutExceptionRead timed out"]);
+  expect(await titles(exception(page).locator(".rd-xcard > .rd-frames > .is-app"))).toEqual(["OrderService.java:42 in com.shop.orders.OrderService.create"]);
+  await causes(page).locator("summary").click();
+  await expect(causes(page).locator("li")).toHaveCount(2);
+  await expect(causes(page).locator("li").first()).toHaveAttribute("title", "Native Method in sun.nio.ch.NioSocketImpl.timedRead");
+  await expect(causes(page).locator("li").nth(1)).toHaveText("... 5 more");
 });
 
 test("a span opens its attributes, status message and events", async ({ page }) => {
   await seed(EXC_ROWS);
   await signIn(page);
-  await openTrace(page, 2);
+  await openTimeline(page, 2);
 
   const span = panel(page).getByRole("region", { name: "Span POST /java" });
   await expect(span).toHaveCount(0);
-  const pick = panel(page).locator(".rd-wf__row").first();
+  const pick = steps(page).first();
   await pick.click();
   await expect(pick).toHaveAttribute("aria-expanded", "true");
   await expect(span.getByText("java.lang.IllegalStateException: order 42 rejected").first()).toBeVisible();
-  await expect(span.getByRole("table", { name: "Span attributes" }).getByRole("row")).toHaveText(["http.route/java", "http.response.status_code500"]);
+  await expect(pairs(page, "Span attributes")).toHaveText(["http.route/java", "http.response.status_code500"]);
   await expect(span.locator(".rd-event__head code")).toHaveText(["cache.miss", "exception"]);
-  await expect(span.getByRole("table", { name: "cache.miss attributes" })).toContainText("cart:42");
+  await expect(pairs(page, "cache.miss attributes")).toHaveText(["keycart:42"]);
   // The exception event renders like the request's exception.
   const event = span.getByRole("region", { name: "Exception event" });
   await expect(event.locator(".rd-exb > summary")).toHaveText(["Raisedjava.lang.IllegalStateExceptionorder 42 rejected", "Caused byjava.net.SocketTimeoutExceptionRead timed out"]);
-  await expect(span.getByRole("table", { name: "exception attributes" })).toHaveText("exception.escapedtrue");
+  await expect(pairs(page, "exception attributes")).toHaveText(["exception.escapedtrue"]);
 
   await pick.click();
   await expect(span).toHaveCount(0);
 });
 
-test("a log row expands to its payload and attributes, and the exception log links to the Exception section", async ({ page, context }) => {
+test("a log row expands to its payload and attributes, and the exception log points to the Response tab", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await seed(EXC_ROWS);
   await signIn(page);
-  await rowAt(page, 0).click();
-  await tab(page, "Logs").click();
+  await openTimeline(page, 0);
 
-  const toggle = panel(page).getByRole("button", { name: /RuntimeError: payment failed/ });
+  const toggle = panel(page).locator(".exd-step--log").getByRole("button", { name: /RuntimeError: payment failed/ });
+  const payload = panel(page).locator(".rd-raw__pre");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(panel(page).getByLabel("Log payload")).toHaveCount(0);
+  await expect(payload).toHaveCount(0);
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
   // The payload: monospace, scrollable, exactly as stored.
-  const payload = panel(page).getByLabel("Log payload");
   await expect(payload).toBeVisible();
   expect(await payload.textContent()).toBe(PY_PAYLOAD);
   const style = await payload.evaluate((el) => ({ font: getComputedStyle(el).fontFamily, overflow: getComputedStyle(el).overflowY }));
   expect(style.overflow).toBe("auto");
   expect(style.font.toLowerCase()).toMatch(/mono/);
-  await expect(panel(page).getByRole("table", { name: "Log attributes" }).getByRole("row")).toHaveText([
-    "exception.typeRuntimeError",
-    "exception.messagepayment failed",
-    "exception.chain_depth1",
-  ]);
+  await expect(pairs(page, "Log attributes")).toHaveText(["exception.typeRuntimeError", "exception.messagepayment failed", "exception.chain_depth1"]);
 
-  await panel(page).getByRole("button", { name: "Copy payload" }).click();
-  await expect(panel(page).getByRole("status").filter({ hasText: "Copied the payload." })).toBeVisible();
+  await panel(page).getByRole("button", { name: "Copy the payload" }).click();
+  await expect(panel(page).getByRole("button", { name: "Copy the payload: copied" })).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(PY_PAYLOAD);
 
-  const a11y = await new AxeBuilder({ page }).include(".rd").analyze();
+  const a11y = await new AxeBuilder({ page }).include(".exd").analyze();
   expect(a11y.violations).toEqual([]);
 
-  // The exception log links to the Trace tab's Exception section, which takes focus.
-  await panel(page).getByRole("button", { name: "View the exception" }).click();
-  await expect(tab(page, "Trace")).toHaveAttribute("aria-selected", "true");
-  await expect(exception(page)).toBeFocused();
-
   // A second click on the row collapses it again.
-  await tab(page, "Logs").click();
-  const again = panel(page).getByRole("button", { name: /RuntimeError: payment failed/ });
-  await again.click();
-  await expect(panel(page).getByLabel("Log payload")).toBeVisible();
-  await again.click();
-  await expect(panel(page).getByLabel("Log payload")).toHaveCount(0);
+  await toggle.click();
+  await expect(payload).toHaveCount(0);
+  await toggle.click();
+  await expect(payload).toBeVisible();
+
+  // The exception log says where the exception is shown in full.
+  await expect(panel(page).getByText("This log is the request’s exception; Response shows it in full.")).toBeVisible();
+  await tab(page, "Response").click();
+  await expect(raisedHead(page)).toHaveText("RuntimeErrorpayment failed");
 });
 
 test("a log without payload or attributes says so when expanded", async ({ page }) => {
   await seed(ROWS);
   await signIn(page);
-  await rowAt(page, 0).click();
-  await tab(page, "Logs").click();
+  await openTimeline(page, 0);
   await panel(page).getByRole("button", { name: /validating order/ }).click();
-  await expect(panel(page).getByText("No payload was reported for this log.")).toBeVisible();
-  await expect(panel(page).getByText("No attributes were reported for this log.")).toBeVisible();
-  await expect(panel(page).getByRole("button", { name: "View the exception" })).toHaveCount(0);
+  await expect(panel(page).getByText("This log reported only its message.")).toBeVisible();
+  await expect(panel(page).getByText("This log is the request’s exception")).toHaveCount(0);
 });

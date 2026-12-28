@@ -8,18 +8,19 @@
 | `compose/compose.dev.yaml` | Datastores only, for local development (ports bound to 127.0.0.1) |
 | `compose/compose.ci.yaml` + `compose/ci.env` | Override with throwaway secrets for CI end-to-end tests |
 | `helm/apilens/` | Kubernetes chart: one Deployment per role, migrations as a hook Job |
+| `test/` | Checks CI runs on the installer, the Compose file and the chart |
 
 ## Self-host quickstart (Docker Compose)
 
 One command does all of the below: it downloads apiLens (or uses this checkout), writes `.env` with new secrets, pulls or builds the images and waits until the stack is healthy. Re-run it to upgrade; it keeps `.env`.
 
 ```bash
-curl -fsSL https://docs.apilens.ai/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/dharmik136/apilens/main-sandbox/deploy/install.sh | sh
 # or, from a checkout:
 ./deploy/install.sh --email you@example.com   # also creates you as owner and prints a sign-in link
 ```
 
-`./deploy/install.sh --help` lists the options (`--dir`, `--ref`, `--email`, `--org`, `--build`). By hand:
+`./deploy/install.sh --help` lists the options (`--dir`, `--ref`, `--repo`, `--email`, `--org`, `--build`). By hand:
 
 ```bash
 cd deploy/compose
@@ -29,7 +30,7 @@ for k in POSTGRES_PASSWORD CLICKHOUSE_PASSWORD VALKEY_PASSWORD SESSION_SECRET SP
   sed -i.bak "s|^$k=.*|$k=$(openssl rand -hex 32)|" .env
 done
 sed -i.bak "s|^APILENS_IDENTITY__KEY_ENCRYPTION_KEY=.*|APILENS_IDENTITY__KEY_ENCRYPTION_KEY=$(openssl rand -base64 32)|" .env && rm .env.bak
-docker compose up -d --wait   # add --build to build the images from source
+docker compose up -d --wait --build   # from source; see "Images and versions" to pull instead
 ```
 
 Then open http://localhost:3000 and sign up. With the default `log` email provider nothing is sent: the sign-in code is in `docker compose logs apilens` (see [Email](#email) to deliver mail). Onboarding then creates your organization and project.
@@ -64,7 +65,17 @@ apilens user promote -email=teammate@example.com -org=acme -role=admin
 
 A magic link opens `APILENS_PUBLIC_URL/verify`, works once and expires after 15 minutes; printing a new one invalidates the previous one. Treat it like a password: it signs in as that user. The organization must already exist (create it in the UI or with `seed`). Membership changes are written to the outbox, so SpiceDB permissions follow, and audited as `member.added` / `member.role_changed` (`user.created` with method `operator`, and `login.requested` with method `cli` for links).
 
-Published ports: the API on 8080 and the dashboard on 3000. Postgres, ClickHouse, Valkey and SpiceDB are reachable only on the compose network.
+Compose refuses to start while a required secret is empty and names it. The `check-secrets` service refuses the `change-me-*` values that older copies of `.env.example` shipped; `docker compose logs check-secrets` names them.
+
+### Published ports
+
+The API is on 8080 and the dashboard on 3000. `APILENS_BIND_ADDR` is the host address both listen on:
+
+- **New installs:** `.env.example` and the installer set `127.0.0.1`, so only this machine reaches them. Run your TLS proxy on it and forward to `127.0.0.1:3000` and `127.0.0.1:8080`. To try a remote install without a proxy, use a tunnel: `ssh -L 3000:localhost:3000 -L 8080:localhost:8080 <host>`.
+- **`0.0.0.0`** opens both, without TLS, to every network the host is on. Docker publishes ports around host firewalls such as `ufw`. You need it (or a private address) when SDKs or a proxy on another machine, or a proxy in a container outside this Compose project, connect to these ports.
+- **Existing installs:** an `.env` without the variable keeps listening on every interface, as before. Once your proxy runs on the same machine, add `APILENS_BIND_ADDR=127.0.0.1` and run `docker compose up -d`.
+
+Postgres, ClickHouse, Valkey and SpiceDB are reachable only on the compose network.
 
 ### Services and URLs
 
@@ -74,6 +85,7 @@ Published ports: the API on 8080 and the dashboard on 3000. Postgres, ClickHouse
 |---|---|---|---|
 | `APILENS_PUBLIC_URL` | `http://localhost:3000` | `web`, `apilens` | Origin users open the dashboard at. `web` uses it for links, redirects and the session cookie (`Secure` when https); identity uses it for email links and as the default WebAuthn origin |
 | `APILENS_PUBLIC_INGEST_URL` | `http://localhost:8080` | `web` | Public URL of port 8080 that SDKs send events to, used in the dashboard's setup snippets |
+| `APILENS_LINKS_TERMS`, `_PRIVACY`, `_HELP`, `_CONTACT` | | `web` | Your own pages, linked from the sign-in pages; an empty one is not shown. `APILENS_LINKS_DOCS` replaces the docs site. Built into the dashboard, so a change needs `docker compose up -d --build` |
 | `APILENS_IDENTITY__ISSUER` | `http://localhost:8080` | `apilens`, `web` | Token issuer: the public URL of the API (port 8080). `web` sends the SSO sign-in links there (`APILENS_PUBLIC_API_URL`) |
 | `APILENS_IDENTITY__WEBAUTHN__RP_ID` | `localhost` | `apilens` | Passkey relying party: the dashboard's registrable domain, no scheme or port |
 | `SESSION_SECRET` | (required) | `web` | Encrypts the dashboard session cookie; at least 32 characters. Rotating it signs everyone out |
@@ -208,12 +220,40 @@ SELECT id, topic, aggregate_id, attempts, last_error, retry_at FROM outbox WHERE
 
 ### Upgrading
 
+Run the installer again, or by hand, after updating the files (`git pull`, or a new checkout):
+
 ```bash
-docker compose pull      # or: set APILENS_VERSION in .env to a released tag
-docker compose up -d --wait
+docker compose up -d --wait --build
 ```
 
+`up --wait` returns once every service is healthy, the dashboard included.
+
 `migrate` runs before `apilens` starts on every `up`. Migrations are forward-only and idempotent. To roll back, run the previous image tag, not a down-migration.
+
+### Images and versions
+
+`compose.yaml`, the settings in it and the migrations belong to one commit, so the images must come from that commit too. The installer compares the commit recorded in the pulled images (`org.opencontainers.image.revision`) with the commit of the files. When they differ, or it cannot tell, it warns and builds from source. If you pinned `APILENS_VERSION` in `.env`, it keeps your images and only warns.
+
+No images are published yet, so every install builds them from source, which takes a few minutes:
+
+- The installer tries to pull, warns that it cannot, and builds.
+- `docker compose up` does the same: a `Warning` for each image, then the build. `--build` skips the pull. Use it after every update of the files too, or Compose starts the images it built before.
+- `docker compose pull` fails, and names the `docker compose build` command to run instead.
+
+By hand nothing compares the commits. Once images are published, check out a release tag and set `APILENS_VERSION` to the same version before you pull.
+
+### Placeholder secrets
+
+An existing install whose `.env` still has `change-me-*` values keeps starting, with a warning in `docker compose logs check-secrets`. Those values are public, so replace them (`openssl rand -hex 32` for each):
+
+- `SESSION_SECRET` (signs everyone out), `CLICKHOUSE_PASSWORD`, `VALKEY_PASSWORD`, `SPICEDB_PRESHARED_KEY`: change them in `.env`, then run `docker compose up -d --wait`.
+- `POSTGRES_PASSWORD` is stored in the database: change it there first, then in `.env`, then run `docker compose up -d --wait`.
+
+  ```bash
+  docker compose exec postgres psql -U apilens -d apilens -c "ALTER USER apilens PASSWORD '<new password>'"
+  ```
+
+`check-secrets` recognises an existing install by the `postgres-data` volume. If an override file keeps Postgres data elsewhere, mount the same place in `check-secrets`.
 
 ### Backups
 
@@ -286,10 +326,45 @@ See [`helm/apilens/README.md`](helm/apilens/README.md). The chart expects extern
 - SpiceDB requires a preshared key (`SPICEDB_PRESHARED_KEY`). It keeps its data in a separate `spicedb` database on the bundled Postgres (created by the one-shot `spicedb-db` service), so Postgres backups cover it. `migrate` writes the authorization schema on every `up` (`APILENS_AUTHZ__*` configures the client; see `.env.example`).
 - Keep `.env` out of version control (it is gitignored). Use hex secrets, because the Postgres password is embedded in a URL.
 - `APILENS_IDENTITY__KEY_ENCRYPTION_KEY` (32 bytes, base64: `openssl rand -base64 32`) encrypts token signing keys and TOTP secrets at rest. The `all` and `identity` roles refuse to start without it. Back it up: losing it makes those secrets unreadable.
-- Images are signed with cosign (keyless) and published with SBOM and provenance attestations. To verify one:
+- `images.yml` signs the images it publishes with cosign (keyless) and attaches SBOM and provenance attestations. To verify one:
 
   ```bash
-  cosign verify ghcr.io/apilens/apilens@<digest> \
-    --certificate-identity-regexp 'https://github.com/apilens/apilens/' \
+  cosign verify ghcr.io/dharmik136/apilens@<digest> \
+    --certificate-identity-regexp '^https://github.com/dharmik136/apilens/' \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com
   ```
+
+## Which repository this installs
+
+This repository is a fork of [`apilens/apilens`](https://github.com/apilens/apilens). The installer, the Compose files and the Helm chart install the fork: the source from `dharmik136/apilens` and, once they are published, the images from `ghcr.io/dharmik136`. The address `docs.apilens.ai/install.sh` serves the upstream installer, which installs upstream's code.
+
+To install from another repository, such as a fork of your own:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/<owner>/<repo>/<branch>/deploy/install.sh |
+  APILENS_REPO=<owner>/<repo> APILENS_REF=<branch> sh
+```
+
+`APILENS_REPO` decides both the source and the images. The installer writes it to `.env` with `APILENS_IMAGE_REGISTRY=ghcr.io/<owner>`, and later runs read it from there, so only `APILENS_REF` has to be repeated when the branch is not `main-sandbox`. Naming another repository on an existing install moves that install to it. An `.env` without the two variables, written before they existed, follows the defaults of the installer and `compose.yaml` it is used with. On Kubernetes, set `imageRegistry`.
+
+To give the default another name, change every line `git grep dharmik136` lists. `test/install_test.sh` checks that the installer, `.env.example`, `compose.yaml`, the Helm chart and the documented install commands agree. These lines decide what gets installed or released:
+
+| Where | What |
+|---|---|
+| `deploy/install.sh` | `DEFAULT_REPO`; also the default of `ref` if the branch is not `main-sandbox` |
+| `deploy/compose/.env.example` | `APILENS_REPO` and `APILENS_IMAGE_REGISTRY` |
+| `deploy/compose/compose.yaml` | the fallback of `APILENS_IMAGE_REGISTRY` in both `image:` lines, used when `.env` lacks the variable |
+| `deploy/helm/apilens/values.yaml` | `imageRegistry` |
+| `apps/docs/next.config.mjs` | where the docs site sends `/install.sh` |
+| `.goreleaser.yaml` | the repository a release uploads its binaries to |
+
+Two names stay upstream's. The Go module path `github.com/apilens/apilens` is a name inside the code. The Helm chart's `image.repository` values start with `ghcr.io/apilens`, which `imageRegistry` replaces.
+
+## Publishing (maintainers)
+
+Nothing is published yet: the installer and Compose build both images from source, and the Helm chart needs images of your own. To publish them:
+
+1. **Pick a branch or a release.** The installer reads `main-sandbox`, but `.github/workflows/images.yml` publishes `edge` only from a branch named `v2`, which this repository does not have. Either change the `push` trigger and the `edge` tag condition there to `main-sandbox`, or cut a release and default `APILENS_REF` and `APILENS_VERSION` to it.
+2. **Make the packages public.** An anonymous `docker compose pull`, and a cluster without `imagePullSecrets`, need `ghcr.io/dharmik136/apilens` and `ghcr.io/dharmik136/web` to be public. `images.yml` publishes to the namespace of the repository it runs in.
+3. **Publish the chart.** No workflow does. It already takes its images from `ghcr.io/dharmik136` (`imageRegistry`). Between releases its `appVersion` ends in `-dev` and it asks for an explicit `image.tag`; release-please sets `appVersion` to the platform version when a release is cut. Package and push the chart from that release tag (`helm package`, `helm push`).
+4. **Remove the notes** that say nothing is published: `git grep 'published yet'`.

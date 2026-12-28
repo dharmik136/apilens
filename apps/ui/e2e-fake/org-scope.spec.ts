@@ -1,7 +1,7 @@
 // Organization scope (Supabase's `/org/<slug>` pages) against the fake identity
 // (e2e-fake/fake-identity.ts): the rail lists only the organization's pages and the top bar has no
-// project crumb; opening a project brings both back. Also `/org`, `/organizations` and the old
-// `/orgs/<org>/settings` URL. No email is sent.
+// project crumb; opening a project brings both back. Also `/organizations`, which has neither,
+// `/org`, and the old `/orgs/<org>/settings` URL. No email is sent.
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = process.env.FAKE_IDENTITY_URL ?? "http://localhost:18080";
@@ -41,8 +41,9 @@ test("org pages show only org links and no project crumb; opening a project brin
   await page.getByRole("list", { name: "Projects in Acme" }).getByRole("link").first().click();
   await page.waitForURL((url) => url.pathname.startsWith("/project/shop/"));
   await expect(projectSwitcher(page)).toBeVisible();
-  await expect(rail(page).getByRole("link", { name: "Incidents" })).toBeVisible();
-  await expect(rail(page).getByRole("link", { name: "Team" })).toHaveCount(0);
+  // Folded to icons until hovered, which shows the pages of the open area.
+  await rail(page).hover();
+  await expect(rail(page).getByRole("link")).toHaveText(["Incidents", "Explore", "Traffic"]);
 
   // "All projects" goes back to the organization's projects.
   await projectSwitcher(page).click();
@@ -52,7 +53,7 @@ test("org pages show only org links and no project crumb; opening a project brin
 });
 
 test("the org switcher links all organizations and the org's settings", async ({ page }) => {
-  await signIn(page, "/project/shop/incidents");
+  await signIn(page, "/project/shop/traffic");
   await page.getByRole("button", { name: /Organization menu$/ }).click();
   await expect(page.getByRole("menuitemradio", { name: /Acme/ })).toHaveAttribute("href", "/org/acme");
   await expect(page.getByRole("menuitem", { name: "All organizations" })).toHaveAttribute("href", "/organizations");
@@ -64,24 +65,39 @@ test("the org switcher links all organizations and the org's settings", async ({
   await expectOrgScope(page);
 });
 
-test("/organizations lists the user's organizations, in org scope", async ({ page }) => {
+test("/organizations lists the user's organizations, outside any of them", async ({ page }) => {
   await signIn(page, "/organizations");
-  await expect(page.getByRole("heading", { level: 1, name: "Your organizations" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Organizations" })).toBeVisible();
+  await expect(page.getByText("Pick an organization to open its projects.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Organizations" }).getByRole("link", { name: /Acme/ })).toHaveAttribute("href", "/org/acme");
-  await expect(rail(page).getByRole("link")).toHaveText(["Projects", "Team", "Organization settings"]);
-  await expect(projectSwitcher(page)).toHaveCount(0);
+  // No sidebar, and nothing to switch in the top bar: it names the page.
+  await expect(rail(page)).toHaveCount(0);
+  await expect(crumbs(page)).toHaveText("Organizations");
+  await expect(crumbs(page).getByRole("button")).toHaveCount(0);
 });
 
-test("/org opens the last project's organization, and old URLs move for good", async ({ page }) => {
+test("/org opens the organizations list, and old URLs move for good", async ({ page }) => {
   await signIn(page, "/org/acme");
   await page.goto("/org");
-  await page.waitForURL((url) => url.pathname === "/org/acme");
+  await page.waitForURL((url) => url.pathname === "/organizations");
+  const old = await page.request.get("/orgs/acme/settings?x=1", { maxRedirects: 0 });
+  expect(old.status()).toBe(308);
+  expect(old.headers().location).toBe("/org/acme/general?x=1");
   await page.goto("/orgs/acme/settings?x=1");
   await page.waitForURL((url) => url.pathname === "/org/acme/general" && url.searchParams.get("x") === "1");
   await expectOrgScope(page);
   await page.goto("/shop/traffic?range=24h");
   await page.waitForURL((url) => url.pathname === "/project/shop/traffic" && url.searchParams.get("range") === "24h");
   await expect(projectSwitcher(page)).toBeVisible();
+});
+
+test("the settings of an organization the user is not in are 404", async ({ page }) => {
+  await signIn(page, "/org/acme/general");
+  for (const path of ["/org/nope/general", "/org/nope/audit"]) {
+    const res = await page.goto(path);
+    expect(res?.status(), path).toBe(404);
+    await expect(page.getByRole("heading", { level: 1, name: "That page doesn’t exist." })).toBeVisible();
+  }
 });
 
 // Org scope vs project scope, light and dark, 1440 and 390: `ORG_SCOPE_SHOTS=<dir> pnpm test:e2e:fake org-scope`.

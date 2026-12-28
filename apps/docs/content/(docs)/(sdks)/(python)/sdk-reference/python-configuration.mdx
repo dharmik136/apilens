@@ -9,7 +9,7 @@ The Python SDK splits configuration in two: **`ApiLensConfig`** controls the cli
 pip install apilenss   # import as `apilens`
 ```
 
-The releases on PyPI so far (up to 0.5.0) have a built-in ingest address and send to it when you set none, and their `ApiLensConfig` doesn't read `APILENS_BASE_URL`. With them, always set `base_url` in code.
+The releases on PyPI so far (up to 0.5.0) have a built-in ingest address and send to it when you set none. With them, always set `base_url` in code, or the environment variable `APILENS_BASE_URL`, which 0.5.0 reads and earlier releases ignore.
 
 Current version: **0.5.0** · Python ≥ 3.10 · Only two runtime dependencies (`opentelemetry-api`, `opentelemetry-sdk`).
 
@@ -43,8 +43,8 @@ client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx", base_url="https://in
 | `compress` | `True` | gzip each batch (`Content-Encoding: gzip`); `False` sends plain JSON. |
 | `proxy_url` | `""` | Egress proxy for ingest traffic. Falls back to `APILENS_PROXY`, then `HTTPS_PROXY` / `HTTP_PROXY`. |
 | `enabled` | `True` | Master kill switch — `False` disables capture and the background worker. |
-| `capture_ip` | `True` | `False` sends no client IP at all. See [Client IP](/getting-started/data-privacy#client-ip). |
-| `anonymize_ip` | `False` | Truncate client IPs in-process: IPv4 to /24 (last octet zeroed), IPv6 to /48. |
+| `capture_ip` | `True` | `False` sends no client IP: the record has none, and captured forwarding headers are `[redacted]`. See [Client IP](/getting-started/data-privacy#client-ip). |
+| `anonymize_ip` | `False` | Truncate client IPs in-process, in captured forwarding headers too: IPv4 to /24 (last octet zeroed), IPv6 to /48. |
 | `mask_log_record` | `None` | `(LogRecord) -> LogRecord \| None` run on every log record (error-trace logs and app logs) before it is queued: edit and return it, or return `None` to drop it. Built-in `key=value` masking runs afterwards; a callback that raises drops the record. See [Data privacy](/getting-started/data-privacy#masking-error-trace-logs). |
 | `send_metadata` | `True` | Report framework, versions, route templates and the effective capture config once per process start. Env `APILENS_SEND_METADATA=false` also turns it off. |
 | `send_heartbeat` | `True` | Send a heartbeat on start, every `heartbeat_interval` and on shutdown; its response carries the remote capture policy. Env `APILENS_SEND_HEARTBEAT=false` also turns it off. |

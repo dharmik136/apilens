@@ -11,8 +11,13 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
-from typing import Any, Union
+from typing import TYPE_CHECKING, Any, Union
 from urllib.parse import parse_qsl, quote, urlencode
+
+from ._capture import anonymize_ip, env_anonymize_ip_enabled, env_capture_ip_enabled, is_ip_header
+
+if TYPE_CHECKING:
+    from .client import ApiLensConfig
 
 REDACTED = "[redacted]"
 # Stored in place of a whole body that a mask callback dropped (returned
@@ -620,6 +625,7 @@ def serialize_headers(
     *,
     max_bytes: int = _MAX_HEADER_BYTES,
     redactor: Redactor | None = None,
+    config: ApiLensConfig | None = None,
 ) -> str:
     """Serialize a header map to a compact JSON string, redacting secrets.
 
@@ -628,9 +634,17 @@ def serialize_headers(
     :data:`DEFAULT_MASK_HEADER_PATTERNS` always apply, and a ``redactor`` adds
     the app's own header patterns on top. The whole blob is
     capped so it can't dominate a row.
+
+    Headers that carry an address (:func:`is_ip_header`) follow the IP options
+    of the client ``config`` and their env variables, like the record's own IP:
+    ``[redacted]`` when no IP may be sent, else each entry of the list
+    anonymised. An entry that is not a plain address (``unknown``, an RFC 7239
+    ``for=...;proto=...``) is redacted whole.
     """
     if not headers:
         return ""
+    hide_ip = not (getattr(config, "capture_ip", True) and env_capture_ip_enabled())
+    shorten_ip = getattr(config, "anonymize_ip", False) or env_anonymize_ip_enabled()
     safe: dict[str, str] = {}
     for key, value in headers.items():
         name = (key or "").lower()
@@ -642,7 +656,12 @@ def serialize_headers(
             sensitive = redactor.header_matches(name)
         else:
             sensitive = _DEFAULT_HEADER_RE.search(name) is not None
-        safe[name] = REDACTED if sensitive else str(value)
+        if sensitive or (hide_ip and is_ip_header(name)):
+            safe[name] = REDACTED
+        elif shorten_ip and is_ip_header(name):
+            safe[name] = ", ".join(anonymize_ip(entry) or REDACTED for entry in str(value).split(","))
+        else:
+            safe[name] = str(value)
     if not safe:
         return ""
     blob = json.dumps(safe, separators=(",", ":"), ensure_ascii=False)

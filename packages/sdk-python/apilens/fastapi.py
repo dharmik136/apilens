@@ -35,7 +35,7 @@ class ApiLensGatewayMiddleware(ApiLensASGIMiddleware):
 
         app.add_middleware(
             ApiLensGatewayMiddleware,
-            api_key="...", app_id="...",
+            api_key="...", app_id="...", base_url="https://ingest.example.com/v1",
             redact_query_params=[r"^card_number$", r"token"],
             redact_headers=[r"^x-internal-secret$"],   # on top of built-ins
             redact_body_fields=[r"^password$", r"^ssn$", r"card"],

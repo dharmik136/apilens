@@ -164,11 +164,11 @@ export function TrafficView({
           {points === null ? (
             <ErrorState text={TIMESERIES_LOAD_FAILED} href={trafficHref(project, q)} />
           ) : (
-            <section className="tr-over" aria-label="Requests over time">
+            <div className="tr-over">
               {/* Under the header, edge to edge, as in Explore: the chart doesn't move between pages, and
                   the totals sit over the bars where Explore's do. */}
               <TrafficTimeline points={points} page={select.page} summary={trafficTotals(summary, audience?.consumers ?? null)} />
-            </section>
+            </div>
           )}
 
 
@@ -324,7 +324,9 @@ function EndpointsTable({
           // The row's requests in Explore (#977): this endpoint of the row's app, in the page's scope.
           const method = ep.method.toUpperCase();
           const drill = (s: { status?: string; latency_min?: number }) =>
-            exploreHrefFor(project, { range: q.range, env: q.env, app: ep.app_id || q.app, method: ep.method, path: ep.path, ...s });
+            exploreHrefFor(project, { range: q.range, env: q.env, app: ep.app_id || q.app, method: ep.method, path: ep.path, status: q.status, consumer_id: q.consumer, from: q.from, to: q.to, ...s });
+          // An error count under a status filter counts only the codes the filter holds.
+          const errors = (cls: "4xx" | "5xx") => drill({ status: q.status?.split(",").filter((t) => t[0] === cls[0]).join(",") || cls });
           return (
             <tr key={`${ep.app_id} ${ep.method} ${ep.path}`} className="tr-row">
               <td className="tr-method has-menu" data-label="Method">
@@ -354,10 +356,10 @@ function EndpointsTable({
                 {formatCount(ep.requests)}
               </td>
               <td className="tbl-num" data-label="4xx" data-col="client_errors">
-                <Errors n={ep.client_errors} requests={ep.requests} href={drill({ status: "4xx" })} label="4xx responses" />
+                <Errors n={ep.client_errors} requests={ep.requests} href={errors("4xx")} label="4xx responses" />
               </td>
               <td className="tbl-num" data-label="5xx" data-col="server_errors">
-                <Errors n={ep.server_errors} requests={ep.requests} href={drill({ status: "5xx" })} label="5xx responses" />
+                <Errors n={ep.server_errors} requests={ep.requests} href={errors("5xx")} label="5xx responses" />
               </td>
               <td className="tbl-num" data-label="p50" data-col="p50">
                 {formatLatency(ep.p50_ms)}

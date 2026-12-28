@@ -8,6 +8,7 @@ import {
   isEnvironmentColor,
   moveEnvironment,
   newEnvironmentError,
+  pickerCounts,
   removeBlocker,
   keysText,
   lastSeenText,
@@ -54,6 +55,19 @@ describe("order", () => {
     const envs = [env("b", 1), env("a", 1), env("prod", 0), env("old", 2, true)];
     expect(inOrder(envs).map((e) => e.name)).toEqual(["prod", "a", "b", "old"]);
     expect(visibleEnvironments(envs).map((e) => e.name)).toEqual(["prod", "a", "b"]);
+  });
+
+  it("leaves hidden ones out of a picker's counts, except the one picked", () => {
+    const counts = [
+      { value: "prod", count: 9 },
+      { value: "old", count: 4 },
+      { value: "unlisted", count: 1 },
+    ];
+    const envs = [env("prod", 0), env("old", 1, true)];
+    expect(pickerCounts(counts, envs, "").map((c) => c.value)).toEqual(["prod", "unlisted"]);
+    expect(pickerCounts(counts, envs, "prod").map((c) => c.value)).toEqual(["prod", "unlisted"]);
+    expect(pickerCounts(counts, envs, "old")).toEqual(counts);
+    expect(pickerCounts(counts, [], "")).toEqual(counts);
   });
 
   it("moves one name, clamping the index", () => {

@@ -3,11 +3,11 @@ name: apilens
 description: APILens — open-source API observability (single binary, role-based deployments)
 type: application
 version: 0.1.0
-appVersion: "0.1.0-dev"
+appVersion: "0.1.0-dev"  # x-release-please-version
 kubeVersion: ">=1.29.0-0"
-home: https://github.com/apilens/apilens
+home: https://github.com/dharmik136/apilens
 sources:
-  - https://github.com/apilens/apilens
+  - https://github.com/dharmik136/apilens
 keywords:
   - observability
   - api
@@ -15,6 +15,6 @@ keywords:
   - clickhouse
 maintainers:
   - name: APILens maintainers
-    url: https://github.com/apilens/apilens
+    url: https://github.com/dharmik136/apilens
 annotations:
   artifacthub.io/license: MIT

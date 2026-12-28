@@ -138,6 +138,8 @@ export function Welcome({
     setSlug(s);
   };
   const typeAddress = (raw: string) => {
+    // It may have opened by itself (taken, or no address at all): typing the answer must not close it.
+    setEditingSlug(true);
     setSlugEdited(true);
     setRenamedSinceEdit(false);
     setRawSlug(raw);

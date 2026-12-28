@@ -20,4 +20,4 @@ Open security settings: https://app.example.com/settings/security
 --
 You're getting this because a security setting changed on your APILens account. These emails can't be turned off.
 Security settings: https://app.example.com/settings/security
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

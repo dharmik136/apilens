@@ -4,7 +4,7 @@
 #
 # BUILD CONTEXT IS THE REPO ROOT (not apps/ui): pnpm is a workspace and the
 # single lockfile lives at the root.
-#   docker build -f apps/ui/Dockerfile -t ghcr.io/apilens/web:dev .
+#   docker build -f apps/ui/Dockerfile -t ghcr.io/dharmik136/web:dev .
 #
 # Build once, promote everywhere: nothing environment-specific is baked in.
 
@@ -29,6 +29,12 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/apps/ui/node_modules ./apps/ui/node_modules
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/ui ./apps/ui
+# The install's own links (src/lib/links.ts), built into the pages. All optional.
+ARG APILENS_LINKS_TERMS
+ARG APILENS_LINKS_PRIVACY
+ARG APILENS_LINKS_HELP
+ARG APILENS_LINKS_CONTACT
+ARG APILENS_LINKS_DOCS
 RUN pnpm --filter ui build
 
 # ---- runner: Next standalone output (monorepo layout) ----

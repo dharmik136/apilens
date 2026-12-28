@@ -31,9 +31,13 @@ Datastores are **not bundled**. Run Postgres, ClickHouse and Valkey with their o
    ```bash
    helm install apilens ./deploy/helm/apilens \
      --set secrets.existingSecret=apilens-creds \
+     --set imageRegistry=<registry> \
+     --set image.tag=<version> --set web.image.tag=<version> \
      --set externalClickHouse.addr='{clickhouse-apilens:9000}' \
      --set externalValkey.addr='{valkey:6379}'
    ```
+
+   No images are published yet, so build and push your own first, and name their registry and version here: see [Images](#images).
 
 3. Sign in: open the dashboard and sign up with your email. With the default `email.provider=log` nothing is sent, and the sign-in code is in the `all` (or `identity`) pod log (`kubectl logs -l app.kubernetes.io/component=all --tail=-1 | grep "email (log provider"`). Onboarding then creates your organization and project. The install NOTES print these steps for your values.
 
@@ -43,17 +47,39 @@ Datastores are **not bundled**. Run Postgres, ClickHouse and Valkey with their o
    kubectl exec deploy/apilens-all -- /apilens seed
    ```
 
-The chart is published as an OCI artifact once releases are enabled:
+The chart will be published as an OCI artifact once releases are enabled:
 
 ```bash
-helm install apilens oci://ghcr.io/apilens/charts/apilens --version <x.y.z>
+helm install apilens oci://ghcr.io/dharmik136/charts/apilens --version <x.y.z>
 ```
+
+### Images
+
+The chart runs two images, `apilens` and `web`; give both the same version. They come from `imageRegistry`, by default `ghcr.io/dharmik136`, the registry of this repository. No images are published yet, so build and push your own from the root of a checkout, and set `imageRegistry` to where they are:
+
+```bash
+docker build -f deploy/docker/Dockerfile -t <registry>/apilens:<version> .
+docker build -f apps/ui/Dockerfile -t <registry>/web:<version> .
+docker push <registry>/apilens:<version>
+docker push <registry>/web:<version>
+helm install ... --set imageRegistry=<registry> --set image.tag=<version> --set web.image.tag=<version>
+```
+
+`imageRegistry` replaces `ghcr.io/apilens`, the registry of the upstream project, in `image.repository` and `web.image.repository`, because the images there are built from other code than this chart. A repository you set to anything else is used as it is.
+
+In a released chart the tags default to its `appVersion`. Between releases `appVersion` ends in `-dev`, no such image is published, and the chart fails to render until you set `image.tag` and `web.image.tag` (or the digests).
+
+When the cluster cannot pull an image, `kubectl get pods` shows `ErrImagePull` or `ImagePullBackOff`. The migration Job runs first and uses the `apilens` image, so `helm install` then waits and ends in a timeout that does not name the image. Check `imageRegistry`, the tags and, for a private registry, `imagePullSecrets`.
+
+**Upgrading:** the chart used to default to `ghcr.io/apilens` and to its `appVersion` as the tag. To keep images from there, or images you loaded into your nodes under that name, set `imageRegistry=ghcr.io/apilens` and both tags (`0.1.0-dev` was the old default).
 
 ## Key values
 
 | Key | Default | Purpose |
 |---|---|---|
-| `image.repository` / `tag` / `digest` | `ghcr.io/apilens/apilens` / appVersion / — | `digest` takes precedence; pin it in production |
+| `imageRegistry` | `ghcr.io/dharmik136` | Registry and namespace of both images. It replaces `ghcr.io/apilens` in the two repositories below; set it to the registry of your own images (see [Images](#images)) |
+| `image.repository` / `tag` / `digest` | `ghcr.io/apilens/apilens` / appVersion / — | `digest` takes precedence; pin it in production. `tag` or `digest` is required while the appVersion ends in `-dev` |
+| `web.image.repository` / `tag` / `digest` | `ghcr.io/apilens/web` / appVersion / — | The same for the dashboard |
 | `roles.<role>.enabled` | `all: true` | One Deployment and Service per enabled role |
 | `roles.<role>.replicas` | 1 (`edge`, `identity`, `api`: 2) | Ignored when `autoscaling.enabled` is true |
 | `roles.<role>.autoscaling` | disabled | Creates a CPU-based HPA |
