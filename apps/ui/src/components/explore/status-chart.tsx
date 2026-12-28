@@ -165,10 +165,11 @@ export function StatusChart({
     // Keys pressed in the menu are the menu's: Enter there picks its item.
     if (e.target !== e.currentTarget) return;
     if (e.metaKey || e.ctrlKey || e.altKey || count === 0) return;
-    if (e.key === "Escape" && sel) {
+    if (e.key === "Escape" && (sel || focus !== null)) {
       e.preventDefault();
       e.stopPropagation();
-      setSel(null);
+      if (sel) setSel(null);
+      else setFocus(null);
       return;
     }
     const current = focus ?? count - 1;
