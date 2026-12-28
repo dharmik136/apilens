@@ -89,6 +89,17 @@ Hover a row and use the **⋯** menu on its Method, Endpoint or App to filter th
 - **Show only this endpoint**, **Open its requests in Explore**
 - **Show only this app**
 
+### Endpoint settings
+
+The settings button beside the **⋯** menu on an endpoint's row changes how that endpoint is counted. Settings are kept per app, so pick the app first when the project has several. Only project admins can change them; everyone in the project can see them.
+
+- **Mark 404 as expected**: its 404 responses stop counting as client errors.
+- **Response time threshold**: how fast the endpoint should answer, for its Apdex score. Leave it empty to use the app's.
+- **Exclude from metrics**: leaves the endpoint out of the page's totals, chart and table. Its requests stay in Explore.
+- **All settings**: the same settings in one form, with any status codes as expected.
+
+To include an endpoint again, use **Include it again** in the message shown when you exclude it. Later, filter Traffic to its **Method** and **Endpoint**: the page then shows a button for its settings.
+
 ### Declared routes without traffic
 
 Your apps can report routes that got no calls in the range. They are the table's last group, folded under a row such as **Declared routes without traffic 14**. Open it to see each route in the table's columns, marked **No requests**. Click a route to open it in Explore. The group is hidden while an endpoint condition is set.

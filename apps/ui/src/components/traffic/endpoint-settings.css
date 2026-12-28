@@ -1,0 +1,37 @@
+/* An endpoint's settings on Traffic (row-menu.tsx, endpoint-settings.tsx). */
+/* Settings dialog. It sits in a table cell, whose text rules it must not inherit. */
+.ep-dialog { text-align: left; white-space: normal; }
+.ep-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.ah-dialog__p.ep-lead + * { margin-top: 0; }
+.ep-lead b, .ep-lead code { font: 500 13px/20px var(--font-mono); color: var(--ink); }
+.ep-fields { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; border: 0; min-width: 0; }
+.ep-field { display: flex; flex-direction: column; gap: 6px; }
+.ep-field label { font: 500 13px/20px var(--font-sans); color: var(--ink); }
+.ep-field--check { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: var(--space-2); }
+.ep-field--check .ep-hint { grid-column: 2; }
+.ep-short { max-width: 200px; }
+.ep-hint { margin: 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.ep-err { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--error); }
+.ep-note { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.ep-form .ah-dialog__foot { padding-top: var(--space-2); }
+
+/* Row menu (#600): a settings button after the Endpoint cell's ⋯, above the link that covers the
+   row, opening a menu (or a small form) portalled to <body>. */
+.ep-rowmenu { display: grid; place-items: center; width: 22px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink-muted); cursor: pointer; }
+.ep-rowmenu .cp-ic { width: 14px; height: 14px; stroke-width: 1.5; }
+.ep-rowmenu:hover, .ep-rowmenu.is-open { background: var(--surface-2); color: var(--ink); }
+.ep-rowmenu:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+tr:not(:hover):not(:focus-within) .ep-rowmenu:not(.is-open) { opacity: 0; }
+@media (hover: none) { tr .ep-rowmenu.ep-rowmenu.ep-rowmenu { opacity: 1; } }
+.ep-rowmenu__note { margin: 4px 0; padding: 0 8px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
+.ep-rowmenu__note.ep-err { color: var(--error); }
+.ep-rowmenu__value { margin-left: auto; padding-left: var(--space-2); font: 400 12px/1 var(--font-mono); color: var(--ink-muted); white-space: nowrap; }
+.org-pop .cp-sitem:disabled { opacity: 0.55; cursor: not-allowed; }
+.ep-rowmenu__form { display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+.ep-rowmenu__form label { font: 500 13px/20px var(--font-sans); color: var(--ink); }
+.ep-rowmenu__actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
+
+/* What a save did, over the page's bottom edge. */
+.ep-said { position: fixed; z-index: 40; bottom: 48px; left: 50%; display: flex; align-items: center; gap: var(--space-2); max-width: calc(100vw - 32px); padding: 8px 8px 8px 12px; transform: translateX(-50%); }
+.ep-said[hidden] { display: none; }
+.ep-said p { margin: 0; font: 400 13px/20px var(--font-sans); overflow-wrap: anywhere; }

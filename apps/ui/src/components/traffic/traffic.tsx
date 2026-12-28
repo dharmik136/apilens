@@ -37,6 +37,7 @@ import { meetsMetrics, metricText } from "@/lib/traffic-metrics";
 import { TrafficToolbar } from "./toolbar";
 import { FieldMenu } from "../explore/field-menu";
 import { DeclaredToggle } from "./declared-toggle";
+import { EndpointRowMenu, EndpointRowMenus } from "./row-menu";
 import "./traffic.css";
 import { ErrorState } from "../states";
 import { Notice } from "../notice";
@@ -130,7 +131,14 @@ export function TrafficView({
     page: trafficHref(project, { ...q, from: "__FROM__", to: "__TO__" }),
     explore: exploreHrefFor(project, { range: q.range, env: q.env, app: q.app, method: q.method, path: q.path, from: "__FROM__", to: "__TO__" }),
   };
+  // Narrowed to one endpoint without a row, as one excluded from metrics is: its settings stay in reach.
+  const alone = q.method && q.path && apps?.length ? (
+    <p className="tr-alone">
+      An endpoint excluded from metrics is not counted here. <EndpointRowMenu key={`${q.app} ${q.method} ${q.path}`} method={q.method} path={q.path} appId={q.app} named />
+    </p>
+  ) : null;
   return (
+    <EndpointRowMenus project={project} apps={apps ?? []}>
     <div className="page tr" data-hide={TRAFFIC_HIDDEN_COLUMNS.join(" ")}>
       <TrafficToolbar
         project={project}
@@ -153,12 +161,15 @@ export function TrafficView({
       {summary === null ? (
         <ErrorState text={TRAFFIC_LOAD_FAILED} href={trafficHref(project, q)} />
       ) : !(summary.requests > 0) ? (
+        <>
         <Notice>
           No requests in {scope}. Once your app reports requests through the SDK, they show up here.{" "}
           <Link className="cp-link" href={connectPath(project)}>
             Connect an app
           </Link>
         </Notice>
+        {alone}
+        </>
       ) : (
         <>
           {points === null ? (
@@ -176,9 +187,12 @@ export function TrafficView({
             {endpoints === null ? (
               <ErrorState text={ENDPOINTS_LOAD_FAILED} href={trafficHref(project, q)} />
             ) : endpoints.length === 0 ? (
-              <p className="tr-empty" role="status">
-                No endpoints with requests in {scope}.
-              </p>
+              <>
+                <p className="tr-empty" role="status">
+                  No endpoints with requests in {scope}.
+                </p>
+                {alone}
+              </>
             ) : (
               <div className="tr-tablewrap">
                 {/* Only this scrolls (as Supabase's Unified Logs): the toolbar, chart and stats stay put. */}
@@ -189,7 +203,7 @@ export function TrafficView({
                   </p>
                 ) : null}
                 {active.length > 0 || declared.length > 0 ? (
-                  <EndpointsTable project={project} q={q} endpoints={page.rows} apps={appColumn} sort={sort} sortHref={sortHref} total={total} declared={declared} scope={scope} />
+                  <EndpointsTable project={project} q={q} endpoints={page.rows} apps={appColumn} sort={sort} sortHref={sortHref} total={total} declared={declared} scope={scope} settings={Boolean(apps?.length)} />
                 ) : null}
                 {endpoints.length >= ENDPOINTS_LIMIT ? <p className="tr-cap">The {formatCount(ENDPOINTS_LIMIT)} busiest endpoints are listed.</p> : null}
                 </div>
@@ -200,6 +214,7 @@ export function TrafficView({
         </>
       )}
     </div>
+    </EndpointRowMenus>
   );
 }
 
@@ -236,7 +251,9 @@ function DeclaredRoutes({ project, q, routes, apps, scope }: { project: string; 
                 <a className="tr-ep__link" href={endpointHref(project, ep, { ...q, app })} title="Open it in Explore">
                   <code>{ep.path}</code>
                 </a>
-                <FieldMenu label="Endpoint" shown={`${method} ${ep.path}`} actions={[{ label: "Open it in Explore", icon: "explore", href: endpointHref(project, ep, { ...q, app }) }]} />
+                <span className="tr-ep__acts">
+                  <FieldMenu label="Endpoint" shown={`${method} ${ep.path}`} actions={[{ label: "Open it in Explore", icon: "explore", href: endpointHref(project, ep, { ...q, app }) }]} />
+                </span>
               </td>
               {apps ? (
                 <td className="tr-app" data-label="App" data-col="app">
@@ -278,6 +295,7 @@ function EndpointsTable({
   total,
   declared = [],
   scope = "",
+  settings = false,
 }: {
   project: string;
   q: TrafficState;
@@ -285,6 +303,8 @@ function EndpointsTable({
   /** Routes declared without traffic, folded under the rows (DeclaredRoutes). */
   declared?: EndpointTraffic[];
   scope?: string;
+  /** Whether rows carry their endpoint's settings (row-menu.tsx); they need the project's apps. */
+  settings?: boolean;
   /** The page's requests, for each row's share bar. */
   total: number;
   /** The project's apps when the table shows the App column; null leaves it out. */
@@ -333,18 +353,21 @@ function EndpointsTable({
                 <span>{method}</span>
                 <FieldMenu label="Method" shown={method} actions={[{ label: `Show only ${method}`, icon: "filter", href: trafficHref(project, { ...q, method }) }]} />
               </td>
-              <td className="tr-ep has-menu" data-label="Endpoint">
+              <td className={`tr-ep has-menu${settings ? " has-settings" : ""}`} data-label="Endpoint">
                 <a className="tr-ep__link" href={drill({})} title="Open its requests in Explore">
                   <code>{ep.path}</code>
                 </a>
-                <FieldMenu
-                  label="Endpoint"
-                  shown={`${method} ${ep.path}`}
-                  actions={[
-                    { label: "Show only this endpoint", icon: "filter", href: trafficHref(project, { ...q, method, path: ep.path, app: ep.app_id || q.app }) },
-                    { label: "Open its requests in Explore", icon: "explore", href: drill({}) },
-                  ]}
-                />
+                <span className="tr-ep__acts">
+                  <FieldMenu
+                    label="Endpoint"
+                    shown={`${method} ${ep.path}`}
+                    actions={[
+                      { label: "Show only this endpoint", icon: "filter", href: trafficHref(project, { ...q, method, path: ep.path, app: ep.app_id || q.app }) },
+                      { label: "Open its requests in Explore", icon: "explore", href: drill({}) },
+                    ]}
+                  />
+                  {settings ? <EndpointRowMenu method={ep.method} path={ep.path} appId={ep.app_id} /> : null}
+                </span>
               </td>
               {apps ? (
                 <td className="tr-app has-menu" data-label="App" data-col="app">
