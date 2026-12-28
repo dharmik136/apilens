@@ -298,6 +298,24 @@ func TestEnsureMemberSameRoleWritesNothing(t *testing.T) {
 	}
 }
 
+// Without the event nobody could open the seeded project until the hourly
+// reconcile. A second seed must not send it again: it would put back the
+// default access of a project that was restricted since.
+func TestSeedSendsANewProjectToTheAuthorizationStoreOnce(t *testing.T) {
+	pool := testutil.MigratedPostgres(t)
+	const events = `SELECT count(*) FROM outbox WHERE topic = 'project.created' AND aggregate_id = $1 AND payload->>'org_id' = $2`
+	first := mustSeed(t, pool)
+	if n := count(t, pool, events, first.ProjectID, first.OrgID.String()); n != 1 {
+		t.Fatalf("a new project wrote %d project.created events, want 1", n)
+	}
+	if again := mustSeed(t, pool); again.ProjectID != first.ProjectID {
+		t.Fatalf("the second seed made project %s, want %s", again.ProjectID, first.ProjectID)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM outbox WHERE topic = 'project.created'`); n != 1 {
+		t.Errorf("%d project.created events after a second seed, want 1", n)
+	}
+}
+
 // A deleted account cannot act for the organization, so it does not count as
 // the other owner when the last active one is demoted.
 func TestEnsureMemberDeletedOwnerDoesNotCount(t *testing.T) {

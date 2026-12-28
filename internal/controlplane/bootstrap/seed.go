@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
+	"github.com/apilens/apilens/internal/controlplane/outbox"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 )
 
@@ -59,12 +60,21 @@ func Seed(ctx context.Context, pool TxBeginner, o Options) (Result, error) {
 		if err != nil {
 			return fmt.Errorf("organization: %w", err)
 		}
-		project, err := q.UpsertProject(ctx, db.UpsertProjectParams{ID: newID(), OrgID: org.ID, Slug: o.ProjectSlug, Name: title(o.ProjectSlug)})
+		newProject := newID()
+		project, err := q.UpsertProject(ctx, db.UpsertProjectParams{ID: newProject, OrgID: org.ID, Slug: o.ProjectSlug, Name: title(o.ProjectSlug)})
 		if err != nil {
 			return fmt.Errorf("project: %w", err)
 		}
 		if project.OrgID != org.ID {
 			return fmt.Errorf("project slug %q already belongs to another organization", o.ProjectSlug)
+		}
+		// Members reach a project through its relationships in SpiceDB. Only for
+		// a new one: the event also writes the default access, which someone may
+		// have taken away from a project that was already there.
+		if project.ID == newProject {
+			if err := outbox.Emit(ctx, tx, outbox.ProjectCreated, project.ID, outbox.ProjectCreatedPayload{ProjectID: project.ID, OrgID: org.ID}); err != nil {
+				return err
+			}
 		}
 		app, err := q.UpsertApp(ctx, db.UpsertAppParams{ID: newID(), ProjectID: project.ID, Slug: o.AppSlug, Name: title(o.AppSlug)})
 		if err != nil {
