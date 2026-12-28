@@ -43,7 +43,7 @@ export function UserMenu({ user, collapsed = false, current = false, placement =
   return (
     <>
       <button ref={trigger} type="button" className={`me-btn${top ? " me-btn--top" : ""}${open ? " is-open" : ""}`} aria-haspopup="menu" aria-expanded={open} aria-label={`Account menu, ${me.name}`} data-tip={(collapsed || top) && !open ? me.name : undefined} onClick={() => setOpen((o) => !o)}>
-        <span className="cp-av">{me.initials}</span>
+        <span className="cp-av" aria-hidden="true">{me.initials}</span>
         {top ? null : (
           <span className="me-txt">
             <b>{me.name}</b>
