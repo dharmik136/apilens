@@ -137,13 +137,13 @@ func (r *Relay) Drain(ctx context.Context) (int, error) {
 	defer r.sampleLag(ctx)
 	total := 0
 	for {
-		claimed, applied, err := r.pass(ctx)
+		applied, more, err := r.pass(ctx)
 		total += applied
 		if err != nil {
 			r.errors.Inc()
 			return total, err
 		}
-		if claimed < relayBatch {
+		if !more {
 			return total, nil
 		}
 	}
@@ -151,21 +151,24 @@ func (r *Relay) Drain(ctx context.Context) (int, error) {
 
 // pass claims one batch in a transaction, applies and marks each row or sets
 // it aside, and commits. On any other failure it commits the rows before it
-// and returns the error. It returns how many rows it claimed and applied.
-func (r *Relay) pass(ctx context.Context) (claimed, applied int, err error) {
+// and returns the error. more reports that another pass may find rows: the
+// batch was full, or a row set aside earlier was applied, which lets the rows
+// behind it go.
+func (r *Relay) pass(ctx context.Context) (applied int, more bool, err error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return 0, 0, fmt.Errorf("outbox relay: begin: %w", err)
+		return 0, false, fmt.Errorf("outbox relay: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := db.New(tx)
 	if err := q.LockOutboxRelay(ctx, relayLockKey); err != nil {
-		return 0, 0, fmt.Errorf("outbox relay: lock: %w", err)
+		return 0, false, fmt.Errorf("outbox relay: lock: %w", err)
 	}
 	rows, err := q.ClaimPendingOutbox(ctx, relayBatch)
 	if err != nil {
-		return 0, 0, fmt.Errorf("outbox relay: claim: %w", err)
+		return 0, false, fmt.Errorf("outbox relay: claim: %w", err)
 	}
+	more = len(rows) == relayBatch
 	var applyErr error
 	held := map[string]bool{} // aggregates with a row set aside in this pass
 	for _, row := range rows {
@@ -178,7 +181,7 @@ func (r *Relay) pass(ctx context.Context) (claimed, applied int, err error) {
 				break
 			}
 			if err := q.SetOutboxAside(ctx, db.SetOutboxAsideParams{ID: row.ID, LastError: lastError(err)}); err != nil {
-				return 0, 0, fmt.Errorf("outbox relay: set aside %d: %w", row.ID, err)
+				return 0, false, fmt.Errorf("outbox relay: set aside %d: %w", row.ID, err)
 			}
 			held[row.AggregateID] = true
 			if row.Attempts == 0 {
@@ -189,20 +192,23 @@ func (r *Relay) pass(ctx context.Context) (claimed, applied int, err error) {
 			continue
 		}
 		if err := q.MarkOutboxProcessed(ctx, row.ID); err != nil {
-			return 0, 0, fmt.Errorf("outbox relay: mark %d: %w", row.ID, err)
+			return 0, false, fmt.Errorf("outbox relay: mark %d: %w", row.ID, err)
 		}
 		r.relayed.WithLabelValues(row.Topic).Inc()
 		applied++
+		if row.Attempts > 0 {
+			more = true
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return 0, 0, fmt.Errorf("outbox relay: commit: %w", err)
+		return 0, false, fmt.Errorf("outbox relay: commit: %w", err)
 	}
 	if len(held) > 0 && r.repair != nil {
 		if err := r.repair(ctx); err != nil {
 			r.logger.WarnContext(ctx, "outbox relay: could not ask for a reconcile; the next retry or the hourly run will", "error", err)
 		}
 	}
-	return len(rows), applied, applyErr
+	return applied, more, applyErr
 }
 
 // refused reports whether err condemns the row itself, so that applying it

@@ -158,9 +158,26 @@ func TestRelayHoldsOnlyTheAggregateOfABadRowAndKeepsItsOrder(t *testing.T) {
 		t.Errorf("after a failing retry: %+v, pending %d", s, pending(t, env.pool))
 	}
 
+	// Someone repairs the row by hand. While they have it locked its retry is
+	// due but it cannot be claimed, and the rows behind it must not go first.
+	exec(t, env.pool, `UPDATE outbox SET retry_at = now() WHERE id = $1`, bad)
+	edit, err := env.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = edit.Rollback(ctx) }()
+	if _, err := edit.Exec(ctx, `UPDATE outbox SET payload = jsonb_set(payload, '{role}', '"owner"') WHERE id = $1`, bad); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := relay.Drain(ctx); err != nil || n != 0 || pending(t, env.pool) != 3 {
+		t.Fatalf("while the row is locked: applied %d, err %v, pending %d; want nothing applied", n, err, pending(t, env.pool))
+	}
+	if err := edit.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
 	// Once the row can be applied, it and the rows behind it go in order: the
 	// removal comes last and stands.
-	exec(t, env.pool, `UPDATE outbox SET retry_at = now(), payload = jsonb_set(payload, '{role}', '"owner"') WHERE id = $1`, bad)
 	if n, err := relay.Drain(ctx); err != nil || n != 3 {
 		t.Fatalf("retry: applied %d, err %v; want 3", n, err)
 	}

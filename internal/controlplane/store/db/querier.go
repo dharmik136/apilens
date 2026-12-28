@@ -25,8 +25,9 @@ type Querier interface {
 	// Cancels a queued or running export. No row means it already finished.
 	CancelRequestExport(ctx context.Context, id uuid.UUID) (RequestExport, error)
 	// The relay's batch: the oldest unprocessed rows, locked until its
-	// transaction ends. A row set aside, and every later row of its aggregate, is
-	// left out until its retry is due.
+	// transaction ends. A row set aside is left out until its retry is due, and
+	// the later rows of its aggregate until it was applied, also while SKIP LOCKED
+	// passes over it because someone edits it.
 	ClaimPendingOutbox(ctx context.Context, batchSize int32) ([]ClaimPendingOutboxRow, error)
 	// Marks user as welcomed and returns their address and name, or no row when
 	// they already were (or are deleted): the welcome email goes out once.
@@ -877,8 +878,8 @@ type Querier interface {
 	SetIncidentSeverity(ctx context.Context, arg SetIncidentSeverityParams) error
 	// A person's title: generated titles never replace it afterwards.
 	SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error)
-	// Sets a refused row aside: the relay retries it after 1, 2, 4, 8 and then
-	// every 16 minutes. clock_timestamp, not now: a pass can outlast the wait.
+	// Sets a refused row aside: the relay retries it after 1, 2 and then every 4
+	// minutes. clock_timestamp, not now: a pass can outlast the wait.
 	SetOutboxAside(ctx context.Context, arg SetOutboxAsideParams) error
 	SetProjectDefaultAccess(ctx context.Context, arg SetProjectDefaultAccessParams) (string, error)
 	// Records that every step before step is done.

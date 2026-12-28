@@ -18,15 +18,17 @@ SELECT pg_advisory_xact_lock(@lock_key::bigint);
 
 -- name: ClaimPendingOutbox :many
 -- The relay's batch: the oldest unprocessed rows, locked until its
--- transaction ends. A row set aside, and every later row of its aggregate, is
--- left out until its retry is due.
+-- transaction ends. A row set aside is left out until its retry is due, and
+-- the later rows of its aggregate until it was applied, also while SKIP LOCKED
+-- passes over it because someone edits it.
 SELECT o.id, o.topic, o.aggregate_id, o.payload, o.created_at, o.attempts
 FROM outbox o
 WHERE o.processed_at IS NULL
+  AND (o.retry_at IS NULL OR o.retry_at <= now())
   AND NOT EXISTS (
     SELECT 1 FROM outbox s
-    WHERE s.aggregate_id = o.aggregate_id AND s.id <= o.id
-      AND s.processed_at IS NULL AND s.retry_at > now()
+    WHERE s.aggregate_id = o.aggregate_id AND s.id < o.id
+      AND s.processed_at IS NULL AND s.retry_at IS NOT NULL
   )
 ORDER BY o.id
 LIMIT @batch_size
@@ -36,11 +38,11 @@ FOR UPDATE OF o SKIP LOCKED;
 UPDATE outbox SET processed_at = now() WHERE id = @id;
 
 -- name: SetOutboxAside :exec
--- Sets a refused row aside: the relay retries it after 1, 2, 4, 8 and then
--- every 16 minutes. clock_timestamp, not now: a pass can outlast the wait.
+-- Sets a refused row aside: the relay retries it after 1, 2 and then every 4
+-- minutes. clock_timestamp, not now: a pass can outlast the wait.
 UPDATE outbox
 SET attempts = attempts + 1,
-    retry_at = clock_timestamp() + interval '1 minute' * (1 << least(attempts, 4)),
+    retry_at = clock_timestamp() + interval '1 minute' * (1 << least(attempts, 2)),
     last_error = @last_error
 WHERE id = @id;
 

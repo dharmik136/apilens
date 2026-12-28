@@ -789,9 +789,9 @@ SpiceDB holds the derived relationships that permission checks read
      `FailedPrecondition`) is set aside: `attempts`, `last_error` and
      `retry_at` are stored on it, it is logged as an error, and it and every
      later row of its aggregate are held while other aggregates go on. The
-     relay retries it after 1, 2, 4, 8 and then every 16 minutes, and asks for
-     a reconcile run at once, which normally ends the wait within seconds
-     (next step).
+     relay asks for a reconcile run at once, which normally ends the wait
+     within seconds (next step), and otherwise retries the row, and asks
+     again, after 1, 2 and then every 4 minutes.
    - *Any other failure* (SpiceDB down, a timeout, wrong credentials, no
      schema) stops the pass and is retried; it never sets a row aside,
      however long it lasts.
@@ -815,10 +815,10 @@ SpiceDB holds the derived relationships that permission checks read
    SpiceDB refuses to add cannot keep access alive that Postgres has ended. A
    successful run marks the held rows it saw at its start processed (Postgres
    already includes their changes), except in an aggregate with a topic this
-   version does not know: those wait for a version that does. Operators can run it at once with
-   `apilens authz reconcile` (`-dry-run` only reports), which prints
-   `{"missing":n,"extra":n,"dry_run":false}`. `apilens migrate` runs it
-   once right after writing the schema, so an upgrade that adds
+   version does not know: those wait for a version that does. Operators can
+   run it at once with `apilens authz reconcile` (`-dry-run` only reports),
+   which prints `{"missing":n,"extra":n,"dry_run":false}`. `apilens migrate`
+   runs it once right after writing the schema, so an upgrade that adds
    relationships (the default relations of existing projects, #768) is one
    step; see `authz/README.md` for the upgrade order.
 4. **Read.** Checks go through `internal/controlplane/authz.Client` with
