@@ -93,6 +93,7 @@ class Harness:
         status: int = 200,
         response_body: bytes = b'{"ok":true}',
         response_content_type: str = "application/json",
+        response_headers: dict[str, str] | None = None,
         client_ip: str = "203.0.113.42",
         **options,
     ) -> tuple[StubClient, bytes]:
@@ -108,6 +109,7 @@ class Harness:
             status=status,
             response_body=response_body,
             content_type=response_content_type,
+            response_headers=response_headers or {},
             client_ip=client_ip,
         )
         run = self._asgi if self.kind == "asgi" else self._wsgi
@@ -121,7 +123,10 @@ class Harness:
                 {
                     "type": "http.response.start",
                     "status": req.status,
-                    "headers": [(b"content-type", req.content_type.encode())],
+                    "headers": [
+                        (b"content-type", req.content_type.encode()),
+                        *((k.encode(), v.encode()) for k, v in req.response_headers.items()),
+                    ],
                 }
             )
             await send({"type": "http.response.body", "body": req.response_body})
@@ -151,7 +156,8 @@ class Harness:
         def app(environ, start_response):
             self.app_calls += 1
             environ["wsgi.input"].read()
-            start_response(f"{req.status} {_REASONS.get(req.status, 'Status')}", [("Content-Type", req.content_type)])
+            headers = [("Content-Type", req.content_type), *req.response_headers.items()]
+            start_response(f"{req.status} {_REASONS.get(req.status, 'Status')}", headers)
             return [req.response_body]
 
         mw = ApiLensWSGIMiddleware(app, client, **options)

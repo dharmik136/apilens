@@ -411,6 +411,12 @@ def _response_info(
     )
 
 
+def _headers_json(mw: Any, headers: dict[str, str]) -> str:
+    """Captured headers as they are stored: secrets masked by the app's
+    redactor, client addresses by the IP options of its client."""
+    return serialize_headers(headers, redactor=mw.redactor, config=mw.client.config)
+
+
 def track_consumer(
     request: Any | None = None,
     *,
@@ -803,7 +809,7 @@ class ApiLensASGIMiddleware:
             ip_address=client_ip,
             user_agent=_extract_user_agent(headers),
             base_url=_detect_base_url_from_headers(headers, default_scheme=scope.get("scheme", "https")),
-            request_headers=serialize_headers(headers, redactor=self.redactor) if capture_headers else "",
+            request_headers=_headers_json(self, headers) if capture_headers else "",
             trace_id=trace_id,
             span_id=span_id,
             sampled=sampled,
@@ -854,7 +860,7 @@ class ApiLensASGIMiddleware:
                     status_code, response_headers.get("content-type")
                 )
                 if capture_headers:
-                    response_headers_json = serialize_headers(response_headers, redactor=self.redactor)
+                    response_headers_json = _headers_json(self, response_headers)
             elif msg_type == "http.response.body":
                 body = message.get("body") or b""
                 response_size += len(body)
@@ -964,8 +970,8 @@ class ApiLensASGIMiddleware:
                 # body was never buffered.
                 ctx.sampled = True
                 if allow_headers:
-                    ctx.request_headers = serialize_headers(headers, redactor=self.redactor)
-                    response_headers_json = serialize_headers(response_headers, redactor=self.redactor)
+                    ctx.request_headers = _headers_json(self, headers)
+                    response_headers_json = _headers_json(self, response_headers)
                 capture_response_body = allow_response_body
             request_payload = (
                 capture_body(
@@ -1267,7 +1273,7 @@ class ApiLensWSGIMiddleware:
                     pass
 
         request_headers_json = (
-            serialize_headers(request_headers, redactor=self.redactor)
+            _headers_json(self, request_headers)
             if capture_headers
             else ""
         )
@@ -1305,7 +1311,7 @@ class ApiLensWSGIMiddleware:
                 capture_response_body or (allow_response_body and status_code >= 500)
             ) and self.content_types.allows(lower_headers(response_headers).get("content-type"))
             if capture_headers:
-                response_headers_json = serialize_headers(response_headers, redactor=self.redactor)
+                response_headers_json = _headers_json(self, response_headers)
             return start_response(status, headers, exc_info)
 
         result = None
@@ -1406,8 +1412,8 @@ class ApiLensWSGIMiddleware:
                 # body was never read.
                 ctx.sampled = True
                 if allow_headers:
-                    ctx.request_headers = serialize_headers(request_headers, redactor=self.redactor)
-                    response_headers_json = serialize_headers(response_headers, redactor=self.redactor)
+                    ctx.request_headers = _headers_json(self, request_headers)
+                    response_headers_json = _headers_json(self, response_headers)
                 capture_response_body = allow_response_body
             _consumer_ctx.reset(consumer_token)
             end_request_attributes(attributes_token)

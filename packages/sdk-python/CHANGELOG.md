@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: `capture_ip=False` and `anonymize_ip=True` (`APILENS_CAPTURE_IP=false`,
+  `APILENS_ANONYMIZE_IP=true`) left the full client address in the captured
+  headers proxies repeat it in. They now cover `X-Forwarded-For`, `Forwarded`,
+  `X-Real-IP`, `CF-Connecting-IP` and similar headers, with the same results as
+  the JS and Java SDKs: `[redacted]` without the IP, each address truncated when
+  anonymised. With neither option, headers are sent as before.
+
 ## 0.5.0 (2026-12-24)
 
 - Application logs (ADR 0025): `capture_logs` (`APILENS_CAPTURE_LOGS`) now
