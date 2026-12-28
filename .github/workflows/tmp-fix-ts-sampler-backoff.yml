@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   node:
-    name: Cold starts, Node 18 to 26
+    name: TypeScript SDK, then cold starts
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -27,8 +27,20 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm --filter apilens-js-sdk check
+      - name: Test
+        run: pnpm --filter apilens-js-sdk test
       - name: Build
         run: pnpm --filter apilens-js-sdk build
+      - name: The sampler tests fail without the fix
+        working-directory: packages/sdk-typescript
+        run: |
+          git fetch -q --depth=1 origin fc3117f127de75aa8238d1f3e061b3dbc42eed24
+          git show FETCH_HEAD:packages/sdk-typescript/src/resources/sampler.ts > src/resources/sampler.ts
+          if pnpm exec vitest run tests/resources/sampler.test.ts > without.log 2>&1; then echo "passed without the fix"; exit 1; fi
+          grep -E 'FAIL|AssertionError|Tests ' without.log
+          git checkout -q -- src/resources/sampler.ts
       - name: Write the scripts
         run: |
           cat > "packages/sdk-typescript/cold.mjs" <<'EOF'
@@ -204,281 +216,14 @@ jobs:
               "node:$v-slim" node cold.mjs > "$out/$n.json" 2> "$out/$n.err" < /dev/null || true
           }
           i=0
-          for _ in $(seq 10); do
+          for _ in $(seq 18); do
             for v in $versions; do
               i=$((i + 1))
-              start "$i" "$v" "host processes visible, 4 CPUs" 0 0 "" 3 --pid=host
-            done
-          done
-          for round in $(seq 18); do
-            for cpus in 1 0.5 0.25; do
-              for v in $versions; do
-                if [ "$round" -le 12 ]; then echo "$v $cpus 64 0"; else echo "$v $cpus 0 1"; fi
-              done
-            done
-          done > "$RUNNER_TEMP/plan"
-          while read -r v cpus live probe; do
-            i=$((i + 1))
-            start "$i" "$v" "container, $cpus CPU" "$live" "$probe" "" 0 --cpus "$cpus" --memory 256m &
-            sleep 1
-          done < <(shuf "$RUNNER_TEMP/plan")
-          wait
-          for _ in $(seq 5); do
-            for v in $versions; do
-              i=$((i + 1))
-              start "$i" "$v" "container, 1 CPU, 1 GB in memory" 0 0 1024 3 --cpus 1 --memory 2g
-            done
-          done
-          python3 "$RUNNER_TEMP/summary.py" "$out" > "$RUNNER_TEMP/summary.md" || status=$?
-          cat "$RUNNER_TEMP/summary.md"
-          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
-          exit "${status:-0}"
-
-  python:
-    name: Cold starts, Python 3.10 to 3.14
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: packages/sdk-python
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
-        with:
-          version: 0.13.5
-          enable-cache: false
-      - name: Write the scripts
-        run: |
-          mkdir -p "$RUNNER_TEMP/image"
-          cat > "$RUNNER_TEMP/image/cold.py" <<'EOF'
-          """One cold start of the README's FastAPI app: prints what the sampler judged."""
-
-          import importlib.util
-          import json
-          import os
-          import platform
-          import time
-
-          from apilens.client.resources import sampler as sampler_mod
-
-          judged = []  # [seconds of uptime, CPU cost in us, backed off afterwards]
-          started = time.monotonic()
-          original = sampler_mod.ResourceSampler._update_backoff
-
-
-          def update(self, cost_us):
-              original(self, cost_us)
-              judged.append([round(time.monotonic() - started), cost_us, self._backoff])
-
-
-          sampler_mod.ResourceSampler._update_backoff = update
-
-          from apilens.fastapi import ApiLensMiddleware  # noqa: E402
-          from fastapi import FastAPI  # noqa: E402
-
-
-          def wait_for_a_sample():
-              deadline = time.monotonic() + 60
-              while not judged and time.monotonic() < deadline:
-                  time.sleep(0.05)
-              return judged[0]
-
-
-          ballast = bytearray(b"\1") * (int(os.environ.get("BALLAST_MB", "0")) * 2**20)
-          app = FastAPI()
-          app.add_middleware(
-              ApiLensMiddleware,
-              api_key="k",
-              app_id="orders-api",
-              capture_profile="metadata",
-              base_url="http://127.0.0.1:9/v1",
-          )
-
-
-          @app.get("/orders/{order_id}")
-          def order(order_id: str):
-              return {"id": order_id}
-
-
-          layer = app.middleware_stack = app.build_middleware_stack()
-          while not hasattr(layer, "apilens_client"):
-              layer = layer.app
-          client = layer.apilens_client
-          sampler = client.resources
-
-          first = wait_for_a_sample()
-          out = {
-              "runtime": f"python {platform.python_version()}",
-              "where": os.environ.get("WHERE", ""),
-              "variant": "psutil" if importlib.util.find_spec("psutil") else "no psutil",
-              "live": int(os.environ.get("LIVE_S", "0")),
-              "first_us": first[1],
-              "backed_off": first[2],
-          }
-          if os.environ.get("FORK") == "1":
-              # A worker forked from a parent that has already sampled (gunicorn --preload).
-              r, w = os.pipe()
-              pid = os.fork()
-              if pid == 0:
-                  del judged[:]
-                  client._check_fork()
-                  os.write(w, json.dumps(wait_for_a_sample()).encode())
-                  os._exit(0)
-              os.close(w)
-              child = json.loads(os.read(r, 4096))
-              os.waitpid(pid, 0)
-              out.update(where=out["where"] + ", forked worker", first_us=child[1], backed_off=child[2])
-          seen = len(judged)
-          for _ in range(int(os.environ.get("SLOW_AGAIN", "0"))):
-              time.sleep(0.2)
-              sampler._last_run.clear()  # every collector again, as every 60 s
-              sampler.sample_now()
-          time.sleep(out["live"])
-          out["later"] = [{"at_s": at, "us": us, "budget_us": 15000, "backed_off": off} for at, us, off in judged[seen:]]
-          out["ballast"] = len(ballast)
-          print(json.dumps(out), flush=True)
-          os._exit(0)
-          EOF
-          cat > "$RUNNER_TEMP/image/Dockerfile" <<'EOF'
-          ARG PYTHON
-          FROM python:${PYTHON}-slim
-          ARG DEPS
-          COPY ${DEPS}.txt /tmp/requirements.txt
-          RUN pip install --no-cache-dir --root-user-action ignore -r /tmp/requirements.txt
-          COPY apilens /app/apilens
-          COPY cold.py /app/
-          RUN python -m compileall -q /app
-          ENV PYTHONPATH=/app
-          WORKDIR /app
-          EOF
-          cat > "$RUNNER_TEMP/summary.py" <<'EOF'
-          """Tables of the cold starts in a folder of one-line JSON files."""
-
-          import json
-          import pathlib
-          import sys
-
-          BUDGET_US = 15_000  # 0.1 % of a core over 15 s
-          cells, broken = {}, []
-          for path in sorted(pathlib.Path(sys.argv[1]).glob("*.json")):
-              lines = path.read_text().strip().splitlines()
-              if not lines:
-                  broken.append((path.name, path.with_suffix(".err").read_text().strip()[-400:]))
-                  continue
-              run = json.loads(lines[-1])
-              cells.setdefault((run["where"], run.get("variant", ""), run["runtime"]), []).append(run)
-
-
-          def ms(us):
-              return f"{us / 1000:.1f}"
-
-
-          def pct(values, q):
-              values = sorted(values)
-              return values[min(len(values) - 1, round(q * (len(values) - 1)))]
-
-
-          def over(values, budgets):
-              hits = sum(v > b for v, b in zip(values, budgets))
-              return f"{hits} of {len(values)}"
-
-
-          print("| Where | Runtime | Starts | First sample, ms: median | p90 | max | Over 15 ms | Backed off "
-                "| Later samples, ms: median | max | Over their budget | Samples in the first minute |")
-          print("|" + "---|" * 12)
-          for (where, variant, runtime), runs in sorted(cells.items()):
-              plain = [r for r in runs if "probe" not in r]
-              if not plain:
-                  continue
-              first = [r["first_us"] for r in plain]
-              later = [s for r in plain for s in r["later"]]
-              costs = [s["us"] for s in later]
-              live = [1 + len([s for s in r["later"]]) for r in plain if r["live"]]
-              print(f"| {where}{', ' + variant if variant else ''} | {runtime} | {len(plain)} | {ms(pct(first, .5))} | {ms(pct(first, .9))} "
-                    f"| {ms(max(first))} | {over(first, [BUDGET_US] * len(first))} | {sum(r['backed_off'] for r in plain)} of {len(plain)} "
-                    f"| {ms(pct(costs, .5)) if costs else '-'} | {ms(max(costs)) if costs else '-'} "
-                    f"| {over(costs, [s['budget_us'] for s in later]) if costs else '-'} "
-                    f"| {', '.join(f'{n}: {live.count(n)}x' for n in sorted(set(live))) or '-'} |")
-
-          probes = {k: [r for r in v if "probe" in r] for k, v in cells.items()}
-          if any(probes.values()):
-              print("\n| Where | Runtime | Probed starts | CPU of the first sample, ms: median | max | Throttled during it | Longest pause, ms |")
-              print("|" + "---|" * 7)
-              for (where, variant, runtime), runs in sorted(probes.items()):
-                  if runs:
-                      cpu = [r["probe"]["cpu_us"] for r in runs]
-                      paused = [r["probe"]["throttled_us"] for r in runs]
-                      print(f"| {where} | {runtime} | {len(runs)} | {ms(pct(cpu, .5))} | {ms(max(cpu))} "
-                            f"| {sum(p > 0 for p in paused)} of {len(runs)} | {ms(max(paused))} |")
-
-          print("\nFirst samples in ms, sorted; later samples that ran every collector, in ms:")
-          for (where, variant, runtime), runs in sorted(cells.items()):
-              plain = [r for r in runs if "probe" not in r]
-              slow = [s["us"] for r in plain for s in r["later"] if s.get("slow", True)]
-              print(f"- {where} {variant} {runtime}: {' '.join(ms(r['first_us']) for r in sorted(plain, key=lambda r: r['first_us']))}"
-                    f" / {' '.join(ms(us) for us in sorted(slow)[-12:])}")
-          for name, err in broken:
-              print(f"- no output from {name}: {err}")
-          sys.exit(1 if len(broken) > 5 or not cells else 0)
-          EOF
-      - name: Measure
-        run: |
-          out="$RUNNER_TEMP/out"
-          image="$RUNNER_TEMP/image"
-          mkdir -p "$out"
-          versions="3.10 3.11 3.12 3.13 3.14"
-          cp -r apilens "$image/apilens"
-          uv export --frozen --no-dev --no-emit-project --extra fastapi -o "$image/plain.txt" > /dev/null
-          uv export --frozen --no-dev --no-emit-project --extra fastapi --extra resources -o "$image/psutil.txt" > /dev/null
-          for v in $versions; do
-            for deps in plain psutil; do
-              docker build -q --build-arg PYTHON="$v" --build-arg DEPS="$deps" -t "cold:$v-$deps" "$image" &
+              start "$i" "$v" "container, 0.25 CPU" 0 0 "" 0 --cpus 0.25 --memory 256m &
+              sleep 1
             done
           done
           wait
-          echo "$(nproc) CPUs, $(lscpu | sed -n 's/^Model name: *//p'), $(find /proc -maxdepth 1 -name '[0-9]*' | wc -l) processes"
-          start() { # number, version, dependencies, label, seconds to live, fork, ballast in MB, extra full samples, docker flags
-            local n=$1 v=$2 deps=$3 where=$4 live=$5 fork=$6 ballast=$7 again=$8
-            shift 8
-            timeout 300 docker run --rm --network none "$@" \
-              -e WHERE="$where" -e LIVE_S="$live" -e FORK="$fork" -e BALLAST_MB="$ballast" -e SLOW_AGAIN="$again" \
-              "cold:$v-$deps" python cold.py > "$out/$n.json" 2> "$out/$n.err" < /dev/null || true
-          }
-          i=0
-          for _ in $(seq 5); do
-            for v in $versions; do
-              for deps in plain psutil; do
-                i=$((i + 1))
-                start "$i" "$v" "$deps" "host processes visible, 4 CPUs" 0 0 0 3 --pid=host
-              done
-            done
-          done
-          for round in $(seq 8); do
-            for cpus in 1 0.5 0.25; do
-              for v in $versions; do
-                if [ "$round" -le 5 ]; then
-                  echo "$v plain $cpus 64 0"
-                  echo "$v psutil $cpus 64 0"
-                else
-                  echo "$v plain $cpus 0 1"
-                fi
-              done
-            done
-          done > "$RUNNER_TEMP/plan"
-          while read -r v deps cpus live fork; do
-            i=$((i + 1))
-            start "$i" "$v" "$deps" "container, $cpus CPU" "$live" "$fork" 0 0 --cpus "$cpus" --memory 256m &
-            sleep 1
-          done < <(shuf "$RUNNER_TEMP/plan")
-          wait
-          for _ in $(seq 4); do
-            for v in $versions; do
-              i=$((i + 1))
-              start "$i" "$v" plain "container, 1 CPU, 1 GB in memory" 0 0 1024 3 --cpus 1 --memory 2g
-            done
-          done
           python3 "$RUNNER_TEMP/summary.py" "$out" > "$RUNNER_TEMP/summary.md" || status=$?
           cat "$RUNNER_TEMP/summary.md"
           cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
