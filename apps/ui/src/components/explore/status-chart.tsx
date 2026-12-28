@@ -262,7 +262,7 @@ export function StatusChart({
           if (!sel?.done) setSel(null);
         }}
       >
-        <svg width={w} height={PLOT_H} viewBox={`0 0 ${w} ${PLOT_H}`} aria-hidden="true" focusable="false">
+        <svg width={w} height={PLOT_H} viewBox={`0 0 ${w} ${PLOT_H}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
           {tipIndex !== null && tipIndex < count ? <rect className="exc-cursor" x={tipIndex * slot} y={0} width={slot} height={PLOT_H} /> : null}
           {buckets.map((b, i) => {
             let y = PLOT_H;
@@ -309,9 +309,11 @@ export function StatusChart({
           </div>
         ) : null}
       </div>
+      {/* In percent, as the svg stretches: before the plot is measured, `w` is not its real width, and
+          labels placed in px would reach past a phone's screen. */}
       <div className="exc-axis" aria-hidden="true">
         {ticks.map((i) => (
-          <span key={i} className="exc-tick" style={{ left: (i + 0.5) * slot - BAR_GAP / 2 }}>
+          <span key={i} className="exc-tick" style={{ left: `${(((i + 0.5) * slot - BAR_GAP / 2) / w) * 100}%` }}>
             {chartTick(Date.parse(buckets[i].ts), period, tz)}
           </span>
         ))}
