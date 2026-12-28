@@ -18,7 +18,7 @@ the project commands.
 git clone https://github.com/apilens/apilens.git
 cd apilens
 task bootstrap   # install tools, start dev datastores, migrate, seed a dev project
-task dev         # run the Go binary, web dashboard and AI service together
+task dev         # run the Go binary and web dashboard together
 ```
 
 Then sign up at <http://localhost:3200/sign-up>. No mail leaves your machine:
