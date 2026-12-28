@@ -24,6 +24,11 @@ on:
         default: 5000
   schedule:
     - cron: '17 3 * * *'
+  # A change to the gate or to the benchmarks proves itself before it is merged.
+  pull_request:
+    paths:
+      - .github/workflows/sdk-python-bench.yml
+      - 'packages/sdk-python/benchmarks/**'
 
 permissions: {}
 
