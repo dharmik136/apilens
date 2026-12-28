@@ -19,7 +19,7 @@ render() {
 # has N LINE checks that $out has LINE, whatever its indentation, N times.
 has() {
   local got
-  got="$(sed 's/^ *//' <<<"$out" | grep -cxF -- "$2" || true)"
+  got="$(printf '%s\n' "$out" | sed 's/^ *//' | grep -cxF -- "$2" || true)"
   [ "$got" = "$1" ] || fail "$got lines '$2', want $1"
 }
 # not_exposed checks that no Service or Ingress has the admin port, by number or name.
