@@ -544,14 +544,13 @@ func TestQueryBenchCompare(t *testing.T) {
 		answer := "same"
 		if b.Error != "" || a.Error != "" {
 			answer = "not compared"
-		} else if d := differs(b.Answer, a.Answer); d.exact != "" {
+		} else if d := differs(b.Answer, a.Answer); d.exact != "" && !b.Steady {
+			answer = "varies between two runs of the old code too"
+		} else if d.exact != "" {
 			answer = "DIFFERENT"
 			t.Errorf("%s, %s, %s: the answer differs at %s", b.Page, b.Name, b.Range, d.exact)
 		} else if d.estimate > 0 {
-			answer = fmt.Sprintf("same; estimates within %.2f%%", d.estimate*100)
-			if !b.Steady {
-				answer += " (they also vary between two runs of the old code)"
-			}
+			answer = fmt.Sprintf("same; percentiles within %.2f%%", d.estimate*100)
 		}
 		fmt.Fprintf(&table, "| %s | %s | %s | %s | %s | %d | %d | %s | %s | %s | %s | %s |\n", b.Page, b.Name, b.Range, millis(b), millis(a),
 			b.ReadRows, a.ReadRows, mib(b.ReadBytes), mib(a.ReadBytes), mib(b.Memory), mib(a.Memory), answer)
@@ -582,7 +581,8 @@ func differs(before, after []json.RawMessage) (d difference) {
 
 // walk compares two decoded answers. A percentile is a t-digest estimate that
 // depends on the order rows are merged in, so it varies between two runs of
-// one statement: up to 2% is the same answer. All else must be equal.
+// one statement: up to 2% is the same answer. A sum of fractions may differ in
+// its last digits for the same reason. All else must be equal.
 func (d *difference) walk(at, key string, b, a any) {
 	if d.exact != "" {
 		return
@@ -595,7 +595,9 @@ func (d *difference) walk(at, key string, b, a any) {
 			return
 		}
 		for k, v := range b {
-			if k == "meta" { // of POST /query: how long it took and what it read
+			// The address of the schema has the port of the test server; meta of
+			// POST /query says how long it took and what it read.
+			if k == "$schema" || k == "meta" {
 				continue
 			}
 			w, ok := a[k]
@@ -620,6 +622,9 @@ func (d *difference) walk(at, key string, b, a any) {
 			return
 		}
 		off := math.Abs(a-b) / math.Max(math.Abs(b), 1)
+		if ok && off < 1e-12 && b != math.Trunc(b) {
+			return
+		}
 		if !ok || !isPercentile(key) || off > 0.02 {
 			d.exact = fmt.Sprintf("%s: %v before, %v after", at, b, a)
 			return

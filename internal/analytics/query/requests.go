@@ -333,32 +333,6 @@ func narrowWindow(w window, from, to time.Time) (time.Time, time.Time, error) {
 	return lo, hi, nil
 }
 
-// The log lists the newest requests first, so a page the newest part of the
-// window fills needs nothing older. The window is read in steps, newest first:
-// listFirstStep, then each step listStepGrowth times as long, until the page is
-// full. An open 7-day log then reads minutes of rows instead of 7 days, and a
-// filter that matches nothing still reads every row of the window only once.
-const (
-	listFirstStep  = 15 * time.Minute
-	listStepGrowth = 4
-)
-
-// newestSteps splits [from, to) into the windows the log is read in, newest
-// first. They touch and never overlap, so their rows in turn are the rows of
-// the whole window in the log's order.
-func newestSteps(from, to time.Time) []window {
-	var out []window
-	for step := listFirstStep; from.Before(to); step *= listStepGrowth {
-		lo := to.Add(-step)
-		if lo.Before(from) {
-			lo = from
-		}
-		out = append(out, window{from: lo, to: to})
-		to = lo
-	}
-	return out
-}
-
 func (s *Service) requests(ctx context.Context, in *requestsInput) (*requestsOutput, error) {
 	p, err := principalFrom(ctx)
 	if err != nil {
@@ -373,59 +347,32 @@ func (s *Service) requests(ctx context.Context, in *requestsInput) (*requestsOut
 		return nil, err
 	}
 	limit := min(max(in.Limit, 1), maxRequestsPage)
-	tenant, targs := tenantFilter(p.ProjectID, in.Env)
-	clauses, fargs, err := requestFilter(in, nil, nil)
+	where, args := tenantFilter(p.ProjectID, in.Env)
+	clauses, args, err := requestFilter(in, []string{where, "timestamp >= ?", "timestamp < ?"}, append(args, from, to))
 	if err != nil {
 		return nil, err
 	}
-	if in.Cursor != "" {
-		// Nothing newer than the cursor is on this page, so the steps start there. Times are
-		// bound in whole seconds: round up, and let the cursor's own condition make the exact cut.
-		if c, err := decodeRequestCursor(in.Cursor); err == nil {
-			if end := time.UnixMilli(c.ms).UTC().Truncate(time.Second).Add(time.Second); end.Before(to) {
-				to = end
-			}
-		}
-	}
-	q := `
-		SELECT timestamp, app_id, method, path, raw_path, status_code, response_time_ms, request_size, response_size,
-		       environment, ip_address, consumer_id, consumer_name, consumer_group, sampled, trace_id, span_id,
-		       ` + requestDepTimes + `
-		FROM api_requests WHERE ` + strings.Join(append([]string{tenant, "timestamp >= ?", "timestamp < ?"}, clauses...), " AND ") + `
-		ORDER BY timestamp DESC, trace_id DESC LIMIT ?`
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
 	// One row past the page tells whether there is a next one.
-	page := make([]requestRow, 0, limit+1)
-	for _, step := range newestSteps(from, to) {
-		args := append(append(append([]any{}, targs...), step.from, step.to), fargs...)
-		rows, err := s.requestRows(qctx, q, append(args, limit+1-len(page))...)
-		if err != nil {
-			return nil, internalError("requests", err)
-		}
-		if page = append(page, rows...); len(page) > limit {
-			break
-		}
-	}
-	out := &requestsOutput{}
-	if len(page) > limit {
-		page = page[:limit]
-		last := page[limit-1]
-		out.Body.NextCursor = requestCursor{ms: last.Timestamp.UnixMilli(), traceID: last.TraceID}.encode()
-	}
-	out.Body.Requests = page
-	return out, nil
-}
-
-// requestRows reads the rows of one statement of the log.
-func (s *Service) requestRows(ctx context.Context, q string, args ...any) ([]requestRow, error) {
-	rows, err := s.ch.Query(ctx, q, args...)
+	rows, err := s.ch.Query(qctx, `
+		SELECT timestamp, app_id, method, path, raw_path, status_code, response_time_ms, request_size, response_size,
+		       environment, ip_address, consumer_id, consumer_name, consumer_group, sampled, trace_id, span_id,
+		       `+requestDepTimes+`
+		FROM api_requests WHERE `+strings.Join(clauses, " AND ")+`
+		ORDER BY timestamp DESC, trace_id DESC LIMIT ?`, append(args, limit+1)...)
 	if err != nil {
-		return nil, err
+		return nil, internalError("requests", err)
 	}
 	defer func() { _ = rows.Close() }()
-	var out []requestRow
+	out := &requestsOutput{}
+	out.Body.Requests = []requestRow{}
+	more := false
 	for rows.Next() {
+		if len(out.Body.Requests) == limit {
+			more = true
+			break
+		}
 		var (
 			r       requestRow
 			app     uuid.UUID
@@ -435,14 +382,21 @@ func (s *Service) requestRows(ctx context.Context, q string, args ...any) ([]req
 		if err := rows.Scan(&r.Timestamp, &app, &r.Method, &r.Path, &r.RawPath, &r.StatusCode, &r.ResponseTimeMs,
 			&r.RequestSize, &r.ResponseSize, &r.Environment, &r.IPAddress, &r.ConsumerID, &r.ConsumerName,
 			&r.ConsumerGroup, &sampled, &r.TraceID, &span, &r.DBMs, &r.HTTPMs); err != nil {
-			return nil, err
+			return nil, internalError("requests", err)
 		}
 		r.DBMs, r.HTTPMs = round2Ptr(r.DBMs), round2Ptr(r.HTTPMs)
 		r.AppID, r.Sampled = app.String(), sampled != 0
 		r.ID = requestID{ms: r.Timestamp.UnixMilli(), traceID: r.TraceID, spanID: span}.encode()
-		out = append(out, r)
+		out.Body.Requests = append(out.Body.Requests, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, internalError("requests", err)
+	}
+	if more {
+		last := out.Body.Requests[len(out.Body.Requests)-1]
+		out.Body.NextCursor = requestCursor{ms: last.Timestamp.UnixMilli(), traceID: last.TraceID}.encode()
+	}
+	return out, nil
 }
 
 // round2Ptr rounds a value that may be absent.

@@ -40,7 +40,9 @@ ROWS=2000000 RUNS=3 tools/querybench/run.sh
 Each line is one thing a person sees: the median time of its runs, the rows and bytes ClickHouse read for it, and the
 memory of its largest statement. The indented lines are its statements. With `BASE`, the run ends with a table of both
 versions (also in `report.md` in the working folder) and fails when an answer differs. Percentiles are estimates that
-vary a little from run to run, so they may differ by up to 2%; everything else must be equal.
+vary a little from run to run, so they may differ by up to 2%; everything else must be equal. A few
+lists leave the order of equal entries open; when the old code already varies between its own runs, the table says so
+instead of failing.
 
 The calls and the data are in `internal/analytics/query/querybench_test.go` and `querybench_data_test.go`, behind the
 build tag `querybench`. To measure another page, add its calls to `benchCalls`.

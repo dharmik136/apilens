@@ -272,40 +272,41 @@ func (s *Service) consumers(ctx context.Context, in *consumersInput) (*consumers
 		}
 	}
 
-	// Requests by outcome and unique consumers, per bucket and over the whole
-	// range (new when first seen within the bucket, or the range), from one read
-	// of the rows, counted per bucket and consumer first. The row of the whole
-	// range has the zero time, which no bucket has.
+	// Consumers matching group and search, across all pages.
+	if err := s.ch.QueryRow(qctx, `
+		SELECT count() FROM (SELECT consumer_id, argMax(consumer_name, timestamp) AS name
+		FROM api_requests WHERE `+where+` GROUP BY consumer_id`+having+`)`,
+		append(append([]any{}, args...), hargs...)...).Scan(&b.Total); err != nil {
+		return nil, internalError("consumers total", err)
+	}
+
+	// Requests of the range's identified consumers by outcome.
+	if err := s.ch.QueryRow(qctx, `SELECT `+rawSplit+` FROM api_requests WHERE `+where, args...).
+		Scan(&b.Totals.Requests, &b.Totals.Successful, &b.Totals.ClientErrors, &b.Totals.ServerErrors); err != nil {
+		return nil, internalError("consumers totals", err)
+	}
+
+	// Unique consumers per bucket, new when first seen within the bucket.
 	// The bucket width comes from the fixed ranges map, never from input.
+	firstSeen := `(SELECT consumer_id, min(first_seen) AS first_seen FROM api_consumers WHERE project_id = ? GROUP BY consumer_id)`
 	prows, err := s.ch.Query(qctx, fmt.Sprintf(`
-		SELECT r.t, uniqExact(r.consumer_id), countIf(f.first_seen >= r.t AND f.first_seen < r.t + INTERVAL %[1]d SECOND),
-		       uniqExactIf(r.consumer_id, f.first_seen >= ?), sum(r.requests), sum(r.successful), sum(r.client_errors), sum(r.server_errors)
-		FROM (SELECT toDateTime(toStartOfInterval(timestamp, INTERVAL %[1]d SECOND), 'UTC') AS t, consumer_id, count() AS requests,
-		             countIf(status_code < 400) AS successful, countIf(status_code >= 400 AND status_code < 500) AS client_errors,
-		             countIf(status_code >= 500) AS server_errors
-		      FROM api_requests WHERE %[2]s GROUP BY t, consumer_id) AS r
-		LEFT JOIN (SELECT consumer_id, min(first_seen) AS first_seen FROM api_consumers WHERE project_id = ? GROUP BY consumer_id) AS f
-		       ON r.consumer_id = f.consumer_id
-		GROUP BY GROUPING SETS ((r.t), ())`, seconds, where), append(append([]any{w.from}, args...), p.ProjectID)...)
+		SELECT r.t, count(), countIf(f.first_seen >= r.t AND f.first_seen < r.t + INTERVAL %[1]d SECOND)
+		FROM (SELECT DISTINCT toDateTime(toStartOfInterval(timestamp, INTERVAL %[1]d SECOND), 'UTC') AS t, consumer_id
+		      FROM api_requests WHERE %[2]s) AS r
+		LEFT JOIN %[3]s AS f ON r.consumer_id = f.consumer_id
+		GROUP BY r.t ORDER BY r.t`, seconds, where, firstSeen), append(append([]any{}, args...), p.ProjectID)...)
 	if err != nil {
 		return nil, internalError("consumers timeseries", err)
 	}
 	got := map[int64]ConsumerCounts{}
 	for prows.Next() {
 		var (
-			t          time.Time
-			c          ConsumerCounts
-			newInRange uint64
-			split      StatusSplit
+			t time.Time
+			c ConsumerCounts
 		)
-		if err := prows.Scan(&t, &c.Consumers, &c.New, &newInRange, &split.Requests, &split.Successful, &split.ClientErrors, &split.ServerErrors); err != nil {
+		if err := prows.Scan(&t, &c.Consumers, &c.New); err != nil {
 			_ = prows.Close()
 			return nil, internalError("consumers timeseries", err)
-		}
-		if t.Unix() == 0 {
-			b.Totals = split
-			b.Summary = ConsumerCounts{Consumers: c.Consumers, New: newInRange, Returning: c.Consumers - newInRange}
-			continue
 		}
 		c.Returning = c.Consumers - c.New
 		got[t.UTC().Unix()] = c
@@ -318,17 +319,16 @@ func (s *Service) consumers(ctx context.Context, in *consumersInput) (*consumers
 		b.Points = append(b.Points, consumersPoint{TS: t, ConsumerCounts: got[t.Unix()]})
 	}
 
-	// Consumers matching group and search, across all pages: every consumer of
-	// the range, unless a search narrows them by their latest name.
-	b.Total = b.Summary.Consumers
-	if having != "" {
-		if err := s.ch.QueryRow(qctx, `
-			SELECT count() FROM (SELECT consumer_id, argMax(consumer_name, timestamp) AS name
-			FROM api_requests WHERE `+where+` GROUP BY consumer_id`+having+`)`,
-			append(append([]any{}, args...), hargs...)...).Scan(&b.Total); err != nil {
-			return nil, internalError("consumers total", err)
-		}
+	// Unique consumers of the whole range, new when first seen within it.
+	err = s.ch.QueryRow(qctx, `
+		SELECT count(), countIf(f.first_seen >= ?)
+		FROM (SELECT DISTINCT consumer_id FROM api_requests WHERE `+where+`) AS r
+		LEFT JOIN `+firstSeen+` AS f ON r.consumer_id = f.consumer_id`,
+		append(append([]any{w.from}, args...), p.ProjectID)...).Scan(&b.Summary.Consumers, &b.Summary.New)
+	if err != nil {
+		return nil, internalError("consumers summary", err)
 	}
+	b.Summary.Returning = b.Summary.Consumers - b.Summary.New
 
 	return out, nil
 }

@@ -670,10 +670,6 @@ func (s *Service) endpoints(ctx context.Context, in *endpointsInput) (*endpoints
 // app, method and path of a row, as endpointRowKey does in Go.
 const endpointKeyExpr = "concat(toString(app_id), ' ', method, ' ', path)"
 
-// endpointKeyCols are the columns endpointKeyExpr is made of. An app id has a
-// fixed length and a method no space, so each key is one app, method and path.
-const endpointKeyCols = "app_id, method, path"
-
 // endpointRowKey is endpointKeyExpr of an endpoint.
 func endpointRowKey(app, method, path string) string {
 	return app + " " + method + " " + path
