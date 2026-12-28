@@ -30,7 +30,7 @@ jobs:
           # The same tests on the screens before this branch: those of a fixed bug must fail here.
           - name: before the fixes
             src: 3e6a9c0929e4e853f08978f99e6993923f6b3ece
-            args: traffic.spec.ts endpoint.spec.ts drill-down.spec.ts changes.spec.ts
+            args: traffic.spec.ts -g "from its row|filters by app"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

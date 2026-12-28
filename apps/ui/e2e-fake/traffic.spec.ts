@@ -149,6 +149,15 @@ async function seedConsumers(summary?: { consumers: number; new: number; returni
 /** Keeps the sidebar open; folded, it shows its links only while hovered. */
 const openSidebar = (page: Page) => page.addInitScript(() => localStorage.setItem("apilens.sidebar.mode", "expanded"));
 
+/** Clicks the middle of a cell, whatever lies on top there, as a person would. */
+async function clickCell(page: Page, row: number, column: string) {
+  const cell = endpointRows(page).nth(row).locator(`td[data-label="${column}"]`);
+  await cell.scrollIntoViewIfNeeded();
+  const box = await cell.boundingBox();
+  if (!box) throw new Error(`the ${column} cell has no box`);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
 /** Forgets every saved endpoint setting (#600) and puts back shop's one app. */
 async function resetSettings() {
   await fetch(`${IDENTITY}/__fake/endpoint`, {
@@ -278,15 +287,14 @@ test("opens an endpoint's requests in Explore from its row, keeping the scope", 
   await expect(link).toHaveAttribute("href", "/project/shop/explore?range=7d&method=POST&path=%2Fcharge");
   // The link covers its row: a click anywhere on the row follows it, but for the error counts and
   // p95, which open their own requests in Explore (#977).
-  const row = endpointRows(page).nth(1);
-  await row.scrollIntoViewIfNeeded();
-  const cell = await row.getByRole("cell").nth(2).boundingBox();
-  if (!cell) throw new Error("the Requests cell has no box");
-  await page.mouse.click(cell.x + cell.width / 2, cell.y + cell.height / 2);
-  await page.waitForURL((url) => url.pathname === "/project/shop/explore" && url.searchParams.has("filter"));
-  const scope = new URL(page.url()).searchParams;
-  expect(scope.get("range")).toBe("7d");
-  expect(scope.getAll("filter")).toEqual(["method:eq:POST", "path:eq:/charge"]);
+  for (const column of ["Requests", "Method"]) {
+    await clickCell(page, 1, column);
+    await page.waitForURL((url) => url.pathname === "/project/shop/explore" && url.searchParams.has("filter"));
+    const scope = new URL(page.url()).searchParams;
+    expect(scope.get("range")).toBe("7d");
+    expect(scope.getAll("filter")).toEqual(["method:eq:POST", "path:eq:/charge"]);
+    await page.goBack();
+  }
 });
 
 test("filters by range and environment, kept in the URL", async ({ page }) => {
@@ -817,14 +825,26 @@ test("filters by app, All apps by default, with an App column whose rows open sc
   // A row is one app's endpoint: its link is that app's.
   await expect(endpointsTable(page).getByRole("link", { name: "/charge", exact: true })).toHaveAttribute("href", `/project/shop/explore?range=24h&app=${BILLING}&method=POST&path=%2Fcharge`);
 
+  // Each cell's ⋯ button sits in its cell and opens its own menu, over the row's link.
   await drawn(page);
+  for (const [field, item] of [["Method", "Show only POST"], ["Endpoint", "Show only this endpoint"], ["App", "Show only this app"]]) {
+    await rows.nth(1).hover();
+    const button = rows.nth(1).getByRole("button", { name: `Actions for ${field}` });
+    const b = await button.boundingBox();
+    const cell = await rows.nth(1).locator(`td[data-label="${field}"]`).boundingBox();
+    expect(b && cell && b.x >= cell.x && b.x + b.width <= cell.x + cell.width + 1 && b.y >= cell.y - 1 && b.y + b.height <= cell.y + cell.height + 1, `the ${field} button is in its cell`).toBe(true);
+    await button.click();
+    await expect(page.getByRole("menu", { name: `Actions for ${field}` }).getByRole("menuitem", { name: item })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+
   await scopeSelect(page, "App").click();
   const apps = page.getByRole("dialog", { name: "Apps" });
   await expect(apps.locator(".exs-name")).toHaveText(["Shop", "Billing"]);
   await apps.getByRole("link", { name: /^Billing/ }).click();
   await page.waitForURL(new RegExp(`app=${BILLING}`));
   await expect(scopeSelect(page, "App")).toHaveAccessibleName("App: Billing");
-  await expect(totals(page)).toHaveText(/^4,200 requests · 1\.4% errors · 1\.82 s p95/);
+  await expect(totals(page)).toHaveText(/^4,200 requests · 1\.43% errors · 1\.82 s p95/);
   // One app in scope: its rows only, and no App column to repeat it.
   await expect(endpointsTable(page).getByRole("columnheader")).toHaveText(["Method", "Endpoint", "Requests", "4xx", "5xx", "p95", "Apdex"]);
   await expect(rows).toHaveCount(1);
