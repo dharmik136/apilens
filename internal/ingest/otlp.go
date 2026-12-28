@@ -402,6 +402,7 @@ func spanRow(sp *tracepb.Span, ri resourceInfo, now time.Time) (row pipeline.Spa
 		durationMs = float64(end-sp.GetStartTimeUnixNano()) / 1e6
 	}
 	attrs, statusCode := otlpAttributes(sp.GetAttributes())
+	completeRoute(sp, attrs)
 	st := "ok"
 	if sp.GetStatus().GetCode() == tracepb.Status_STATUS_CODE_ERROR {
 		st = "error"

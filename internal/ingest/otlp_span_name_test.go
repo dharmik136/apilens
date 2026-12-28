@@ -22,6 +22,8 @@ func TestOTLPServerSpanNamedByRoute(t *testing.T) {
 			[]*commonpb.KeyValue{str("http.request.method", "get"), str("http.route", "/users/{id}")}, "GET /users/{id}"},
 		{"already named by route", tracepb.Span_SPAN_KIND_SERVER, "GET /users/{id}",
 			[]*commonpb.KeyValue{str("http.request.method", "GET"), str("http.route", "/users/{id}")}, "GET /users/{id}"},
+		{"asp.net core controller, no leading slash", tracepb.Span_SPAN_KIND_SERVER, "GET users/{id}",
+			[]*commonpb.KeyValue{str("http.request.method", "GET"), str("http.route", "users/{id}")}, "GET /users/{id}"},
 		{"no route keeps name", tracepb.Span_SPAN_KIND_SERVER, "GET /users/42",
 			[]*commonpb.KeyValue{str("http.request.method", "GET")}, "GET /users/42"},
 		{"client span untouched", tracepb.Span_SPAN_KIND_CLIENT, "GET",
