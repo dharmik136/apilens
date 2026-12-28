@@ -70,6 +70,10 @@ type ReconcileResult struct {
 // and writes the repair, so the relay cannot apply a row in between and have
 // it undone by a stale snapshot. Changes committed during the run leave
 // outbox rows the relay applies after it, in order, on top of the repair.
+//
+// A run also ends the wait of the rows the relay set aside, and of those held
+// behind them: each committed with the change it describes, so once the run
+// has written what Postgres holds they are marked processed.
 type Reconciler struct {
 	pool    *pgxpool.Pool
 	spicedb SpiceDB
@@ -116,6 +120,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, dryRun bool) (ReconcileResul
 	if err := q.LockOutboxRelay(ctx, relayLockKey); err != nil {
 		return res, fmt.Errorf("authz reconcile: lock: %w", err)
 	}
+	// Listed before Postgres is read below, so that what is read includes the
+	// change of every one of these rows.
+	superseded, err := heldRows(ctx, q)
+	if err != nil {
+		return res, err
+	}
 	want, projectOrgs, err := r.desired(ctx, q)
 	if err != nil {
 		return res, err
@@ -134,37 +144,73 @@ func (r *Reconciler) Reconcile(ctx context.Context, dryRun bool) (ReconcileResul
 		}
 	}
 
-	var updates []*v1.RelationshipUpdate
+	var missing, extra []*v1.RelationshipUpdate
 	for _, k := range sortedKeys(want) {
 		if _, ok := have[k]; !ok {
-			updates = append(updates, touch(want[k]))
-			res.Missing++
+			missing = append(missing, touch(want[k]))
 		}
 	}
 	for _, k := range sortedKeys(have) {
 		if _, ok := want[k]; !ok {
-			updates = append(updates, del(have[k]))
-			res.Extra++
+			extra = append(extra, del(have[k]))
 		}
 	}
-	if len(updates) == 0 {
+	res.Missing, res.Extra = len(missing), len(extra)
+	if res.Missing+res.Extra == 0 {
 		r.logger.DebugContext(ctx, "authz reconcile: no drift", "relationships", len(want))
-		return res, nil
+	} else {
+		r.logger.WarnContext(ctx, "authz reconcile: drift between Postgres and SpiceDB",
+			"missing", res.Missing, "extra", res.Extra, "dry_run", dryRun)
 	}
-	r.logger.WarnContext(ctx, "authz reconcile: drift between Postgres and SpiceDB",
-		"missing", res.Missing, "extra", res.Extra, "dry_run", dryRun)
 	if dryRun {
 		return res, nil
 	}
-	if err := r.write(ctx, updates, projectOrgs); err != nil {
+	// Removals go first, in writes of their own: a relationship SpiceDB
+	// refuses to add must not keep access alive that Postgres has ended.
+	if err := r.write(ctx, extra, projectOrgs); err != nil {
+		return res, err
+	}
+	r.drift.WithLabelValues("extra").Add(float64(res.Extra))
+	if err := r.write(ctx, missing, projectOrgs); err != nil {
 		return res, err
 	}
 	r.drift.WithLabelValues("missing").Add(float64(res.Missing))
-	r.drift.WithLabelValues("extra").Add(float64(res.Extra))
+	if len(superseded) == 0 {
+		return res, nil
+	}
+	if err := q.MarkOutboxSuperseded(ctx, superseded); err != nil {
+		return res, fmt.Errorf("authz reconcile: mark held outbox rows: %w", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return res, fmt.Errorf("authz reconcile: commit: %w", err)
 	}
+	r.logger.InfoContext(ctx, "authz reconcile: released outbox rows the relay held", "rows", len(superseded))
 	return res, nil
+}
+
+// heldRows returns the outbox rows a reconcile run makes obsolete: those set
+// aside and those waiting behind them. An aggregate with a topic this binary
+// does not know keeps all its rows, for a relay that does: the reconciler may
+// not own the relationships the topic writes, and applying that row alone
+// could undo a later one.
+func heldRows(ctx context.Context, q *db.Queries) ([]int64, error) {
+	rows, err := q.ListHeldOutbox(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("authz reconcile: list held outbox rows: %w", err)
+	}
+	unknown := map[string]bool{}
+	for _, row := range rows {
+		if !slices.Contains(Topics, Topic(row.Topic)) {
+			unknown[row.AggregateID] = true
+		}
+	}
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		if !unknown[row.AggregateID] {
+			ids = append(ids, row.ID)
+		}
+	}
+	return ids, nil
 }
 
 // desired returns the relationships Postgres implies, keyed by relKey, and

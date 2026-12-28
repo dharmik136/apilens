@@ -662,6 +662,9 @@ type Outbox struct {
 	Payload     []byte
 	CreatedAt   time.Time
 	ProcessedAt *time.Time
+	Attempts    int32
+	RetryAt     *time.Time
+	LastError   string
 }
 
 type PasskeyCredential struct {

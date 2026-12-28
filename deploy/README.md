@@ -198,6 +198,14 @@ docker compose run --rm --entrypoint /apilens apilens authz reconcile           
 
 It prints `{"missing":<n>,"extra":<n>,"dry_run":false}` and needs the same Postgres, SpiceDB and Valkey settings as the `identity` role.
 
+A change that cannot be applied to SpiceDB (for example one written by a newer version, or while SpiceDB still holds an older schema) is set aside with the later changes of the same organization or project; everyone else's keep flowing. APILens then reconciles at once, which normally clears it. If `apilens_outbox_held_rows` stays above 0, look at the reason and, after fixing it (usually by running `apilens migrate`, which also reconciles), reconcile again:
+
+```sql
+SELECT id, topic, aggregate_id, attempts, last_error, retry_at FROM outbox WHERE processed_at IS NULL AND retry_at IS NOT NULL;
+```
+
+`apilens_outbox_lag_seconds` leaves these changes out: it grows when SpiceDB is unreachable or the relay stopped.
+
 ### Upgrading
 
 ```bash
