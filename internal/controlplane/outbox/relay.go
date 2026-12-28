@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	v1 "github.com/authzed/authzed-go/proto/authzed/api/v1"
@@ -16,6 +17,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/riverqueue/river"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/apilens/apilens/internal/controlplane/authz"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
@@ -29,7 +32,7 @@ const RelayInterval = 2 * time.Second
 const relayBatch = 500
 
 // relayLockKey is the advisory lock that serialises relay passes across
-// processes, so rows reach SpiceDB strictly in id order.
+// processes, so the rows of one aggregate reach SpiceDB in id order.
 const relayLockKey int64 = 0x6f7574626f78 // "outbox"
 
 // relayMaxAttempts bounds retries of one relay job; the next periodic run
@@ -54,23 +57,40 @@ type TokenRecorder interface {
 type RelayOptions struct {
 	// Timeout bounds each SpiceDB call. Default 5s.
 	Timeout time.Duration
+	// Repair, when set, asks for a reconcile run soon. The relay calls it
+	// after it set a row aside, so what the row and those waiting behind it
+	// change (a removal above all) does not wait for the hourly run.
+	Repair func(ctx context.Context) error
 }
 
 // Relay applies outbox rows to SpiceDB in id order (ADR 0006). Every topic
 // translates to idempotent TOUCH/DELETE updates, so a row applied twice (a
 // crash between the SpiceDB write and marking the row processed) leaves the
 // same relationships as applying it once.
+//
+// The order that matters is the order within an aggregate: a row only writes
+// relationships of the object its aggregate_id names (apply refuses one that
+// does not), so rows of different aggregates never touch the same
+// relationship. A row that can never be applied is therefore set aside
+// together with every later row of its aggregate, and the other aggregates go
+// on. It is retried, and the reconciler that Repair asks for ends the wait by
+// writing the aggregate's state from Postgres. Any other failure may be an
+// outage: it stops the pass and sets nothing aside.
 type Relay struct {
 	pool    *pgxpool.Pool
 	spicedb SpiceDB
 	tokens  TokenRecorder
 	timeout time.Duration
+	repair  func(ctx context.Context) error
 	logger  *slog.Logger
 	wake    chan struct{}
 
-	lag     prometheus.Gauge
-	relayed *prometheus.CounterVec
-	errors  prometheus.Counter
+	lag      prometheus.Gauge
+	heldRows prometheus.Gauge
+	heldLag  prometheus.Gauge
+	relayed  *prometheus.CounterVec
+	setAside *prometheus.CounterVec
+	errors   prometheus.Counter
 }
 
 // NewRelay returns a Relay over pool. tokens, logger and reg may be nil.
@@ -82,76 +102,159 @@ func NewRelay(pool *pgxpool.Pool, spicedb SpiceDB, tokens TokenRecorder, opts Re
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	r := &Relay{
-		pool: pool, spicedb: spicedb, tokens: tokens, timeout: opts.Timeout, logger: logger,
+		pool: pool, spicedb: spicedb, tokens: tokens, timeout: opts.Timeout, repair: opts.Repair, logger: logger,
 		wake: make(chan struct{}, 1),
 		lag: prometheus.NewGauge(prometheus.GaugeOpts{
-			Name: "apilens_outbox_lag_seconds", Help: "Age of the oldest outbox row not yet applied to SpiceDB (0 when drained).",
+			Name: "apilens_outbox_lag_seconds", Help: "Age of the oldest outbox row not yet applied to SpiceDB (0 when drained), without the held rows.",
+		}),
+		heldRows: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "apilens_outbox_held_rows", Help: "Outbox rows set aside because they cannot be applied, and the rows of the same organization or project waiting behind them.",
+		}),
+		heldLag: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "apilens_outbox_held_lag_seconds", Help: "Age of the oldest held outbox row (0 when none is held).",
 		}),
 		relayed: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "apilens_outbox_relayed_total", Help: "Outbox rows applied to SpiceDB, by topic.",
+		}, []string{"topic"}),
+		setAside: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "apilens_outbox_set_aside_total", Help: "Outbox rows set aside because they cannot be applied, by topic.",
 		}, []string{"topic"}),
 		errors: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "apilens_outbox_relay_errors_total", Help: "Relay passes that stopped at a row they could not apply.",
 		}),
 	}
 	if reg != nil {
-		reg.MustRegister(r.lag, r.relayed, r.errors)
+		reg.MustRegister(r.lag, r.heldRows, r.heldLag, r.relayed, r.setAside, r.errors)
 	}
 	return r
 }
 
-// Drain applies pending rows until the outbox is empty or a row fails, and
-// returns how many it applied. A failed row stops the pass (later rows must
-// not overtake it); the rows before it stay applied and marked.
+// Drain applies pending rows until none is left that can be applied, and
+// returns how many it applied. A row that can never be applied is set aside
+// (see Relay), which is not an error; any other failure stops the pass and
+// the rows before it stay applied and marked.
 func (r *Relay) Drain(ctx context.Context) (int, error) {
 	defer r.sampleLag(ctx)
 	total := 0
 	for {
-		n, err := r.pass(ctx)
-		total += n
+		applied, more, err := r.pass(ctx)
+		total += applied
 		if err != nil {
 			r.errors.Inc()
 			return total, err
 		}
-		if n < relayBatch {
+		if !more {
 			return total, nil
 		}
 	}
 }
 
-// pass claims one batch in a transaction, applies and marks each row, and
-// commits. On a failed row it commits the rows before it and returns the
-// error.
-func (r *Relay) pass(ctx context.Context) (int, error) {
+// pass claims one batch in a transaction, applies and marks each row or sets
+// it aside, and commits. On any other failure it commits the rows before it
+// and returns the error. more reports that another pass may find rows: the
+// batch was full, or a row set aside earlier was applied, which lets the rows
+// behind it go.
+func (r *Relay) pass(ctx context.Context) (applied int, more bool, err error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("outbox relay: begin: %w", err)
+		return 0, false, fmt.Errorf("outbox relay: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := db.New(tx)
 	if err := q.LockOutboxRelay(ctx, relayLockKey); err != nil {
-		return 0, fmt.Errorf("outbox relay: lock: %w", err)
+		return 0, false, fmt.Errorf("outbox relay: lock: %w", err)
 	}
 	rows, err := q.ClaimPendingOutbox(ctx, relayBatch)
 	if err != nil {
-		return 0, fmt.Errorf("outbox relay: claim: %w", err)
+		return 0, false, fmt.Errorf("outbox relay: claim: %w", err)
 	}
-	applied := 0
+	more = len(rows) == relayBatch
 	var applyErr error
+	held := map[string]bool{} // aggregates with a row set aside in this pass
 	for _, row := range rows {
-		if applyErr = r.apply(ctx, row); applyErr != nil {
-			break
+		if held[row.AggregateID] {
+			continue
+		}
+		if err := r.apply(ctx, row); err != nil {
+			if !r.refused(ctx, err) {
+				applyErr = err
+				break
+			}
+			if err := q.SetOutboxAside(ctx, db.SetOutboxAsideParams{ID: row.ID, LastError: lastError(err)}); err != nil {
+				return 0, false, fmt.Errorf("outbox relay: set aside %d: %w", row.ID, err)
+			}
+			held[row.AggregateID] = true
+			if row.Attempts == 0 {
+				r.setAside.WithLabelValues(row.Topic).Inc()
+			}
+			r.logger.ErrorContext(ctx, "outbox relay: row cannot be applied; set aside with the later rows of its aggregate until a retry or a reconcile",
+				"row", row.ID, "topic", row.Topic, "aggregate_id", row.AggregateID, "attempts", row.Attempts+1, "error", err)
+			continue
 		}
 		if err := q.MarkOutboxProcessed(ctx, row.ID); err != nil {
-			return 0, fmt.Errorf("outbox relay: mark %d: %w", row.ID, err)
+			return 0, false, fmt.Errorf("outbox relay: mark %d: %w", row.ID, err)
 		}
 		r.relayed.WithLabelValues(row.Topic).Inc()
 		applied++
+		if row.Attempts > 0 {
+			more = true
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return 0, fmt.Errorf("outbox relay: commit: %w", err)
+		return 0, false, fmt.Errorf("outbox relay: commit: %w", err)
 	}
-	return applied, applyErr
+	if len(held) > 0 && r.repair != nil {
+		if err := r.repair(ctx); err != nil {
+			r.logger.WarnContext(ctx, "outbox relay: could not ask for a reconcile; the next retry or the hourly run will", "error", err)
+		}
+	}
+	return applied, more, applyErr
+}
+
+// refused reports whether err condemns the row itself, so that applying it
+// again cannot help: its payload does not translate, or SpiceDB answers that
+// the write is invalid or does not fit its schema. Everything else
+// (unreachable, timeout, overload, credentials, an error nobody foresaw) may
+// be an outage. So may a refusal when SpiceDB holds no schema at all, for
+// example after its datastore was reset: it would refuse every row, so it
+// counts only while SpiceDB can answer for the definitions the relay writes.
+func (r *Relay) refused(ctx context.Context, err error) bool {
+	if errors.Is(err, ErrInvalid) || errors.Is(err, ErrUnknownTopic) {
+		return true
+	}
+	switch status.Code(err) {
+	case codes.InvalidArgument, codes.FailedPrecondition:
+	default:
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	for _, typ := range []string{authz.TypeOrganization, authz.TypeProject} {
+		stream, err := r.spicedb.ReadRelationships(ctx, &v1.ReadRelationshipsRequest{
+			Consistency:        &v1.Consistency{Requirement: &v1.Consistency_FullyConsistent{FullyConsistent: true}},
+			RelationshipFilter: &v1.RelationshipFilter{ResourceType: typ},
+			OptionalLimit:      1,
+		})
+		if err != nil {
+			return false
+		}
+		if _, err := stream.Recv(); err != nil && !errors.Is(err, io.EOF) {
+			return false
+		}
+	}
+	return true
+}
+
+// maxLastError bounds outbox.last_error, in bytes.
+const maxLastError = 1000
+
+// lastError is err as text Postgres stores: bounded, valid UTF-8, no NUL.
+func lastError(err error) string {
+	s := err.Error()
+	if len(s) > maxLastError {
+		s = s[:maxLastError]
+	}
+	return strings.ReplaceAll(strings.ToValidUTF8(s, ""), "\x00", "")
 }
 
 // apply writes one row's relationship changes and records the ZedToken for
@@ -160,6 +263,9 @@ func (r *Relay) apply(ctx context.Context, row db.ClaimPendingOutboxRow) error {
 	c, err := Translate(Topic(row.Topic), row.Payload)
 	if err != nil {
 		return fmt.Errorf("outbox relay: row %d: %w", row.ID, err)
+	}
+	if err := c.within(row.AggregateID); err != nil {
+		return fmt.Errorf("outbox relay: row %d (%s): %w", row.ID, row.Topic, err)
 	}
 	cctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
@@ -221,12 +327,14 @@ func (r *Relay) subjectIDs(ctx context.Context, filter *v1.RelationshipFilter) (
 func (r *Relay) sampleLag(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	lag, err := db.New(r.pool).OutboxLagSeconds(ctx)
+	b, err := db.New(r.pool).OutboxBacklog(ctx)
 	if err != nil {
 		r.logger.WarnContext(ctx, "outbox relay: sample lag", "error", err)
 		return
 	}
-	r.lag.Set(lag)
+	r.lag.Set(b.Lag)
+	r.heldRows.Set(float64(b.HeldRows))
+	r.heldLag.Set(b.HeldLag)
 }
 
 // Listen wakes the relay on every committed outbox row (Emit sends NOTIFY
@@ -357,11 +465,27 @@ type Change struct {
 	OrgsFrom *v1.RelationshipFilter
 }
 
+// within checks that c only changes relationships of the object id, a row's
+// aggregate_id. Emit guarantees it; the relay relies on it to apply rows of
+// different aggregates independently of each other.
+func (c Change) within(id string) error {
+	if c.Delete != nil && c.Delete.GetOptionalResourceId() != id {
+		return fmt.Errorf("%w: aggregate id %q does not match payload id %s", ErrInvalid, id, c.Delete.GetOptionalResourceId())
+	}
+	for _, u := range c.Updates {
+		if got := u.GetRelationship().GetResource().GetObjectId(); got != id {
+			return fmt.Errorf("%w: aggregate id %q does not match payload id %s", ErrInvalid, id, got)
+		}
+	}
+	return nil
+}
+
 // orgRoles are the organization relations a membership can hold.
 var orgRoles = []string{"owner", "admin", "member", "viewer"}
 
 // ErrUnknownTopic is returned (wrapped) by Translate for a topic this binary
-// does not know. The row stays pending so a newer relay can apply it.
+// does not know. The row stays pending, set aside, so a newer relay can apply
+// it.
 var ErrUnknownTopic = errors.New("outbox: unknown topic")
 
 // Translate maps an outbox row to its SpiceDB change (the table in

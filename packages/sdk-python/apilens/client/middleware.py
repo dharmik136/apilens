@@ -33,7 +33,13 @@ from ._env import env_defaults
 from ._exception import describe_exception
 from ._profile import CaptureProfile, effective_capture_locals, normalize_profile
 from ._exclusions import RequestExcluder
-from .log_handler import CaptureLogs, install_log_handler, normalize_capture_logs
+from .log_handler import (
+    CaptureLogs,
+    bind_log_route,
+    configure_log_route,
+    normalize_capture_logs,
+    unbind_log_route,
+)
 from ._metadata import start_asgi_metadata, start_wsgi_metadata
 from ._policy import ALLOW_ALL, Policy, policy_for
 from ._routes import resolve_endpoint_path
@@ -73,6 +79,7 @@ from .spans import (
 from .trace import (
     begin_request_trace,
     end_request_trace,
+    notify_request,
     reset_detail_sampled,
     set_detail_sampled,
 )
@@ -639,8 +646,10 @@ class ApiLensASGIMiddleware:
         self.capture_spans = capture_spans and env_spans_enabled()
         # Database statements become child ``db`` spans while spans are on.
         self.capture_db_spans = bool(capture_db_spans) and self.capture_spans
+        # This app's span destination, bound to the trace of each request.
+        self._span_recorder = None
         if self.capture_spans:
-            configure_spans(
+            self._span_recorder = configure_spans(
                 client,
                 app_id=app_id,
                 environment=environment,
@@ -652,14 +661,15 @@ class ApiLensASGIMiddleware:
         # default) become logs on the current trace via a root-logger handler;
         # "off" leaves logging alone.
         self.capture_logs = normalize_capture_logs(capture_logs)
-        if self.capture_logs != "off":
-            install_log_handler(
-                client,
-                app_id=app_id,
-                environment=environment,
-                link_spans=self.capture_spans,
-                capture_logs=self.capture_logs,
-            )
+        # The route is bound to each request, so its logs stay with this app.
+        self._log_route = configure_log_route(
+            client,
+            app_id=app_id,
+            environment=environment,
+            link_spans=self.capture_spans,
+            capture_logs=self.capture_logs,
+            recorder=self._span_recorder,
+        )
         # Graceful shutdown: flush on the ASGI ``lifespan`` shutdown event, with
         # an ``atexit`` fallback for servers that never send one. Bounded by
         # ``shutdown_timeout`` seconds. APILENS_FLUSH_ON_SHUTDOWN=false disables.
@@ -728,6 +738,17 @@ class ApiLensASGIMiddleware:
         if scope.get("type") == "lifespan" and self.flush_on_shutdown:
             await self._lifespan(scope, receive, send)
             return
+        if scope.get("type") not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        notify_request(self.client)
+        log_token = bind_log_route(self._log_route)
+        try:
+            await self._handle(scope, receive, send)
+        finally:
+            unbind_log_route(log_token)
+
+    async def _handle(self, scope, receive, send) -> None:
         if scope.get("type") != "http" or self._excluded(scope):
             await self.app(scope, receive, send)
             return
@@ -748,7 +769,9 @@ class ApiLensASGIMiddleware:
         raw_path = f"{path}?{self.redactor.redact_query(query)}" if query else path
         method = (scope.get("method") or "GET").upper()
         client_ip = _extract_ip(headers, fallback=(scope.get("client") or ("", 0))[0] or "")
-        trace_id, span_id, parent_span_id, trace_token = begin_request_trace(headers.get("traceparent"))
+        trace_id, span_id, parent_span_id, trace_token = begin_request_trace(
+            headers.get("traceparent"), self._span_recorder
+        )
         # Sampled out: base record only. Trace context above still propagates.
         # Decided before the app runs, so a sampled-out body is never buffered.
         sampled, detail_rate = decide_request(
@@ -1014,6 +1037,7 @@ class ApiLensASGIMiddleware:
             )
             if self.capture_spans and keep_spans:
                 record_span(
+                    recorder=self._span_recorder,
                     stamp=span_stamp,
                     name=f"{ctx.method} {ctx.path}",
                     kind="server",
@@ -1150,8 +1174,10 @@ class ApiLensWSGIMiddleware:
         self.capture_spans = capture_spans and env_spans_enabled()
         # Database statements become child ``db`` spans while spans are on.
         self.capture_db_spans = bool(capture_db_spans) and self.capture_spans
+        # This app's span destination, bound to the trace of each request.
+        self._span_recorder = None
         if self.capture_spans:
-            configure_spans(
+            self._span_recorder = configure_spans(
                 client,
                 app_id=app_id,
                 environment=environment,
@@ -1163,14 +1189,15 @@ class ApiLensWSGIMiddleware:
         # default) become logs on the current trace via a root-logger handler;
         # "off" leaves logging alone.
         self.capture_logs = normalize_capture_logs(capture_logs)
-        if self.capture_logs != "off":
-            install_log_handler(
-                client,
-                app_id=app_id,
-                environment=environment,
-                link_spans=self.capture_spans,
-                capture_logs=self.capture_logs,
-            )
+        # The route is bound to each request, so its logs stay with this app.
+        self._log_route = configure_log_route(
+            client,
+            app_id=app_id,
+            environment=environment,
+            link_spans=self.capture_spans,
+            capture_logs=self.capture_logs,
+            recorder=self._span_recorder,
+        )
         # Graceful shutdown: WSGI has no lifespan, so flush from ``atexit``
         # (gunicorn/uwsgi workers exit normally on SIGTERM), bounded by
         # ``shutdown_timeout`` seconds. APILENS_FLUSH_ON_SHUTDOWN=false disables.
@@ -1182,23 +1209,41 @@ class ApiLensWSGIMiddleware:
         start_wsgi_metadata(self)
 
     def __call__(self, environ: dict[str, Any], start_response: Callable) -> Any:
+        notify_request(self.client)
         # Excluded requests go straight to the app: no wrapping, no body buffering.
         user_agent = environ.get("HTTP_USER_AGENT") if self.excluder.checks_user_agent else None
         if self.excluder.matches(environ.get("PATH_INFO"), user_agent):
-            return self.app(environ, start_response)
+            return self._bypass(environ, start_response)
         # Remote capture policy from the last heartbeat (narrows, never widens
         # the options above). Disabled: no record, span or log at all.
         policy = policy_for(self.client, self.app_id)
         if not policy.enabled:
-            return self.app(environ, start_response)
+            return self._bypass(environ, start_response)
         return self._capture(environ, start_response, policy)
 
+    def _bypass(self, environ: dict[str, Any], start_response: Callable) -> Any:
+        """Call the app without capturing; only its logs stay with this app."""
+        log_token = bind_log_route(self._log_route)
+        try:
+            return self.app(environ, start_response)
+        finally:
+            unbind_log_route(log_token)
+
     def _capture(self, environ: dict[str, Any], start_response: Callable, policy: Policy = ALLOW_ALL) -> Any:
+        log_token = bind_log_route(self._log_route)
+        try:
+            yield from self._handle(environ, start_response, policy)
+        finally:
+            unbind_log_route(log_token)
+
+    def _handle(self, environ: dict[str, Any], start_response: Callable, policy: Policy) -> Any:
         max_payload_bytes = policy.cap_payload_bytes(self.max_payload_bytes)
         started_at = time.perf_counter()
         consumer_token = _consumer_ctx.set(None)
         attributes_token = begin_request_attributes()
-        trace_id, span_id, parent_span_id, trace_token = begin_request_trace(environ.get("HTTP_TRACEPARENT"))
+        trace_id, span_id, parent_span_id, trace_token = begin_request_trace(
+            environ.get("HTTP_TRACEPARENT"), self._span_recorder
+        )
 
         clean_path = _normalize_path(environ.get("PATH_INFO") or "/")
         query = environ.get("QUERY_STRING")
@@ -1415,6 +1460,7 @@ class ApiLensWSGIMiddleware:
             end_request_trace(trace_token)
             if self.capture_spans and keep_spans:
                 record_span(
+                    recorder=self._span_recorder,
                     stamp=span_stamp,
                     name=f"{ctx.method} {ctx.path}",
                     kind="server",

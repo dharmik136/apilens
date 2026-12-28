@@ -12,6 +12,8 @@ import contextvars
 import re
 import secrets
 import threading
+from collections.abc import Callable
+from typing import Any
 
 _TRACEPARENT_RE = re.compile(r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
 
@@ -39,6 +41,10 @@ class SpanBudget:
             return True
 
 
+# ``_RequestTrace.recorder`` of a trace opened without naming one.
+UNBOUND: Any = object()
+
+
 class _RequestTrace:
     """The trace of the request being handled; ``ended`` once its response is done.
 
@@ -48,9 +54,9 @@ class _RequestTrace:
     request. Marking the shared object ended hides it from those copies too.
     """
 
-    __slots__ = ("trace_id", "span_id", "budget", "ended", "deps", "sampled", "rate")
+    __slots__ = ("trace_id", "span_id", "budget", "ended", "deps", "sampled", "rate", "recorder")
 
-    def __init__(self, trace_id: str, span_id: str) -> None:
+    def __init__(self, trace_id: str, span_id: str, recorder: Any = UNBOUND) -> None:
         self.trace_id = trace_id
         self.span_id = span_id
         self.budget = SpanBudget()
@@ -65,12 +71,40 @@ class _RequestTrace:
         # apilens=r:<rate>``: the caller's when it sent one, else this
         # service's. None: no member is sent.
         self.rate: float | None = None
+        # Where this trace's spans go (``spans._SpanRecorder``): the recorder
+        # of the app handling the request, None when that app captures no
+        # spans, ``UNBOUND`` for the last configured one.
+        self.recorder = recorder
 
 
 _trace_ctx: contextvars.ContextVar[_RequestTrace | None] = contextvars.ContextVar(
     "apilens_trace_ctx",
     default=None,
 )
+
+
+# The app handling the current request (``log_handler._LogRoute``). It follows
+# the request like its trace does, and is also set for the requests that open
+# no trace (excluded paths, remotely disabled).
+_app_ctx: contextvars.ContextVar[Any] = contextvars.ContextVar("apilens_app", default=None)
+
+
+def current_app() -> Any:
+    """The app whose request this context belongs to (None outside one)."""
+    return _app_ctx.get()
+
+
+# Called with an app's client when one of its requests starts, before any of
+# the app runs (``otel``, once two apps share a tracer provider).
+request_listeners: list[Callable[[Any], None]] = []
+
+
+def notify_request(client: Any) -> None:
+    for listener in request_listeners:
+        try:
+            listener(client)
+        except Exception:
+            pass
 
 
 def _live_trace() -> _RequestTrace | None:
@@ -113,7 +147,9 @@ def generate_span_id() -> str:
     return secrets.token_hex(8)
 
 
-def begin_request_trace(traceparent: str | None) -> tuple[str, str, str, contextvars.Token]:
+def begin_request_trace(
+    traceparent: str | None, recorder: Any = UNBOUND
+) -> tuple[str, str, str, contextvars.Token]:
     """Resolve the trace context for an incoming request.
 
     Continues the caller's trace when a valid ``traceparent`` is present,
@@ -121,12 +157,13 @@ def begin_request_trace(traceparent: str | None) -> tuple[str, str, str, context
     parent_span_id, token)`` — parent_span_id is the caller's span ("" for a
     new trace), which stitches cross-service traces together. The token must
     be passed to :func:`end_request_trace` when the request finishes.
+    ``recorder`` is where the trace's spans go (``spans.current_recorder``).
     """
     parsed = parse_traceparent(traceparent)
     trace_id = parsed[0] if parsed else generate_trace_id()
     parent_span_id = parsed[1] if parsed else ""
     span_id = generate_span_id()
-    token = _trace_ctx.set(_RequestTrace(trace_id, span_id))
+    token = _trace_ctx.set(_RequestTrace(trace_id, span_id, recorder))
     return trace_id, span_id, parent_span_id, token
 
 

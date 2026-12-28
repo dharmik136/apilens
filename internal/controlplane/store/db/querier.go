@@ -25,7 +25,9 @@ type Querier interface {
 	// Cancels a queued or running export. No row means it already finished.
 	CancelRequestExport(ctx context.Context, id uuid.UUID) (RequestExport, error)
 	// The relay's batch: the oldest unprocessed rows, locked until its
-	// transaction ends.
+	// transaction ends. A row set aside is left out until its retry is due, and
+	// the later rows of its aggregate until it was applied, also while SKIP LOCKED
+	// passes over it because someone edits it.
 	ClaimPendingOutbox(ctx context.Context, batchSize int32) ([]ClaimPendingOutboxRow, error)
 	// Marks user as welcomed and returns their address and name, or no row when
 	// they already were (or are deleted): the welcome email goes out once.
@@ -405,6 +407,8 @@ type Querier interface {
 	// Every enabled check of an active app of an active project: what the job
 	// probes.
 	ListHealthChecksToRun(ctx context.Context) ([]ListHealthChecksToRunRow, error)
+	// Every pending row of an aggregate that has a row set aside.
+	ListHeldOutbox(ctx context.Context) ([]ListHeldOutboxRow, error)
 	// An Incident's Alerts, oldest first, with the app of the rule, health
 	// check or Detector that raised each (NULL once the rule is deleted).
 	ListIncidentAlerts(ctx context.Context, incidentID *uuid.UUID) ([]ListIncidentAlertsRow, error)
@@ -652,7 +656,7 @@ type Querier interface {
 	// transaction.
 	LockOrganizationBySlug(ctx context.Context, slug string) (Organization, error)
 	// Serialises relay passes across processes for the rest of the transaction,
-	// so rows are applied to SpiceDB strictly in id order.
+	// so the rows of one aggregate are applied to SpiceDB in id order.
 	LockOutboxRelay(ctx context.Context, lockKey int64) error
 	// A key of the project, row-locked for the rest of the transaction, with
 	// its creator (NULL when unknown or the account is deleted).
@@ -688,6 +692,8 @@ type Querier interface {
 	MarkAppFirstSeen(ctx context.Context, arg MarkAppFirstSeenParams) error
 	MarkIncidentCauseChecked(ctx context.Context, arg MarkIncidentCauseCheckedParams) error
 	MarkOutboxProcessed(ctx context.Context, id int64) error
+	// Marks rows processed whose changes the reconciler wrote from Postgres.
+	MarkOutboxSuperseded(ctx context.Context, ids []int64) error
 	// Archives the source app and records which app it was merged into.
 	MergeApp(ctx context.Context, arg MergeAppParams) error
 	// Incidents (ADR 0012, 0015): what a person responds to. Alerts (alert_events)
@@ -725,8 +731,11 @@ type Querier interface {
 	// at @domain (lower-case, no "@"): a colleague of someone at that domain.
 	OrganizationHasMemberAtDomain(ctx context.Context, arg OrganizationHasMemberAtDomainParams) (bool, error)
 	OrganizationSlugTaken(ctx context.Context, slug string) (bool, error)
-	// Age of the oldest unprocessed row, 0 when the outbox is drained.
-	OutboxLagSeconds(ctx context.Context) (float64, error)
+	// How far the relay is behind. lag is the age of the oldest unprocessed row
+	// the relay can still get to, 0 when there is none; rows set aside and the
+	// rows waiting behind them are counted apart, so one of them neither hides
+	// nor fakes a relay that stopped.
+	OutboxBacklog(ctx context.Context) (OutboxBacklogRow, error)
 	// Pausing and resuming ingest for a project (#792). The ingest edge reads
 	// projects.paused_at with the API key (GetActiveAPIKeyByHash).
 	// Pauses ingest for the active project; no row changes when it is already
@@ -869,6 +878,9 @@ type Querier interface {
 	SetIncidentSeverity(ctx context.Context, arg SetIncidentSeverityParams) error
 	// A person's title: generated titles never replace it afterwards.
 	SetIncidentTitle(ctx context.Context, arg SetIncidentTitleParams) (Incident, error)
+	// Sets a refused row aside: the relay retries it after 1, 2 and then every 4
+	// minutes. clock_timestamp, not now: a pass can outlast the wait.
+	SetOutboxAside(ctx context.Context, arg SetOutboxAsideParams) error
 	SetProjectDefaultAccess(ctx context.Context, arg SetProjectDefaultAccessParams) (string, error)
 	// Records that every step before step is done.
 	SetProjectPurgeStep(ctx context.Context, arg SetProjectPurgeStepParams) error

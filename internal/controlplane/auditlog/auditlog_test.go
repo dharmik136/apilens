@@ -17,7 +17,7 @@ type fakeChecker struct{ allow map[string]bool }
 func (f fakeChecker) CheckBulk(_ context.Context, items []authz.CheckItem) ([]bool, error) {
 	out := make([]bool, len(items))
 	for i, it := range items {
-		out[i] = it.Permission == authz.ProjectView && f.allow[it.Resource.Object.ID]
+		out[i] = it.Permission == authz.ProjectView && f.allow[it.Resource.ID]
 	}
 	return out, nil
 }

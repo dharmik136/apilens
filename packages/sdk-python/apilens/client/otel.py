@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
+import weakref
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
 from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 from opentelemetry.trace import SpanKind, StatusCode
 
@@ -16,6 +19,7 @@ from ._exception import MAX_EXCEPTION_MESSAGE, MAX_EXCEPTION_PAYLOAD, truncate_h
 from .client import ApiLensClient
 from .models import RequestRecord, SpanEvent, SpanRecord
 from .spans import env_spans_enabled
+from .trace import current_app, current_request_trace, request_listeners
 
 _HTTP_METHOD_KEYS = ("http.request.method", "http.method")
 _HTTP_PATH_KEYS = ("http.route", "url.path", "http.target")
@@ -263,6 +267,120 @@ class ApiLensSpanExporter(SpanExporter):
         self.client.flush_all()
 
 
+# Set on a live span: its ``_SpanOwner``.
+_OWNER_ATTR = "_apilens_owner"
+
+
+class _SpanOwner:
+    """The client whose app a span belongs to (None: not known). Shared by a
+    span and the spans below it that say nothing else, so an OTel server span
+    that starts before the request reaches the app's middleware settles it for
+    them all when it does."""
+
+    __slots__ = ("client", "server")
+
+    def __init__(self, client: Any, server: bool) -> None:
+        self.client = client
+        self.server = server
+
+
+def _current_client() -> Any:
+    """The client of the app whose request (or job) this context belongs to."""
+    app = current_app()
+    if app is not None:
+        return app.client
+    trace_ctx = current_request_trace()
+    return getattr(trace_ctx.recorder, "client", None) if trace_ctx is not None else None
+
+
+def _claim_server_span(client: Any) -> None:
+    """A request reached ``client``'s middleware: the server span around it,
+    if any, is that app's."""
+    owner = getattr(trace.get_current_span(), _OWNER_ATTR, None)
+    if owner is not None and owner.server and owner.client is None:
+        owner.client = client
+
+
+def _span_key(span: Any) -> tuple[int, int]:
+    context = span.get_span_context()
+    return context.trace_id, context.span_id
+
+
+class _SpanRouter(SpanProcessor):
+    """The one processor on a tracer provider: hands each span to the exporter
+    of the app it belongs to, never to two.
+
+    With one exporter installed everything goes to it. With several, a span
+    belongs to the app whose request or job it was started in, else to its
+    parent's app, else (nothing ties it to an app) to the exporter installed
+    first. A span known to belong to an app that installed no exporter here is
+    not exported."""
+
+    def __init__(self) -> None:
+        self._installs: tuple[tuple[ApiLensClient, SpanProcessor], ...] = ()
+        # ``on_end`` gets a copy of the span; this finds the live one.
+        self._live: weakref.WeakValueDictionary[tuple[int, int], Any] = weakref.WeakValueDictionary()
+
+    def installed(self, client: ApiLensClient) -> bool:
+        return any(c is client for c, _ in self._installs)
+
+    def add(self, client: ApiLensClient, processor: SpanProcessor) -> None:
+        self._installs = (*self._installs, (client, processor))
+        if len(self._installs) > 1 and _claim_server_span not in request_listeners:
+            request_listeners.append(_claim_server_span)
+
+    def on_start(self, span: Any, parent_context: Any = None) -> None:
+        if len(self._installs) < 2:
+            return
+        client = _current_client()
+        server = span.kind is SpanKind.SERVER
+        owner = None
+        if client is None and not server:
+            owner = getattr(trace.get_current_span(parent_context), _OWNER_ATTR, None)
+        setattr(span, _OWNER_ATTR, owner or _SpanOwner(client, server))
+        self._live[_span_key(span)] = span
+
+    def on_end(self, span: ReadableSpan) -> None:
+        installs = self._installs
+        if len(installs) == 1:
+            installs[0][1].on_end(span)
+            return
+        owner = getattr(self._live.pop(_span_key(span), None), _OWNER_ATTR, None)
+        processor = self._processor_of(owner.client if owner is not None else None)
+        if processor is not None:
+            processor.on_end(span)
+
+    def _processor_of(self, client: Any) -> SpanProcessor | None:
+        installs = self._installs
+        if client is None:
+            return installs[0][1]
+        for installed, processor in installs:
+            if installed is client:
+                return processor
+        # Another client object of the same project.
+        config = getattr(client, "config", None)
+        key = getattr(config, "api_key", "")
+        for installed, processor in installs:
+            if key and key == installed.config.api_key and config.base_url == installed.config.base_url:
+                return processor
+        return None
+
+    def shutdown(self) -> None:
+        for _, processor in self._installs:
+            processor.shutdown()
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        deadline = time.monotonic() + timeout_millis / 1000.0
+        flushed = True
+        for _, processor in self._installs:
+            left = max(0, int((deadline - time.monotonic()) * 1000))
+            flushed = processor.force_flush(left) is not False and flushed
+        return flushed
+
+
+_install_lock = threading.Lock()
+
+
 def install_apilens_exporter(
     client: ApiLensClient,
     *,
@@ -273,6 +391,13 @@ def install_apilens_exporter(
     capture_client_ip: bool = False,
     capture_user_agent: bool = True,
 ) -> TracerProvider:
+    """Export the spans of ``tracer_provider`` (default: the global one) to
+    ``client``. A repeated install by the same client changes nothing.
+
+    Several apps may install on one provider: each span then goes to one app,
+    the one whose request it belongs to, which needs an APILens middleware on
+    each app. Spans outside any request go to the client installed first; give
+    each app its own ``TracerProvider`` to keep those apart too."""
     provider = tracer_provider
 
     if provider is None:
@@ -289,17 +414,23 @@ def install_apilens_exporter(
             provider = TracerProvider(resource=resource)
             trace.set_tracer_provider(provider)
 
-    if getattr(provider, "_apilens_exporter_installed", False):
-        return provider
-
-    exporter = ApiLensSpanExporter(
-        client,
-        app_id=app_id,
-        environment=environment,
-        service_name=service_name,
-        capture_client_ip=capture_client_ip,
-        capture_user_agent=capture_user_agent,
-    )
-    provider.add_span_processor(BatchSpanProcessor(exporter))
-    setattr(provider, "_apilens_exporter_installed", True)
+    with _install_lock:
+        router = getattr(provider, "_apilens_span_router", None)
+        if router is not None and router.installed(client):
+            return provider
+        exporter = ApiLensSpanExporter(
+            client,
+            app_id=app_id,
+            environment=environment,
+            service_name=service_name,
+            capture_client_ip=capture_client_ip,
+            capture_user_agent=capture_user_agent,
+        )
+        if router is None:
+            router = _SpanRouter()
+            router.add(client, BatchSpanProcessor(exporter))
+            provider.add_span_processor(router)
+            setattr(provider, "_apilens_span_router", router)
+        else:
+            router.add(client, BatchSpanProcessor(exporter))
     return provider

@@ -113,7 +113,6 @@ If you loaded images tagged `0.1.0-dev` into your nodes yourself, set both tags 
 | `web.*` | enabled | Web UI (`apps/ui`) |
 | `web.apiUrl` | `identity` Service if enabled, else `ingress.ingestRole` Service | `APILENS_API_URL`: backend base URL the UI server calls |
 | `web.publicUrl` | from `ingress.webHost` | `APILENS_PUBLIC_URL`: origin users open the dashboard at; set it when not using the chart's ingress |
-| `ai.*` | disabled | Python AI/ML service (M4) |
 | `ingress.*` | disabled | `ingestHost` routes to the `ingress.ingestRole` Service (and `/api/v1/auth` to the `identity` Service when that role is enabled); `webHost` routes to the dashboard |
 | `podDisruptionBudget` | `maxUnavailable: 1` | Created for roles with more than 1 replica, or with an HPA |
 | `defaultTopologySpread` | `true` | Best-effort spread of pods across zones and nodes |

@@ -15,11 +15,6 @@ import "github.com/apilens/apilens/internal/ingest/fingerprint"
 
 // The grouping SQL lives in internal/ingest/fingerprint, next to its Go twin that
 // ingest runs; the read-time grouping here and the stored Fingerprints agree.
-var (
-	exceptionTypeSQL  = fingerprint.TypeSQL
-	exceptionFrameSQL = fingerprint.FrameSQL
-	exceptionKeySQL   = fingerprint.KeySQL
-)
 
 // exceptionRowsSQL selects the api_logs rows matching where with their
 // exception type (exc_type), top in-app frame (exc_frame) and fingerprint

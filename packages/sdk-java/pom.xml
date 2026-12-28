@@ -43,11 +43,26 @@
     <jackson.version>2.18.12</jackson.version>
     <spring.boot.version>3.5.16</spring.boot.version>
     <junit.version>5.11.4</junit.version>
-    <micrometer.version>1.15.0</micrometer.version>
+    <micrometer.version>1.15.12</micrometer.version>
     <logback.version>1.5.34</logback.version>
-    <log4j2.version>2.24.3</log4j2.version>
+    <log4j2.version>2.25.5</log4j2.version>
+    <netty.version>4.1.137.Final</netty.version>
     <maven.compiler.release>${java.version}</maven.compiler.release>
   </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <!-- Test scope only: Netty comes with reactor-netty-http, whose 1.2 line still pins a
+           version with known vulnerabilities. Drop this once it requires a fixed one. -->
+      <dependency>
+        <groupId>io.netty</groupId>
+        <artifactId>netty-bom</artifactId>
+        <version>${netty.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
 
   <dependencies>
     <dependency>
@@ -141,7 +156,7 @@
     <dependency>
       <groupId>io.projectreactor.netty</groupId>
       <artifactId>reactor-netty-http</artifactId>
-      <version>1.2.12</version>
+      <version>1.2.18</version>
       <scope>test</scope>
     </dependency>
     <dependency>

@@ -17,6 +17,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/authz"
 	"github.com/apilens/apilens/internal/controlplane/usercontext"
 	"github.com/apilens/apilens/internal/testutil"
+	"github.com/apilens/apilens/internal/testutil/race"
 )
 
 // countingChecker counts the SpiceDB round trips the context makes.
@@ -316,7 +317,9 @@ func TestUserContextRestrictedProject(t *testing.T) {
 // TestUserContextLatency: 10 organizations × 10 projects (2 environments
 // each) answer in under 50 ms, capabilities included. The read is four
 // indexed queries and one SpiceDB CheckBulk whatever the counts; the best of
-// a few runs is measured so a busy CI box does not flake.
+// a few runs is measured so a busy CI box does not flake. The race detector
+// slows the read down, so the time is only judged without it (CI runs this
+// test once more that way).
 func TestUserContextLatency(t *testing.T) {
 	f, checker := setupContext(t)
 	user := f.user(t, "ctx-load@example.com")
@@ -387,7 +390,7 @@ func TestUserContextLatency(t *testing.T) {
 	if n := checker.calls.Load() - before; n != 5 {
 		t.Fatalf("CheckBulk calls for 5 contexts = %d, want 5", n)
 	}
-	if best >= 50*time.Millisecond {
+	if !race.Enabled && best >= 50*time.Millisecond {
 		t.Fatalf("context took %s, want < 50ms", best)
 	}
 }

@@ -26,7 +26,7 @@ var samples = map[string]map[string]any{
 		"device": "Chrome on macOS", "method": "Passkey", "location": "Mumbai, India",
 		"ip": "203.0.113.24", "time": "2026-12-10T14:58:00Z",
 	},
-	"invitation": {
+	"invitation": { //nolint:gosec // sample data, not a credential
 		"org": "Acme <Labs>", "inviter": "Amit Shah", "inviter_email": "amit@acme.dev", "role": "member",
 		"token": "inv_9f8e7d", "expires_at": "2026-12-17T14:58:00Z", "email": "neel@acme.dev",
 		"projects": []any{map[string]any{"name": "payments-api", "role": "editor"}},

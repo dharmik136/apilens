@@ -149,7 +149,7 @@ main() {
 	esac
 
 	# Run from a checkout: use it. Otherwise download the source.
-	here=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
+	here=$(cd "$(dirname "$0")" 2>/dev/null && pwd) || here=""
 	if [ -n "$here" ] && [ -f "$here/compose/compose.yaml" ] && [ -f "$here/docker/Dockerfile" ]; then
 		root=$(cd "$here/.." && pwd)
 		say "Using the checkout at $root"

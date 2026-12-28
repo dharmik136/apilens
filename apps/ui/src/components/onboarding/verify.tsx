@@ -124,6 +124,9 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
 
   const view = verifyView(problem, wait);
   const locked = view.locked;
+  // Only signing in: identity refuses a sign-up for an address that has an account, so no passkey
+  // can belong to this one yet. The offer after the code (K10) does not depend on it.
+  const passkeyWay = passkeys && resendIntent(flow) === "signin";
   // A wrong code stays in the boxes while they shake; it is not ready to send again.
   const ready = code.length === 6 && !sending && view.primary === "verify" && view.enabled;
 
@@ -331,7 +334,7 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
         actions={<QuietAction onClick={() => setWays(null)}>Back</QuietAction>}
       >
         <ObWays>
-          {verifyWays(ways, { email, resendIn: left, passkeys }).map((w) =>
+          {verifyWays(ways, { email, resendIn: left, passkeys: passkeyWay }).map((w) =>
             w.key === "email" ? (
               <ObWay key={w.key} icon="user" label={w.label} hint={w.hint} href={changeHref} />
             ) : (
@@ -382,7 +385,7 @@ export function Verify({ invite }: { invite?: InviteJoin } = {}) {
               )}
             </BusyButton>
           )}
-          {passkeys ? (
+          {passkeyWay ? (
             // K8: one visible way to the account's passkey on another device or this one.
             <button
               type="button"

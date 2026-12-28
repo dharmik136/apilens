@@ -5,9 +5,11 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import java.util.regex.Matcher;
@@ -44,6 +46,10 @@ public final class TraceContext {
   // filter decided on counts as kept at rate 1.
   private volatile double sampleRate = 1.0;
   private volatile boolean sampled = true;
+  // The client of the app this trace's request is captured by, and the clients of every app the
+  // request passes through (one, unless two capture the same request).
+  private volatile ApiLensClient client;
+  private volatile Set<ApiLensClient> clients = Set.of();
   private static final Pattern RATE = Pattern.compile("^(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?$");
   private static final String TRACESTATE_KEY = "apilens";
 
@@ -67,6 +73,56 @@ public final class TraceContext {
   public static TraceContext current() {
     TraceContext value = CURRENT.get();
     return value == null ? new TraceContext("", "", "") : value;
+  }
+
+  /**
+   * Marks the current thread's work as part of a request {@code client}'s app handles without
+   * capturing it (excluded, or capture is off), so other clients in the JVM do not ship its logs.
+   * It has no trace ids; a trace that is already current stays current.
+   */
+  public static Scope enterUncaptured(ApiLensClient client) {
+    TraceContext current = CURRENT.get();
+    TraceContext context = current == null ? new TraceContext("", "", "") : current;
+    context.join(client);
+    return context.makeCurrent();
+  }
+
+  /**
+   * Binds this trace to the client that captures its request. The framework filters call it
+   * before the request is handled.
+   */
+  public void capturedBy(ApiLensClient client) {
+    this.client = client;
+    join(client);
+  }
+
+  /** The client that captures this trace's request, or {@code fallback} when none is bound. */
+  public ApiLensClient clientOr(ApiLensClient fallback) {
+    ApiLensClient bound = client;
+    return bound == null ? fallback : bound;
+  }
+
+  /**
+   * Whether {@code client} may ship what happens under this context: false only inside a request
+   * that another client's app handles.
+   */
+  public boolean belongsTo(ApiLensClient client) {
+    Set<ApiLensClient> bound = clients;
+    return bound.isEmpty() || bound.contains(client);
+  }
+
+  /** Adds {@code client}; one whose filter wraps this request on the same thread is kept too. */
+  private void join(ApiLensClient client) {
+    if (client == null) {
+      return;
+    }
+    Set<ApiLensClient> joined = new HashSet<>(clients);
+    TraceContext outer = CURRENT.get();
+    if (outer != null) {
+      joined.addAll(outer.clients);
+    }
+    joined.add(client);
+    clients = Set.copyOf(joined);
   }
 
   public Scope makeCurrent() {

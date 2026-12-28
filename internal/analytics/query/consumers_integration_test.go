@@ -421,7 +421,7 @@ func TestConsumers(t *testing.T) {
 			t.Fatalf("theirs sort=%s top value = %v", sort, v)
 		}
 	}
-	if code := get(theirs.ReadKey, "/api/v1/consumer-groups?range=1h", &groups); code != http.StatusOK || groups.Total != 1 || groups.Groups[0].split.Requests != 1 {
+	if code := get(theirs.ReadKey, "/api/v1/consumer-groups?range=1h", &groups); code != http.StatusOK || groups.Total != 1 || groups.Groups[0].Requests != 1 {
 		t.Fatalf("their groups: %d %+v", code, groups)
 	}
 
@@ -437,7 +437,7 @@ func TestConsumers(t *testing.T) {
 		t.Fatalf("detail summary = %+v, points %d", d.Summary, len(d.Points))
 	}
 	if len(d.TopEndpoints) != 2 || d.TopEndpoints[0].Path != "/orders" || d.TopEndpoints[0].split != (split{3, 2, 0, 1}) ||
-		d.TopEndpoints[1].Method != "POST" || d.TopEndpoints[1].Path != "/login" {
+		d.TopEndpoints[1].Method != http.MethodPost || d.TopEndpoints[1].Path != "/login" {
 		t.Fatalf("detail top endpoints = %+v", d.TopEndpoints)
 	}
 	if len(d.RecentRequests) != 4 || d.RecentRequests[0].ID == "" || len(d.RecentErrors) != 1 || d.RecentErrors[0].StatusCode != http.StatusInternalServerError {

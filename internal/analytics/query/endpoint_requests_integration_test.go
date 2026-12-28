@@ -181,7 +181,7 @@ func TestEndpointRequests(t *testing.T) {
 
 	// Rollup path: GET /orders/{id} in all environments of my project only.
 	out := check("all", endpointURL("GET", tmpl, "range=1h"), split{7, 5, 1, 1}, "alice", "bob", "carol")
-	if out.Method != "GET" || out.Path != tmpl || out.BucketSeconds != 60 || len(out.Points) != 60 {
+	if out.Method != http.MethodGet || out.Path != tmpl || out.BucketSeconds != 60 || len(out.Points) != 60 {
 		t.Fatalf("all: method=%q path=%q bucket=%d points=%d", out.Method, out.Path, out.BucketSeconds, len(out.Points))
 	}
 	// The oldest matching row is 6 minutes old, so the rate divides by the

@@ -368,13 +368,13 @@ func newTrustHarness(t *testing.T, allowed bool) (*exchangeHarness, *fakeTrust) 
 }
 
 func TestTwoFactorExchangeTrustsBrowser(t *testing.T) {
-	h, trust := newTrustHarness(t, true)
+	h, _ := newTrustHarness(t, true)
 	status, body := h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "123456", "trust_browser": true})
 	if status != http.StatusOK || body["trusted_browser_token"] != "browser" || body["trusted_browser_expires_at"] != "2026-12-04T12:00:00Z" {
 		t.Fatalf("exchange: %d %v", status, body)
 	}
 	// Not asked: not trusted.
-	h, trust = newTrustHarness(t, true)
+	h, trust := newTrustHarness(t, true)
 	if _, body := h.exchange(t, map[string]any{"pre_auth_token": "pre", "code": "123456"}); body["trusted_browser_token"] != nil || trust.issued != 0 {
 		t.Fatalf("unasked trust: %v", body)
 	}

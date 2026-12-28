@@ -131,8 +131,6 @@ type request struct {
 	durationMs                                                    float64
 }
 
-func (q request) endpoint() string { return q.method + " " + q.path }
-
 func (q request) end() time.Time {
 	return q.at.Add(time.Duration(q.durationMs * float64(time.Millisecond)))
 }

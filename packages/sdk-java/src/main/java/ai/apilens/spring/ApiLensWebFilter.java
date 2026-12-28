@@ -208,7 +208,7 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
   public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
     ServerHttpRequest request = exchange.getRequest();
     if (shouldNotFilter(request)) {
-      return chain.filter(exchange);
+      return client == null ? chain.filter(exchange) : underClient(Mono.defer(() -> chain.filter(exchange)));
     }
     // The remote policy is read once, so one request is captured under one policy. It can only
     // narrow the local options (see RemotePolicy).
@@ -219,6 +219,7 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
     // caller's root decided at when it sent one (tracestate apilens=r:), else the local
     // sampleRate. The remote sample rate caps it, as part of the same decision.
     TraceContext trace = TraceContext.begin(request.getHeaders().getFirst("traceparent"));
+    trace.capturedBy(client);
     Double incomingRate = options.continueTraceSampling()
         ? TraceContext.parseTracestateRate(request.getHeaders().getFirst("tracestate"))
         : null;
@@ -244,7 +245,7 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
         .build();
     AtomicReference<Throwable> failure = new AtomicReference<>();
 
-    return Mono.defer(() -> {
+    return underClient(Mono.defer(() -> {
           // Covers the synchronous part of the chain; the attribute and the Reactor context
           // carry the trace across threads.
           try (TraceContext.Scope ignored = trace.makeCurrent()) {
@@ -260,7 +261,20 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
             LOGGER.log(Level.WARNING, "Error while logging request in API Lens WebFlux filter", ex);
           }
         })
-        .contextWrite(context -> context.put(TraceContext.class, trace));
+        .contextWrite(context -> context.put(TraceContext.class, trace)));
+  }
+
+  /**
+   * {@code request} with the work it does while it is subscribed to, which is where a handler
+   * usually runs, marked as this client's: other clients in the JVM then do not ship the logs
+   * written there. Work a handler moves to another thread is not marked.
+   */
+  private Mono<Void> underClient(Mono<Void> request) {
+    return Mono.fromDirect(subscriber -> {
+      try (TraceContext.Scope ignored = TraceContext.enterUncaptured(client)) {
+        request.subscribe(subscriber);
+      }
+    });
   }
 
   private void capture(

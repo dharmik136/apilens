@@ -125,7 +125,7 @@ func TestEndpointsListDiscoveredRoutes(t *testing.T) {
 	if e := got[0]; e.Path != "/orders/{id}" || e.Requests != 3 || e.ServerErrors != 1 || e.DiscoveredOnly {
 		t.Errorf("traffic endpoint = %+v", e)
 	}
-	if e := got[1]; e.Method != "POST" || e.Path != "/orders" || !e.DiscoveredOnly ||
+	if e := got[1]; e.Method != http.MethodPost || e.Path != "/orders" || !e.DiscoveredOnly ||
 		e.Requests != 0 || e.ServerErrors != 0 || e.ErrorRate != 0 || e.P95Ms != 0 || e.Apdex != nil {
 		t.Errorf("zero-traffic endpoint = %+v, want zeros and discovered_only", e)
 	}

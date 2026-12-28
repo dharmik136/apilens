@@ -15,7 +15,6 @@ body:
         - Ingest (edge / OTLP)
         - Dashboard (web)
         - API / control plane
-        - AI service
         - Python SDK
         - TypeScript SDK
         - Java SDK

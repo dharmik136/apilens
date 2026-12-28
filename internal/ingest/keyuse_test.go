@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"testing"
@@ -24,7 +25,7 @@ func TestKeyUse(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := &Edge{cfg: config.IngestConfig{RecordKeyIP: tc.recordIP}}
-			r := httptest.NewRequest("POST", "/v1/requests", nil)
+			r := httptest.NewRequest(http.MethodPost, "/v1/requests", nil)
 			r.RemoteAddr = tc.peer
 			r.Header.Set("User-Agent", tc.ua)
 			if tc.ua == "" {

@@ -446,6 +446,10 @@ outside a request are shipped too, without a trace id. The SDK's own `apilens`
 loggers are ignored, and an exception the middleware already reports is not
 sent twice.
 
+With several instrumented apps in one process, a log written during a request
+goes to the app that handles it, with that app's `capture_logs` level; a log
+written outside a request goes to the app configured last.
+
 ```python
 try:
     charge(order)
@@ -1231,6 +1235,12 @@ latency and errors can be split per instance next to its resources.
 - **Containers.** Every worker of a container sends the same `container`
   numbers with its `container_id`; APILens keeps one series per container and
   never adds the workers' RSS together.
+- **Several apps in one process.** Resources describe the process, so each
+  app's client reports all of it, including every database pool with its
+  database name or Django alias. The SDK cannot tell which app a pool belongs
+  to. If the apps report to projects that must not see each other's pools, turn
+  sampling off for them (`capture_resources=False`) or run them in separate
+  processes.
 - **Process list privacy.** Only `/proc/<pid>/stat`, `comm` and `cgroup` are
   read: never `cmdline`, `environ` or `cwd`, so a `--password=...` argument
   never leaves the host. Only processes in the SDK's own cgroup are listed,
@@ -1487,6 +1497,15 @@ install_apilens_exporter(
 
 The exporter reads standard HTTP semantic-convention attributes, so no
 API-Lens-specific span attributes are required.
+
+Several apps in one process can install their own exporter on a shared tracer
+provider. Each span is sent to one app: the one whose request (or job) it
+belongs to, which the API Lens middleware on each app tells the exporter. Spans
+that belong to no request, or to an app without the middleware, go to the client
+installed first. To keep those apart too, give each app its own
+`TracerProvider` and pass it as `tracer_provider=`. Once two apps share a
+provider, the request spans of a third app with another API key and no exporter
+of its own are not exported.
 
 ---
 

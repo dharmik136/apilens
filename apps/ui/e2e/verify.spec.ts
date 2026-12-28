@@ -1,6 +1,7 @@
 // `/verify` against the real stack (#315): sign up, read the emailed code from the dev Mailpit
 // API, then submit it. Addresses are unique @example.com ones; nothing is ever sent for real.
 import { type Page, expect, test } from "@playwright/test";
+import { codeInMail } from "./mailpit";
 
 const MAILPIT = (process.env.APILENS_E2E_MAILPIT_URL ?? "http://localhost:8025").replace(/\/$/, "");
 
@@ -25,9 +26,7 @@ async function codeFor(to: string, nth = 1): Promise<string> {
     .poll(async () => (messages = await inbox(to)).length, { message: `email #${nth} to ${to}`, timeout: 15_000 })
     .toBeGreaterThanOrEqual(nth);
   const newest = [...messages].sort((a, b) => b.Created.localeCompare(a.Created))[0];
-  const code = newest.Subject.match(/\b(\d{6})\b/)?.[1];
-  if (!code) throw new Error(`no code in subject: ${newest.Subject}`);
-  return code;
+  return codeInMail(newest.ID);
 }
 
 /** A 6-digit code that is not `code`. */
@@ -37,14 +36,23 @@ const address = (tag: string) => `e2e-verify-${tag}-${Date.now()}-${Math.floor(M
 
 async function signUp(page: Page, email: string) {
   await page.goto("/sign-up");
+  await page.getByLabel("First name").fill("Vera");
+  await page.getByLabel("Last name").fill("Fied");
   await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email", exact: true }).click();
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(page).toHaveURL(/\/verify\?/);
   await expect(page.getByText(email)).toBeVisible();
 }
 
 const codeInput = (page: Page) => page.getByLabel("6-digit code");
 const problem = (page: Page) => page.locator("#verify-problem");
+
+/** Signed in: the one-time passkey offer, then Welcome, since a new account has no organization. */
+async function landsOnWelcome(page: Page) {
+  await expect(page.getByRole("heading", { name: "Sign in faster next time" })).toBeVisible();
+  await page.getByRole("button", { name: "Not now" }).click();
+  await expect(page).toHaveURL(/\/onboarding\/welcome$/);
+}
 
 test("signs up with the emailed code, counting wrong guesses", async ({ page }) => {
   const email = address("ok");
@@ -57,7 +65,7 @@ test("signs up with the emailed code, counting wrong guesses", async ({ page }) 
   await expect(codeInput(page)).toHaveValue("");
 
   await codeInput(page).fill(code);
-  await expect(page).toHaveURL(/\/onboarding\/about$/);
+  await landsOnWelcome(page);
 });
 
 test("locks after five wrong codes, then resends after the server's cooldown", async ({ page }) => {
@@ -67,27 +75,28 @@ test("locks after five wrong codes, then resends after the server's cooldown", a
   const first = await codeFor(email);
 
   // The countdown starts from the server's retry_after (30 s resend cooldown).
-  const resend = page.getByRole("button", { name: /Resend/ });
-  await expect(resend).toBeDisabled();
-  await expect(resend).toHaveText(/Resend in 0:[0-3]\d/);
+  await expect(page.getByText(/^Resend in 0:[0-3]\d$/)).toBeVisible();
 
   for (let left = 4; left >= 1; left--) {
     await codeInput(page).fill(wrongFor(first));
-    await expect(problem(page)).toHaveText(`Wrong code. ${left} ${left === 1 ? "attempt" : "attempts"} left.`);
+    await expect(problem(page)).toContainText(`Wrong code. ${left} ${left === 1 ? "attempt" : "attempts"} left.`);
+    // The boxes shake, then clear; digits typed before that are ignored.
+    await expect(codeInput(page)).toHaveValue("");
   }
   await codeInput(page).fill(wrongFor(first));
-  await expect(problem(page)).toContainText("Too many wrong codes. Send a new one to continue.");
+  await expect(problem(page)).toHaveText("Too many wrong codes. Send a new one to continue.");
   await expect(codeInput(page)).toBeDisabled();
 
-  await expect(resend).toHaveText("Resend code", { timeout: 40_000 });
+  // Locked, the only way on is a new code, once the cooldown is over.
+  const resend = page.getByRole("button", { name: "Send a new code", exact: true });
+  await expect(resend).toBeEnabled({ timeout: 40_000 });
   await resend.click();
-  await expect(page.getByText("We sent a new code to")).toBeVisible();
-  await expect(resend).toBeDisabled();
+  await expect(page.getByText("New code sent. Check your inbox.")).toBeVisible();
   await expect(codeInput(page)).toBeEnabled();
 
   const second = await codeFor(email, 2);
   await codeInput(page).fill(second);
-  await expect(page).toHaveURL(/\/onboarding\/about$/);
+  await landsOnWelcome(page);
 });
 
 test("without an email goes back to sign-in", async ({ page }) => {

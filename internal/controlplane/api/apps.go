@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -168,7 +169,7 @@ func (a *Apps) Register(api huma.API) {
 		Description: "Brings back an archived, merged or deleted app. A merged app's slug stops routing to the app it was merged into. " +
 			"Restoring a deleted app whose slug a newer app took answers `slug_taken` (409). Audited as `app.restored`. " + write + hidden,
 		Tags: tags, Security: security,
-	}, append(codes, identity.CodeSlugTaken)...), a.restore)
+	}, slices.Concat(codes, []identity.ErrCode{identity.CodeSlugTaken})...), a.restore)
 
 	huma.Register(api, identity.Operation(api, huma.Operation{
 		OperationID: "acknowledge-app", Method: http.MethodPost, Path: AppAcknowledgePath, DefaultStatus: http.StatusNoContent, Summary: "Keep a new app",

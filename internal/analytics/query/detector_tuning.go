@@ -278,7 +278,7 @@ func (s *Service) createDetectorExclusion(ctx context.Context, in *createDetecto
 		}
 	case "endpoint", "status_code":
 		latency := in.Detector == string(detect.LatencyRegression)
-		if in.Detector != string(detect.ErrorBurn) && in.Detector != string(detect.ClientErrorBurst) && !(latency && b.Kind == "endpoint") {
+		if in.Detector != string(detect.ErrorBurn) && in.Detector != string(detect.ClientErrorBurst) && (!latency || b.Kind != "endpoint") {
 			return nil, huma.Error422UnprocessableEntity("only Error burn and Client error burst judge status codes, and only they and Latency regression judge endpoints")
 		}
 		if b.Kind == "endpoint" {

@@ -194,27 +194,31 @@ public final class ApiLensJdbcTracing {
         }
         ended = true;
       }
+      // A data source or HTTP client shared by two apps is traced by one of them; the span still
+      // belongs to the app whose request made the call.
+      ApiLensClient app = trace.clientOr(client);
+      boolean own = app == client;
       double elapsedMs = Math.max((System.nanoTime() - startedNanos) / 1_000_000.0, 0.0);
       String name = Strings.firstNonBlank(statement, (system + " " + operation).trim());
       if (name.length() > MAX_NAME_CHARS) {
         name = name.substring(0, MAX_NAME_CHARS);
       }
-      if (client.config().captureDependencies()) {
+      if (app.config().captureDependencies()) {
         trace.recordDependency("db", system, database, operation, elapsedMs, error != null);
       }
       SpanRecord.Builder span = SpanRecord.builder()
           .timestamp(startedAt)
-          .environment(Strings.firstNonBlank(environment, client.config().environment()))
+          .environment(Strings.firstNonBlank(own ? environment : "", app.config().environment()))
           .traceId(trace.traceId())
           .spanId(spanId)
           .parentSpanId(trace.spanId())
           .name(name)
           .kind("db")
-          .serviceName(Strings.firstNonBlank(serviceName, client.config().appId()))
+          .serviceName(Strings.firstNonBlank(own ? serviceName : "", app.config().appId()))
           .durationMs(elapsedMs)
           .status(error != null ? "error" : "ok")
-          .projectSlug(client.config().projectSlug())
-          .appId(client.config().appId())
+          .projectSlug(app.config().projectSlug())
+          .appId(app.config().appId())
           .attribute("db.system", system);
       if (!database.isEmpty()) {
         span.attribute("db.name", database);

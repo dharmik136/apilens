@@ -47,8 +47,8 @@ publish fixes as GitHub Security Advisories and request CVEs where applicable.
 ## Scope
 
 In scope: the code in this repository — the Go binary (`cmd/`, `internal/`),
-the web dashboard, the AI service, the SDKs, the container images we publish
-and the deployment manifests in `deploy/`.
+the web dashboard, the SDKs, the container images we publish and the
+deployment manifests in `deploy/`.
 
 Out of scope: denial-of-service via volumetric traffic, findings that require a
 compromised host or privileged access you were already given, reports from

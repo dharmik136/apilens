@@ -129,10 +129,10 @@ def start_db_span(system: str, statement: Any, target: Any = "") -> _DbSpan | No
     recorded (db spans off, no request in flight, or an outer layer already
     records this statement). ``target`` is the database name when the driver
     knows it. Pass the result to :func:`finish_db_span`."""
-    if not _enabled or _spans._recorder is None:
+    if not _enabled:
         return None
     trace_id = current_trace_id()
-    if not trace_id or _in_db_span.get() == trace_id:
+    if not trace_id or _in_db_span.get() == trace_id or _spans.current_recorder() is None:
         return None
     system = system or "other_sql"
     try:

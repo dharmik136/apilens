@@ -66,7 +66,7 @@ func (p *Pruner) Prune(ctx context.Context) (int64, error) {
 	}
 	var total int64
 	for {
-		n, err := p.q.DeleteAuditEventsBefore(ctx, db.DeleteAuditEventsBeforeParams{Cutoff: cutoff, BatchSize: int32(p.opts.Batch)})
+		n, err := p.q.DeleteAuditEventsBefore(ctx, db.DeleteAuditEventsBeforeParams{Cutoff: cutoff, BatchSize: int32(p.opts.Batch)}) //nolint:gosec // a batch size set in code
 		total += n
 		if err != nil {
 			return total, fmt.Errorf("audit: delete events before %s: %w", cutoff.Format(time.RFC3339), err)

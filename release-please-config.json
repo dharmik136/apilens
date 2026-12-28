@@ -64,6 +64,7 @@
       "release-type": "maven",
       "component": "sdk-java",
       "extra-files": [
+        { "type": "generic", "path": "src/main/java/ai/apilens/ApiLensVersion.java" },
         { "type": "json", "path": "/internal/analytics/query/sdk_latest.json", "jsonpath": "$['apilens-java-sdk']" }
       ]
     }

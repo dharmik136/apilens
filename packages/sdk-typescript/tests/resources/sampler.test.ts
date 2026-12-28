@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import "../../src/node.js";
-import { ApiLensClient } from "../../src/client.js";
+import { ApiLensClient, SDK_VERSION } from "../../src/client.js";
 import { parseResourcesPolicy } from "../../src/policy.js";
 import { ResourceSampler } from "../../src/resources/sampler.js";
 import type { Collector, ResourcesBlock, SampleContext } from "../../src/resources/types.js";
@@ -403,6 +403,7 @@ describe("real processes", () => {
       format: "esm",
       platform: "node",
       outfile: bundle,
+      define: { __SDK_VERSION__: JSON.stringify(SDK_VERSION) },
       logLevel: "silent",
     });
   });

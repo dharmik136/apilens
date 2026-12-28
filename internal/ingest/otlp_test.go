@@ -201,7 +201,7 @@ func TestOTLPSpanEventsLinksStatusAndExceptionLog(t *testing.T) {
 	l := sink.logs[0]
 	if l.LoggerName != "apilens.exception" || l.Level != "ERROR" || l.TraceID != s.TraceID || l.SpanID != s.SpanID ||
 		l.Message != "ValueError: card declined token=[redacted]" || l.EndpointMethod != "POST" || l.EndpointPath != "/charge" ||
-		l.StatusCode != 500 || l.Environment != "staging" || l.Release != "1.4.0" || l.AppID != testApp ||
+		l.StatusCode != http.StatusInternalServerError || l.Environment != "staging" || l.Release != "1.4.0" || l.AppID != testApp ||
 		!l.Timestamp.Equal(ex.Time) {
 		t.Errorf("exception log = %+v", l)
 	}

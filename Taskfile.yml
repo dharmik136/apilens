@@ -121,11 +121,15 @@ tasks:
     desc: Go unit tests
     cmds:
       - go test -race -count=1 ./...
+      # Timing budgets do not hold under the race detector.
+      - go test -count=1 -run '^TestRedactRequest16KBUnderOneMillisecond$' ./internal/ingest/
 
   test:integration:
     desc: Go integration tests against real Postgres/ClickHouse/Valkey (needs Docker)
     cmds:
       - go test -race -count=1 -p 1 -timeout 30m -tags=integration ./internal/...
+      # Timing budgets do not hold under the race detector.
+      - go test -count=1 -tags=integration -run '^TestUserContextLatency$' ./internal/controlplane/api/
 
   test:acceptance:
     desc: The disk-full acceptance replay, about 60 hours replayed minute by minute (10+ min, needs Docker)
@@ -183,7 +187,7 @@ tasks:
       - go run ./cmd/apilens -target=all
 
   dev:
-    desc: Datastores + hot-reloading backend + web + AI (mprocs)
+    desc: Datastores + hot-reloading backend + web (mprocs)
     cmds:
       - pnpm exec mprocs
 
