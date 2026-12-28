@@ -361,7 +361,7 @@ test("filters from a deep link, edits them in the bar and keeps them in the URL"
   expect(search(page)).toBe(before);
   await bar(page).fill("4XX, 5xx");
   await bar(page).press("Enter");
-  await expectConditions(page, ["method:eq:POST", "status:eq:4xx,5xx"]);
+  await expectConditions(page, ["method:eq:POST", "status:eq:4xx", "status:eq:5xx"]);
   await expect(legend(page).getByRole("button", { name: /^Warning/ })).toHaveAttribute("aria-pressed", "true");
   expect(new URL(page.url()).searchParams.get("range")).toBe("6h");
 
@@ -369,7 +369,7 @@ test("filters from a deep link, edits them in the bar and keeps them in the URL"
   await page.keyboard.press("Escape");
   await facets(page).getByText("GET", { exact: true }).hover();
   await facets(page).getByRole("button", { name: "Only GET" }).click();
-  await expectConditions(page, ["method:eq:GET", "status:eq:4xx,5xx"]);
+  await expectConditions(page, ["method:eq:GET", "status:eq:4xx", "status:eq:5xx"]);
   await expect(bodyRows(page)).toHaveCount(1);
   await expect(cell(page, 0, "status")).toHaveText("404");
   // Edits replace the page's history entry, so Back leaves the page instead of undoing each edit.
@@ -382,7 +382,7 @@ test("filters from a deep link, edits them in the bar and keeps them in the URL"
   await page.waitForURL((u) => u.search === "?range=6h");
   await expect(bodyRows(page)).toHaveCount(4);
   await page.goBack();
-  await expectConditions(page, ["method:eq:GET", "status:eq:4xx,5xx"]);
+  await expectConditions(page, ["method:eq:GET", "status:eq:4xx", "status:eq:5xx"]);
   await expect(facets(page).getByRole("checkbox", { name: "GET" })).toBeChecked();
   await expect(bodyRows(page)).toHaveCount(1);
   await page.goForward();
@@ -393,7 +393,7 @@ test("filters from a deep link, edits them in the bar and keeps them in the URL"
 
   // Removing a pill clears that filter only; Clear clears every one.
   await page.getByRole("button", { name: "Remove filter: Method is GET" }).click();
-  await expectConditions(page, ["status:eq:4xx,5xx"]);
+  await expectConditions(page, ["status:eq:4xx", "status:eq:5xx"]);
   await expect(bodyRows(page)).toHaveCount(2);
   await toolbar(page).getByRole("button", { name: "Clear", exact: true }).click();
   await page.waitForURL((u) => u.search === "?range=6h");

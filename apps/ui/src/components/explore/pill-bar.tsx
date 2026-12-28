@@ -289,7 +289,10 @@ export function PillBar({
       return;
     }
     const index = draft?.index ?? null;
-    onChange(dedupe(index === null ? [...conds, c] : conds.map((x, i) => (i === index ? c : x))));
+    // A typed list of statuses is one condition each (any matches), as the side panel ticks them, so
+    // the legend and the Level filter follow.
+    const added = c.field === "status" && c.op === "eq" ? c.value.split(",").map((value): Cond => ({ ...c, value })) : [c];
+    onChange(dedupe(index === null ? [...conds, ...added] : conds.flatMap((x, i) => (i === index ? added : [x]))));
     reset();
   };
   const edit = (i: number) => {
