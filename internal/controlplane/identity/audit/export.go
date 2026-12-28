@@ -142,7 +142,7 @@ func (e *Export) page(ctx context.Context, f filter) ([]db.AuditEvent, error) {
 	if e.project != nil {
 		rows, err := e.r.q.ListAuditEventsForProject(ctx, db.ListAuditEventsForProjectParams{
 			ProjectID: *e.project, ActorUserID: e.q.Actor, Event: f.event, EventPrefix: f.prefix, TargetType: f.target, TargetLabel: f.label,
-			FromTime: e.q.From, ToTime: e.q.To, BeforeCreatedAt: f.beforeAt, BeforeID: f.beforeID, PageSize: int32(f.limit + 1),
+			FromTime: e.q.From, ToTime: e.q.To, BeforeCreatedAt: f.beforeAt, BeforeID: f.beforeID, PageSize: int32(f.limit + 1), //nolint:gosec // the limit is at most a page
 		})
 		if err != nil {
 			return nil, fmt.Errorf("audit: export project events: %w", err)
@@ -151,7 +151,7 @@ func (e *Export) page(ctx context.Context, f filter) ([]db.AuditEvent, error) {
 	}
 	rows, err := e.r.q.ListAuditEventsForOrg(ctx, db.ListAuditEventsForOrgParams{
 		OrgID: e.org, VisibleProjects: e.visible, ActorUserID: e.q.Actor, Event: f.event, EventPrefix: f.prefix, TargetType: f.target, TargetLabel: f.label,
-		FromTime: e.q.From, ToTime: e.q.To, BeforeCreatedAt: f.beforeAt, BeforeID: f.beforeID, PageSize: int32(f.limit + 1),
+		FromTime: e.q.From, ToTime: e.q.To, BeforeCreatedAt: f.beforeAt, BeforeID: f.beforeID, PageSize: int32(f.limit + 1), //nolint:gosec // the limit is at most a page
 	})
 	if err != nil {
 		return nil, fmt.Errorf("audit: export org events: %w", err)

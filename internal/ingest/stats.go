@@ -126,7 +126,7 @@ func (e *Edge) flushStats(ctx context.Context, t tally) {
 		if c.Counts != (Counts{}) {
 			deltas[id] = c.Counts
 		}
-		if !c.Breakdown.empty() {
+		if !c.empty() {
 			breakdowns[id] = c.Breakdown
 		}
 	}

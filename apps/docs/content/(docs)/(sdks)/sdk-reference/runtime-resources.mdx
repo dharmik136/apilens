@@ -108,7 +108,7 @@ Benchmarks (`packages/sdk-python/benchmarks/resources_overhead.py`, `packages/sd
 - At the production interval one sample every 15 seconds costs about **0.003 % of a core**, some 30× under the budget.
 - Node samples on the event loop, so a sample delays a request that arrives in the same ~0.4 ms. At the production rate that is about one request in 35,000. The Node figure counts the whole process's CPU, V8's GC threads included, so it is an upper bound.
 - Most of the cost is reading `/proc` and `/sys/fs/cgroup` files, which is faster on bare-metal x86 than in this VM.
-- CI runs these benchmarks nightly (`sdk-python-bench.yml`) and fails when a median sample costs over 1 ms or the share exceeds 0.1 % of a core.
+- Each benchmark fails when a median sample costs over 1 ms or the share exceeds 0.1 % of a core. CI schedules the Python one nightly (`sdk-python-bench.yml`), where the 1 ms limit only warns because runner speed varies too much; the TypeScript and Java ones are run by hand.
 
 ## Turning it off, and the remote policy
 

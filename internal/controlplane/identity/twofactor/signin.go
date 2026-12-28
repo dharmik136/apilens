@@ -107,7 +107,7 @@ func (s *Service) codeStep(user uuid.UUID, row db.UserTotp, code string, now tim
 		return 0, err
 	}
 	code = strings.TrimSpace(code)
-	period := int64(totpOpts.Period)
+	period := int64(totpOpts.Period) //nolint:gosec // 30
 	at := now.Unix() / period
 	// Newest first: when two steps could match (they never should), the
 	// later one is recorded and the earlier one is refused next time anyway.

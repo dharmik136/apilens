@@ -1,6 +1,7 @@
 package query
 
 import (
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -53,7 +54,7 @@ func TestWithDiscovered(t *testing.T) {
 
 	onlyExcluded := metricRules{excluded: []endpointKey{{app: app, method: "POST", path: "/orders"}, {app: other, method: "POST", path: "/orders"}}}
 	for _, e := range withDiscovered(nil, routes, onlyExcluded, "", 100) {
-		if e.Method == "POST" && e.Path == "/orders" {
+		if e.Method == http.MethodPost && e.Path == "/orders" {
 			t.Fatalf("route excluded on every app listed: %+v", e)
 		}
 	}

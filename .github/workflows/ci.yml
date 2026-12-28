@@ -1,7 +1,7 @@
 # CI for the APILens monorepo.
 #
-# Only the jobs affected by a change run (dorny/paths-filter); merge-queue runs
-# execute everything. `ci-passed` aggregates every job and is the ONLY check to
+# On pull requests only the jobs affected by the change run (dorny/paths-filter);
+# merge-queue runs and pushes execute everything. `ci-passed` aggregates every job and is the ONLY check to
 # mark as required in branch protection — requiring path-filtered jobs directly
 # would block merges whenever they are skipped.
 #
@@ -16,10 +16,13 @@ on:
     branches: [main, v2, main-sandbox]
   merge_group:
   push:
-    branches: [v2]
+    branches: [v2, main-sandbox]
 
 permissions: {}
 
+# A newer commit cancels the running checks of a pull request. Pushes to a branch
+# queue instead, and GitHub keeps only the newest queued run: that is safe because
+# a push run executes every job, so it also covers the pushes it replaced.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -48,25 +51,26 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      go: ${{ github.event_name == 'merge_group' || steps.filter.outputs.go == 'true' }}
-      authz: ${{ github.event_name == 'merge_group' || steps.filter.outputs.authz == 'true' }}
-      web: ${{ github.event_name == 'merge_group' || steps.filter.outputs.web == 'true' }}
-      e2e: ${{ github.event_name == 'merge_group' || steps.filter.outputs.e2e == 'true' }}
-      sdk-python: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-python == 'true' }}
-      sdk-ts: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-ts == 'true' }}
-      sdk-browser: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-browser == 'true' }}
-      sdk-java: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-java == 'true' }}
-      action-release: ${{ github.event_name == 'merge_group' || steps.filter.outputs.action-release == 'true' }}
-      helm: ${{ github.event_name == 'merge_group' || steps.filter.outputs.helm == 'true' }}
-      compose: ${{ github.event_name == 'merge_group' || steps.filter.outputs.compose == 'true' }}
-      workflows: ${{ github.event_name == 'merge_group' || steps.filter.outputs.workflows == 'true' }}
+      go: ${{ github.event_name != 'pull_request' || steps.filter.outputs.go == 'true' }}
+      authz: ${{ github.event_name != 'pull_request' || steps.filter.outputs.authz == 'true' }}
+      web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web == 'true' }}
+      docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.docs == 'true' }}
+      e2e: ${{ github.event_name != 'pull_request' || steps.filter.outputs.e2e == 'true' }}
+      sdk-python: ${{ github.event_name != 'pull_request' || steps.filter.outputs.sdk-python == 'true' }}
+      sdk-ts: ${{ github.event_name != 'pull_request' || steps.filter.outputs.sdk-ts == 'true' }}
+      sdk-browser: ${{ github.event_name != 'pull_request' || steps.filter.outputs.sdk-browser == 'true' }}
+      sdk-java: ${{ github.event_name != 'pull_request' || steps.filter.outputs.sdk-java == 'true' }}
+      action-release: ${{ github.event_name != 'pull_request' || steps.filter.outputs.action-release == 'true' }}
+      helm: ${{ github.event_name != 'pull_request' || steps.filter.outputs.helm == 'true' }}
+      compose: ${{ github.event_name != 'pull_request' || steps.filter.outputs.compose == 'true' }}
+      workflows: ${{ github.event_name != 'pull_request' || steps.filter.outputs.workflows == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
-        if: github.event_name != 'merge_group'
+        if: github.event_name == 'pull_request'
         with:
           filters: |
             go:
@@ -95,6 +99,13 @@ jobs:
               - package.json
               - 'pnpm-*.yaml'
               - turbo.json
+              - .github/workflows/ci.yml
+            # The API reference pages are generated from the committed OpenAPI spec.
+            docs:
+              - 'apps/docs/**'
+              - 'api/openapi/**'
+              - package.json
+              - 'pnpm-*.yaml'
               - .github/workflows/ci.yml
             sdk-python:
               - 'packages/sdk-python/**'
@@ -158,6 +169,9 @@ jobs:
         run: go vet ./...
       - name: Unit tests
         run: go test -race -count=1 ./...
+      # Timing budgets do not hold under the race detector.
+      - name: Timing tests
+        run: go test -count=1 -run '^TestRedactRequest16KBUnderOneMillisecond$' ./internal/ingest/
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -172,15 +186,20 @@ jobs:
   # Testcontainers start every dependency the integration suites need, pinned in
   # internal/testutil: Postgres, ClickHouse, Valkey, SpiceDB (authz client, outbox
   # relay, fail-closed API) and Mailpit (identity email flows). Mail never leaves
-  # the runner.
+  # the runner. Tests of one package share a Postgres and a ClickHouse server, each
+  # in databases of its own (internal/testutil).
   go-integration:
-    name: Go integration tests (Postgres, ClickHouse, Valkey, SpiceDB, Mailpit)
+    name: Go integration tests (${{ matrix.shard }})
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [analytics, controlplane, other]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -189,7 +208,23 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Integration tests
-        run: go test -race -count=1 -timeout 35m -tags=integration ./internal/...
+        # analytics and controlplane are the packages under those directories; other is
+        # every remaining package, so a new one always runs. A re-run with debug logging
+        # also lists every test with its time.
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -o pipefail
+          case "$SHARD" in
+            other) match=(-vE '/internal/(analytics|controlplane)(/|$)') ;;
+            *) match=(-E "/internal/$SHARD(/|\$)") ;;
+          esac
+          go list -tags=integration ./internal/... | grep "${match[@]}" |
+            xargs go test ${RUNNER_DEBUG:+-v} -race -count=1 -timeout 15m -tags=integration
+      # Timing budgets do not hold under the race detector.
+      - name: Timing tests
+        if: matrix.shard == 'controlplane'
+        run: go test -count=1 -tags=integration -run '^TestUserContextLatency$' ./internal/controlplane/api/
 
   authz:
     name: SpiceDB schema (zed validate)
@@ -298,6 +333,32 @@ jobs:
         run: pnpm --filter ui test
       - name: Build
         run: pnpm --filter ui build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+  docs:
+    name: Docs site (typecheck, build)
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm --filter docs typecheck
+      # `prebuild` also checks that every screenshot has a light and a dark picture.
+      - name: Build
+        run: pnpm --filter docs build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
 
@@ -600,25 +661,17 @@ jobs:
       - name: Install Playwright system dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm --filter ui exec playwright install-deps chromium
-      # The whole onboarding funnel in a browser (apps/ui/e2e/onboarding.spec.ts): sign-up codes
-      # and invitations are read from Mailpit, the first request goes to the edge.
-      - name: Run browser e2e (onboarding)
+      # Every spec in apps/ui/e2e, one file at a time because they share this stack: the
+      # onboarding funnel, the emailed code on /verify, passkey sign-in, and project access and
+      # settings. Sign-in codes and invitations are read from Mailpit.
+      - name: Run browser e2e
         env:
           APILENS_E2E_UI_URL: http://localhost:3000
           APILENS_E2E_EDGE_URL: http://127.0.0.1:8080
           APILENS_E2E_MAILPIT_URL: http://127.0.0.1:8025
         run: |
-          timeout 120 sh -c 'until curl -fsS -o /dev/null "$APILENS_E2E_UI_URL/sign-in"; do sleep 2; done'
-          pnpm --filter ui exec playwright test onboarding.spec.ts
-      # Project access and settings (apps/ui/e2e/access-settings.spec.ts): restrict a project and
-      # grant it back as Viewer, rotate a key with an overlap, change an environment, delete and
-      # restore the project, and the Activity tab. Codes and the invitation come from Mailpit.
-      - name: Run browser e2e (access and project settings)
-        env:
-          APILENS_E2E_UI_URL: http://localhost:3000
-          APILENS_E2E_EDGE_URL: http://127.0.0.1:8080
-          APILENS_E2E_MAILPIT_URL: http://127.0.0.1:8025
-        run: pnpm --filter ui exec playwright test access-settings.spec.ts
+          curl -fsS --retry 60 --retry-delay 2 --retry-all-errors -o /dev/null "$APILENS_E2E_UI_URL/sign-in"
+          pnpm --filter ui test:e2e --workers=1
       # playwright.config.ts keeps traces for failed tests (trace: retain-on-failure).
       - name: Upload Playwright traces
         if: failure()
@@ -634,6 +687,65 @@ jobs:
       - name: Tear down
         if: always()
         run: $COMPOSE down -v --remove-orphans
+
+  # The browser specs that need no stack (apps/ui/e2e-fake): a fake identity server and
+  # `next dev`, both started by playwright.fake.config.ts. The specs share that server's state
+  # and run one at a time, so the suite is split across runners.
+  #
+  # Non-blocking for now: the suite had never run in CI and part of it fails. A failed shard
+  # shows red but ci-passed ignores it. Remove continue-on-error once the suite is green.
+  e2e-fake:
+    name: Web UI browser tests (non-blocking, fakes, ${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install UI dependencies
+        id: playwright
+        run: |
+          pnpm install --frozen-lockfile
+          echo "version=$(pnpm --filter ui exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      # Same cache as the e2e job.
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter ui exec playwright install --with-deps chromium
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter ui exec playwright install-deps chromium
+      - name: Run browser tests
+        run: pnpm --filter ui test:e2e:fake --shard=${{ matrix.shard }}/4
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-fake-traces-${{ matrix.shard }}
+          path: apps/ui/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
   security:
     name: Security (zizmor, actionlint, osv-scanner)
@@ -679,6 +791,7 @@ jobs:
       - proto
       - codegen
       - web
+      - docs
       - sdk-python
       - sdk-ts
       - sdk-browser
@@ -689,6 +802,7 @@ jobs:
       - helm
       - installer
       - e2e
+      - e2e-fake
       - security
     runs-on: ubuntu-24.04
     timeout-minutes: 5

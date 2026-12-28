@@ -1,4 +1,5 @@
 # osv-scanner configuration (https://google.github.io/osv-scanner/configuration/).
+# Applies to the lockfiles in this directory only; packages/sdk-java has its own.
 # Every ignore needs a reason and an expiry; CI fails again once it lapses.
 
 [[IgnoredVulns]]
@@ -8,3 +9,12 @@ reason = """braces 3.0.3 has no fixed release. It is only reachable through
 eslint-config-next -> @next/eslint-plugin-next -> fast-glob -> micromatch,
 i.e. the dashboard's dev-time linter; it is never bundled or shipped.
 Re-check (or override) when a fixed braces or a fast-glob without it exists."""
+
+[[IgnoredVulns]]
+id = "GHSA-hmmp-q352-cg4j"
+ignoreUntil = 2027-01-28
+reason = """koa has no fixed release: 3.3.1 is outside the advisory's range, but its
+request.hostname still does not validate the Host header. koa is only a dev
+dependency (and an optional peer) of packages/sdk-typescript, installed for the
+adapter's tests; it is not shipped, and the adapter never reads ctx.host,
+ctx.hostname, ctx.href or ctx.URL. Upgrade when a release fixes it."""

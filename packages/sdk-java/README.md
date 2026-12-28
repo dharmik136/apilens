@@ -419,6 +419,14 @@ apilens.capture-logs=info
   `request_span_id`, the span id of the request row, so the Logs page shows
   the request and its payload next to the log.
 
+With several apps in one JVM, each with its own client, a log written while an
+app handles a request goes to that app's client only. A log written outside a
+request goes to every client whose appender is attached: attaching is a choice
+made for each client. The same holds for a log written on a thread that does
+not have the request's trace current. In WebFlux that is anything logged after
+the handler moved to another thread or in a later signal, so with two attached
+clients both ship it.
+
 The SDK's own `ai.apilens.*` loggers are ignored. Outside Spring Boot call
 `ApiLensLogbackAppender.attach(client, CaptureLogs.INFO)` or
 `ApiLensLog4j2Appender.attach(client, CaptureLogs.INFO)` once at startup

@@ -59,7 +59,7 @@ type Notification struct {
 
 // formatDuration formats a duration of whole seconds for people: "3
 // minutes", "1 hour".
-func formatDuration(d time.Duration) string { return FormatWindow(int32(d / time.Second)) }
+func formatDuration(d time.Duration) string { return FormatWindow(int32(d / time.Second)) } //nolint:gosec // an incident lasts less than 68 years
 
 // scope is the app and environment for people: "storefront (production)".
 func (n Notification) scope() string { return n.AppName + " (" + n.Environment + ")" }

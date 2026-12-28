@@ -5,6 +5,7 @@ package incidents_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -264,7 +265,7 @@ func TestSeverityByAPerson(t *testing.T) {
 	if last.Kind != "severity_changed" || last.ActorLabel != "Ada" || last.ActorKind != "user" {
 		t.Fatalf("last Timeline entry = %+v, want Ada's severity_changed", last)
 	}
-	if err := incidents.SetSeverity(r.f.ctx, q, r.inc.ID, ada, "urgent"); err != incidents.ErrSeverity {
+	if err := incidents.SetSeverity(r.f.ctx, q, r.inc.ID, ada, "urgent"); !errors.Is(err, incidents.ErrSeverity) {
 		t.Fatalf("unknown severity: %v, want ErrSeverity", err)
 	}
 

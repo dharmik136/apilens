@@ -19,8 +19,7 @@ Next.js web ──► api · query · identity · mcp ─────┘
                    │           │
                    │           └──► SpiceDB ◄── outbox ── Postgres
                    ▼
-            River jobs ◄──► AI/ML service (Python): calls the API as the user,
-                                                    never touches databases
+            River jobs
 ```
 
 The Go module builds **one binary**. `apilens -target=<role>[,<role>]` picks

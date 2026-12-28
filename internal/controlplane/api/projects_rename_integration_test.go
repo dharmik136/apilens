@@ -4,6 +4,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -167,7 +168,7 @@ func TestRenameProjectSlugResolvesForQueryGuard(t *testing.T) {
 			t.Fatalf("%s: %s %s %v", slug, id, canonical, err)
 		}
 	}
-	if _, _, _, err := r.ProjectCanonical(f.ctx, "nope"); err != authz.ErrNoResource {
+	if _, _, _, err := r.ProjectCanonical(f.ctx, "nope"); !errors.Is(err, authz.ErrNoResource) {
 		t.Fatalf("unknown slug: %v", err)
 	}
 }

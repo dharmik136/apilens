@@ -306,6 +306,26 @@ def test_sent_once_per_process_per_app_and_environment(ingest):
     assert len(server.requests) == 2
 
 
+def test_apps_with_different_api_keys_report_separately(ingest):
+    # Same URL, app id and environment, but another key: another project.
+    server = ingest(200)
+    first, second = _client(server.base_url), _client(server.base_url, api_key="apilens_live_OTHERKEY")
+    mw_a = ApiLensASGIMiddleware(_noop_app, first, capture_spans=False, flush_on_shutdown=False)
+    mw_b = ApiLensASGIMiddleware(_noop_app, second, capture_spans=False, flush_on_shutdown=False)
+    # What one app's first request reveals never reaches the other's report.
+    assert mw_a._metadata_hint is not None and mw_b._metadata_hint is not None
+    assert mw_a._metadata_hint is not mw_b._metadata_hint
+    mw_a._metadata_hint.note(None)
+    mw_b._metadata_hint.note(None)
+    _join(first)
+    _join(second)
+    keys = [{k.lower(): v for k, v in headers.items()}["x-api-key"] for _, headers, _ in server.requests]
+    assert sorted(keys) == sorted([SECRET_KEY, "apilens_live_OTHERKEY"])
+    # The key itself is never kept in process-wide state.
+    state = repr(client_mod._metadata_reported) + repr(metadata_mod._hints)
+    assert SECRET_KEY not in state and "OTHERKEY" not in state
+
+
 def test_report_is_non_blocking(monkeypatch, ingest):
     server = ingest(200)
     monkeypatch.setattr(client_mod, "METADATA_DELAY_SECONDS", 0.3)

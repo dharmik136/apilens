@@ -51,7 +51,6 @@ type groupingEngine struct {
 	sent    *notifyRecorder
 	project uuid.UUID
 	t0      time.Time
-	apps    int
 }
 
 func newGroupingEngine(t *testing.T) (*groupingEngine, bootstrap.Result) {

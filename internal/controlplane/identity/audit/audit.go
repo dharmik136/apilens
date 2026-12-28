@@ -90,7 +90,7 @@ const (
 	SessionReauthFailed Kind = "session.reauth_failed"
 	// APIKeyRotated: a project API key was replaced by a successor; the
 	// old one keeps working until the end of the overlap window.
-	APIKeyRotated           Kind = "api_key.rotated"
+	APIKeyRotated           Kind = "api_key.rotated" //nolint:gosec // an event name, not a credential
 	ProjectCreated          Kind = "project.created"
 	ProjectUpdated          Kind = "project.updated"
 	EnvironmentAdded        Kind = "environment.added"

@@ -114,15 +114,19 @@ async function stubPasskeyRoutes(
   return stub;
 }
 
-const passkeyButton = (page: Page) => page.getByRole("button", { name: "Continue with a passkey", exact: true });
-const continueButton = (page: Page) => page.getByRole("button", { name: "Continue with email", exact: true });
+const passkeyButton = (page: Page) => page.getByRole("button", { name: "Sign in with a passkey", exact: true });
+const continueButton = (page: Page) => page.getByRole("button", { name: "Continue", exact: true });
 /** `/verify`, where a sent code lands (the email start is stubbed, so nothing is sent). */
-const codeScreen = (page: Page) => page.getByRole("heading", { name: "Check your inbox" });
+const codeScreen = (page: Page) => page.getByRole("heading", { name: "Check your email" });
+/** The chooser row of an account this device remembers. */
+const rememberedRow = (page: Page, email: string) => page.getByTestId("remembered-account").filter({ hasText: email });
 
 const REMEMBERED_KEY = "apilens.remembered-account";
 
-/** This device "remembers" `email`, last signed in with `method`. */
-const rememberOnDevice = (page: Page, email: string, method?: "passkey" | "email") =>
+/** This device "remembers" `email`, last signed in with `method` (a passkey stored on the device). */
+const rememberOnDevice = (page: Page, email: string, method?: "passkey" | "email") => rememberAllOnDevice(page, [{ email, method }]);
+
+const rememberAllOnDevice = (page: Page, accounts: { email: string; method?: "passkey" | "email" }[]) =>
   page.addInitScript(
     ([key, value]) => {
       if (!sessionStorage.getItem("__seeded")) {
@@ -130,11 +134,22 @@ const rememberOnDevice = (page: Page, email: string, method?: "passkey" | "email
         sessionStorage.setItem("__seeded", "1");
       }
     },
-    [REMEMBERED_KEY, JSON.stringify({ email, at: Date.now(), ...(method ? { method } : {}) })],
+    [
+      REMEMBERED_KEY,
+      JSON.stringify(
+        accounts.map(({ email, method }, i) => ({
+          email,
+          at: Date.now() - i,
+          ...(method ? { method } : {}),
+          ...(method === "passkey" ? { onDevice: true } : {}),
+        })),
+      ),
+    ],
   );
 
+/** The accounts this device remembers, newest first. */
 const remembered = (page: Page) =>
-  page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null") as Record<string, unknown> | null, REMEMBERED_KEY);
+  page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "[]") as Record<string, unknown>[], REMEMBERED_KEY);
 
 /** Stubs the email code start (nothing is sent) and counts the calls. */
 async function stubEmailStart(page: Page, reply: { status: number; json: unknown } = { status: 200, json: { ok: true, next: "/landed" } }) {
@@ -156,6 +171,14 @@ const withoutAutofill = (page: Page) =>
     if (window.PublicKeyCredential) PublicKeyCredential.isConditionalMediationAvailable = async () => false;
   });
 
+// Newer Chrome lets Continue ask for a passkey stored on the device before it sends a code
+// (Immediate UI mode). Off here, so Continue does the same in every Chromium.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window.PublicKeyCredential) PublicKeyCredential.getClientCapabilities = async () => ({});
+  });
+});
+
 test("signs in with the passkey button", async ({ page }) => {
   const passkey = newPasskey();
   await virtualAuthenticator(page, passkey);
@@ -167,12 +190,13 @@ test("signs in with the passkey button", async ({ page }) => {
   await passkeyButton(page).click();
 
   await expect(page.getByRole("heading", { name: "Signed in" })).toBeVisible();
-  // The typed address narrows the options; the assertion goes back with the challenge and next.
-  expect(stub.optionsBodies).toEqual([{ email: "ada@example.com" }]);
+  // Any account's passkey may answer; the typed address goes back with the assertion, so the
+  // server can tell when the passkey belongs to someone else.
+  expect(stub.optionsBodies).toEqual([{}]);
   expect(stub.verifyBodies).toHaveLength(1);
-  expect(stub.verifyBodies[0]).toMatchObject({ next: "/landed", credential: { id: b64u(passkey.credentialId), type: "public-key" } });
+  expect(stub.verifyBodies[0]).toMatchObject({ next: "/landed", email: "ada@example.com", credential: { id: b64u(passkey.credentialId), type: "public-key" } });
   // The device remembers the account and that it signed in with a passkey.
-  expect(await remembered(page)).toMatchObject({ email: "ada@example.com", method: "passkey" });
+  expect(await remembered(page)).toMatchObject([{ email: "ada@example.com", method: "passkey", onDevice: true }]);
 });
 
 test("offers the passkey in the email field's autofill (conditional UI)", async ({ page }) => {
@@ -251,7 +275,7 @@ test("an unknown passkey says so and leaves the email path open", async ({ page 
   await expect(continueButton(page)).toBeEnabled();
 });
 
-test("a cancelled ceremony is silent", async ({ page }) => {
+test("a cancelled ceremony says nothing was used and leaves both ways open", async ({ page }) => {
   // An authenticator with no passkey: Chrome rejects with NotAllowedError, as when the user
   // dismisses the sheet.
   await virtualAuthenticator(page);
@@ -261,7 +285,9 @@ test("a cancelled ceremony is silent", async ({ page }) => {
   await page.goto("/sign-in");
   await passkeyButton(page).click();
   await expect.poll(() => stub.optionsBodies.length).toBeGreaterThanOrEqual(1);
+  await expect(page.getByText("No passkey was used. Enter your email to get a code, or try the passkey again.")).toBeVisible();
   await expect(passkeyButton(page)).toBeEnabled();
+  await expect(continueButton(page)).toBeEnabled();
   await expect(problem(page)).toHaveCount(0);
   // Leaving the empty email field for the passkey button is not an invalid email.
   await expect(page.getByText("Enter a work email like you@company.com.")).toHaveCount(0);
@@ -280,7 +306,7 @@ test("hides the button when the browser has no WebAuthn", async ({ page }) => {
 
 // --- Identifier first: Continue decides ---------------------------------------------------------
 
-test("Continue opens the passkey for an account this device signed in to with one", async ({ page }) => {
+test("a remembered account that signed in with a passkey here opens it", async ({ page }) => {
   const passkey = newPasskey();
   await virtualAuthenticator(page, passkey);
   const stub = await stubPasskeyRoutes(page, passkey);
@@ -288,18 +314,16 @@ test("Continue opens the passkey for an account this device signed in to with on
   await rememberOnDevice(page, "ada@example.com", "passkey");
 
   await page.goto("/sign-in?next=%2Flanded");
-  await expect(page.getByText("ada@example.com")).toBeVisible();
-  await expect(page.getByText("You’ll confirm with the passkey you used on this device.")).toBeVisible();
-  // Continue already means the passkey, so it is not offered twice.
+  // The chooser stands in for the form, so a passkey is not offered twice.
   await expect(passkeyButton(page)).toHaveCount(0);
-  await continueButton(page).click();
+  await rememberedRow(page, "ada@example.com").click();
 
   await expect(page.getByRole("heading", { name: "Signed in" })).toBeVisible();
   expect(stub.optionsBodies).toEqual([{ email: "ada@example.com" }]);
   expect(starts).toHaveLength(0);
 });
 
-test("a passkey that does not sign in hands Continue to the email code", async ({ page }) => {
+test("a cancelled passkey sends nothing until a code is asked for", async ({ page }) => {
   // No credential on the authenticator: the browser rejects as when the sheet is dismissed.
   await virtualAuthenticator(page);
   const stub = await stubPasskeyRoutes(page, undefined);
@@ -307,14 +331,15 @@ test("a passkey that does not sign in hands Continue to the email code", async (
   await rememberOnDevice(page, "ada@example.com", "passkey");
 
   await page.goto("/sign-in");
-  await continueButton(page).click();
-  await expect(problem(page)).toHaveText("Your passkey didn’t sign you in. Continue to get a code by email instead.");
-  await expect(continueButton(page)).toBeFocused();
+  await rememberedRow(page, "ada@example.com").click();
+  await expect(page.getByText("Passkey cancelled. We haven’t sent a code yet.")).toBeVisible();
+  await expect(page.getByLabel("Work email")).toHaveValue("ada@example.com");
+  const emailCode = page.getByRole("button", { name: "Email me a code", exact: true });
+  await expect(emailCode).toBeFocused();
   expect(starts).toHaveLength(0);
-  // The passkey stays one click away, and Continue now sends the code.
-  await expect(passkeyButton(page)).toBeVisible();
-  await expect(page.getByText("We’ll email you a 6-digit code.")).toBeVisible();
-  await continueButton(page).click();
+  // The passkey stays one click away; the code is sent only when chosen.
+  await expect(page.getByRole("button", { name: "Try the passkey again" })).toBeVisible();
+  await emailCode.click();
   await expect(codeScreen(page)).toBeVisible();
   expect(starts).toEqual([{ email: "ada@example.com", intent: "signin" }]);
   expect(stub.verifyBodies).toHaveLength(0);
@@ -328,28 +353,32 @@ test("offline keeps the passkey route and says it is the connection", async ({ p
   await rememberOnDevice(page, "ada@example.com", "passkey");
 
   await page.goto("/sign-in");
-  await continueButton(page).click();
+  await rememberedRow(page, "ada@example.com").click();
   await expect(problem(page)).toHaveText("Couldn’t reach APILens. Check your connection and try again.");
-  // Still the passkey route: no code sent, the note unchanged.
-  await expect(page.getByText("You’ll confirm with the passkey you used on this device.")).toBeVisible();
-  await expect(passkeyButton(page)).toHaveCount(0);
+  // Still the passkey route: the account can be picked again, and no code was sent.
+  await expect(rememberedRow(page, "ada@example.com")).toBeEnabled();
   expect(starts).toHaveLength(0);
 });
 
-test("a passkey removed from the account sends a code at once and forgets the shortcut", async ({ page }) => {
+test("a passkey removed from the account says so, offers a code and forgets the shortcut", async ({ page }) => {
   const passkey = newPasskey();
   await virtualAuthenticator(page, passkey);
   await stubPasskeyRoutes(page, undefined, { status: 401, body: { ok: false, code: "passkey_unknown" } });
+  // The offered autofill would answer by itself and replace the message.
+  await withoutAutofill(page);
   const starts = await stubEmailStart(page);
   await rememberOnDevice(page, "ada@example.com", "passkey");
 
   await page.goto("/sign-in");
-  await continueButton(page).click();
+  await rememberedRow(page, "ada@example.com").click();
+  await expect(problem(page)).toHaveText("No passkey for this account on this device. Use your email instead.");
+  expect(starts).toHaveLength(0);
+  const [left] = await remembered(page);
+  expect(left).toMatchObject({ email: "ada@example.com" });
+  expect(left.method).toBeUndefined();
+  await page.getByRole("button", { name: "Email me a code", exact: true }).click();
   await expect(codeScreen(page)).toBeVisible();
   expect(starts).toEqual([{ email: "ada@example.com", intent: "signin" }]);
-  const left = await remembered(page);
-  expect(left).toMatchObject({ email: "ada@example.com" });
-  expect(left?.method).toBeUndefined();
 });
 
 test("an account last signed in by email gets a code, never a passkey prompt", async ({ page }) => {
@@ -360,8 +389,7 @@ test("an account last signed in by email gets a code, never a passkey prompt", a
   await rememberOnDevice(page, "ada@example.com", "email");
 
   await page.goto("/sign-in");
-  await expect(page.getByText("We’ll email you a 6-digit code.")).toBeVisible();
-  await continueButton(page).click();
+  await rememberedRow(page, "ada@example.com").click();
   await expect(codeScreen(page)).toBeVisible();
   expect(starts).toHaveLength(1);
   expect(stub.optionsBodies).toHaveLength(0);
@@ -424,18 +452,33 @@ test("Back from the code screen returns to the address that was typed", async ({
   await expect(page.getByLabel("Work email")).toHaveValue("ada@example.com");
 });
 
-test("Not you? forgets the account and puts the cursor in an empty field", async ({ page }) => {
+test("Use another account puts the cursor in an empty field and keeps the remembered one", async ({ page }) => {
   await virtualAuthenticator(page);
   await stubPasskeyRoutes(page, undefined);
   await withoutAutofill(page);
   await rememberOnDevice(page, "ada@example.com", "passkey");
 
   await page.goto("/sign-in");
-  await page.getByRole("button", { name: "Not you?" }).click();
+  await page.getByRole("button", { name: "Use another account" }).click();
   const field = page.getByLabel("Work email");
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("");
-  expect(await remembered(page)).toBeNull();
+  expect(await remembered(page)).toMatchObject([{ email: "ada@example.com" }]);
+});
+
+test("an account can be removed from this device", async ({ page }) => {
+  await virtualAuthenticator(page);
+  await stubPasskeyRoutes(page, undefined);
+  await withoutAutofill(page);
+  await rememberAllOnDevice(page, [{ email: "ada@example.com", method: "passkey" }, { email: "grace@example.com", method: "email" }]);
+
+  await page.goto("/sign-in");
+  await page.getByRole("button", { name: "Remove an account from this device" }).click();
+  await page.getByRole("button", { name: "Remove ada@example.com from this device" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(rememberedRow(page, "grace@example.com")).toBeVisible();
+  await expect(rememberedRow(page, "ada@example.com")).toHaveCount(0);
+  expect(await remembered(page)).toMatchObject([{ email: "grace@example.com" }]);
 });
 
 test("the code screen offers a passkey instead", async ({ page }) => {
@@ -447,12 +490,29 @@ test("the code screen offers a passkey instead", async ({ page }) => {
   await page.getByRole("button", { name: "Use a passkey instead" }).click();
   await expect(page.getByRole("heading", { name: "Signed in" })).toBeVisible();
   expect(stub.optionsBodies).toEqual([{ email: "ada@example.com" }]);
-  expect(await remembered(page)).toMatchObject({ email: "ada@example.com", method: "passkey" });
+  expect(await remembered(page)).toMatchObject([{ email: "ada@example.com", method: "passkey", onDevice: true }]);
+});
+
+test("signing in, Try another way lists the passkey", async ({ page }) => {
+  await virtualAuthenticator(page);
+  await page.goto("/verify?flow=signin&email=ada%40example.com");
+  await page.getByRole("button", { name: "Try another way" }).click();
+  await expect(page.getByRole("heading", { name: "Try another way" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Use a passkey" })).toBeVisible();
 });
 
 test("signing up, the code screen offers no passkey", async ({ page }) => {
   await virtualAuthenticator(page);
   await page.goto("/verify?flow=signup&email=ada%40example.com");
-  await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Use a passkey instead" })).toHaveCount(0);
+  await expect(page.getByLabel("6-digit code")).toBeVisible();
+  const usePasskey = page.getByRole("button", { name: "Use a passkey" });
+
+  await page.getByRole("button", { name: "Try another way" }).click();
+  await expect(page.getByRole("heading", { name: "Try another way" })).toBeVisible();
+  await expect(usePasskey).toHaveCount(0);
+
+  // The code screen is judged after a click: only the running page knows the browser has passkeys.
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(codeScreen(page)).toBeVisible();
+  await expect(usePasskey).toHaveCount(0);
 });

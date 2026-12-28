@@ -26,7 +26,8 @@ import java.util.Map;
  * </ul>
  *
  * Events below the {@link CaptureLogs} level, from the SDK's own {@code ai.apilens.*} loggers, or
- * logged while one is being shipped on the same thread, are ignored.
+ * logged while one is being shipped on the same thread, are ignored. The root logger is shared by
+ * every app in the JVM, so an event of a request another client's app handles is ignored too.
  */
 public final class AppLogs {
   static final int SEVERITY_TRACE = 1;
@@ -105,7 +106,8 @@ public final class AppLogs {
    * a logging call must not fail because of API Lens.
    */
   public static void capture(ApiLensClient client, CaptureLogs mode, Event event) {
-    if (client == null || event == null || !wanted(mode, event.level(), event.loggerName())) {
+    if (client == null || event == null || !wanted(mode, event.level(), event.loggerName())
+        || !TraceContext.current().belongsTo(client)) {
       return;
     }
     LoggedExceptions.SENDING.set(Boolean.TRUE);

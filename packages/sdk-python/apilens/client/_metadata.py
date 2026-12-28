@@ -70,6 +70,7 @@ from importlib import metadata as importlib_metadata
 from typing import Any
 
 from .._version import __version__
+from ._app import api_key_id
 from ._capture import env_anonymize_ip_enabled, env_capture_ip_enabled
 from ._routes import (
     cap_routes,
@@ -175,7 +176,7 @@ def build_payload(
 
 def start_metadata(mw: Any, discover: Callable[[], tuple[str, list[dict[str, str]]]]) -> bool:
     """Start the report for ``mw`` unless this process already sent one for
-    its app and environment. ``discover`` runs on the report thread and
+    its app (per API key) and environment. ``discover`` runs on the report thread and
     returns ``(framework, routes)``. Never raises."""
     client = getattr(mw, "client", None)
     report = getattr(client, "report_metadata", None)
@@ -215,7 +216,7 @@ class AppHint:
         self.event.set()
 
 
-_hints: dict[tuple[str, str, str], AppHint] = {}
+_hints: dict[tuple[str, str, str, str], AppHint] = {}
 _hints_lock = threading.Lock()
 
 
@@ -234,8 +235,9 @@ def _discovered(app: Any) -> tuple[str, list[dict[str, str]]]:
     return framework, list_app_routes(app)
 
 
-def _hint_key(mw: Any) -> tuple[str, str, str]:
-    return (mw.client.config.base_url, mw.app_id, _environment(mw))
+def _hint_key(mw: Any) -> tuple[str, str, str, str]:
+    config = mw.client.config
+    return (config.base_url, api_key_id(getattr(config, "api_key", "")), mw.app_id, _environment(mw))
 
 
 def start_asgi_metadata(mw: Any) -> AppHint | None:

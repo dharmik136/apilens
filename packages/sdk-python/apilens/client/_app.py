@@ -15,6 +15,8 @@ The choice is logged once per process at INFO on the ``apilens`` logger.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import os
 import threading
@@ -29,6 +31,16 @@ SOURCE_CONFIG = "app_id"
 
 _logged: set[tuple[str, str]] = set()
 _logged_lock = threading.Lock()
+
+
+# Drawn per process, so an ``api_key_id`` means nothing outside it.
+_KEY_ID_SALT = os.urandom(16)
+
+
+def api_key_id(api_key: str) -> str:
+    """Tells API keys (projects) apart in process-wide state without keeping
+    the key itself."""
+    return hmac.new(_KEY_ID_SALT, str(api_key or "").encode("utf-8", "replace"), hashlib.sha256).hexdigest()
 
 
 def resolve_app_id(

@@ -8,6 +8,26 @@
   warning. Apps that set an address are not affected.
 - Added: `ApiLensConfig` and every adapter read `APILENS_BASE_URL` from the
   environment when `base_url` is not set.
+- Fixed: with two instrumented apps in one process, each with its own client,
+  the logs of every request were sent through the client configured last. A
+  log written while an app handles a request now goes through that app's
+  client, with its app id, environment, `capture_logs` level and
+  `mask_log_record`; an app with `capture_logs="off"` ships none. Logs
+  written outside a request still go to the app configured last.
+- Fixed: two apps with the same URL, app id and environment but different API
+  keys shared one metadata report, so the second project never got one and
+  the first could list the second app's routes. Each key now has its own.
+- Fixed: `install_apilens_exporter` ignored a second client on the same tracer
+  provider, so the first client received the OpenTelemetry spans of both apps.
+  Each span now goes to the app whose request it belongs to; spans outside any
+  request still go to the client installed first.
+- Fixed: a job (`apilens.job`) started inside a request on an excluded path, or
+  while capture is disabled remotely, was sent through the client configured
+  last. It now belongs to the app handling the request, and nothing is sent
+  when that app is disabled or captures no spans.
+- Fixed: the `django.request` line Django logs for a 4xx or 5xx response, after
+  the middleware has returned, went to the app configured last. It now goes to
+  the Django app.
 
 ## 0.5.0 (2026-12-24)
 

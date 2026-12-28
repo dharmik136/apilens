@@ -70,7 +70,7 @@ All auth screens are built from the same primitives (Figma components board
 | Method | When it shows | Notes |
 |---|---|---|
 | Email code (6 digits) | Always | Default path. The email carries only the code, with where the request came from. 15 minutes, single use. |
-| Passkey | Browser has WebAuthn | "Sign in with a passkey" below "or" (any account on the device); email-field autofill; passkey-first from Continue for an account this device last signed in to with one; "Use a passkey instead" on Verify; on the 2FA step. Counts as two factors. Refused for SSO-enforced domains. |
+| Passkey | Browser has WebAuthn | "Sign in with a passkey" below "or" (any account on the device); email-field autofill; passkey-first from Continue for an account this device last signed in to with one; "Use a passkey instead" on Verify when signing in; on the 2FA step. Counts as two factors. Refused for SSO-enforced domains. |
 | Google | The deployment configures Google | "Continue with Google" below "or" on sign in and sign up. |
 | SSO | The typed domain has an SSO connection | The column switches to the SSO layout. Enforced: the only way. Optional: "Email me a code instead". |
 | Two-factor | Account has an authenticator app on | After the first factor (not after a passkey); "Try another way" offers backup code, passkey, recovery, start over. Skipped on a browser trusted in the last 30 days. |
@@ -222,7 +222,8 @@ Terms/Privacy line. No passkey button (a passkey belongs to an existing account)
   [115:21903](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-21903)).
 - The names travel with the email code (`first_name`, `last_name` on
   `POST /api/v1/auth/email/start`, intent `signup`) and identity sets them only when the code
-  creates the account, so a new account never sees the name step.
+  creates the account, so a new account never sees the name step. "Resend code" sends no names:
+  identity keeps those of the email it replaces.
 - **Address already has an account** (decision D1): identity answers `409 account_exists` and
   sends nothing; the field says "You already have an account. Sign in instead" (G7
   [119:11544](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=119-11544)), which opens
@@ -267,7 +268,8 @@ opened from the email in this browser, honours it too.
   send a new code, use a passkey (only where the browser supports one), use a different email.
 - **Use a passkey instead** (K8 [176:11175](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-11175)): a secondary button under Verify whenever the
   browser has WebAuthn, for an account whose passkey is on this or another device; Try another
-  way's passkey row runs the same action. Cancelled (K9 [176:11264](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-11264)), "No passkey was used.
+  way's passkey row runs the same action. Signing up shows neither: identity refuses a sign-up
+  for an address that has an account, so no passkey can belong to it. Cancelled (K9 [176:11264](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-11264)), "No passkey was used.
   The code we emailed still works." Another account's passkey asks first (K6).
 - **Offer a passkey** (K10–K13 [176:11337](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-11337)–[176:11440](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=176-11440), `lib/passkey-offer.ts`,
   `/passkey-offer`): after a code sign-in of an account that has a name, when the browser has

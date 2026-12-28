@@ -285,7 +285,7 @@ func TestLongTraceEndToEnd(t *testing.T) {
 			if len(tr.Requests) != 1 || tr.Requests[0].Path != "/reports/{id}" {
 				t.Errorf("requests = %+v", tr.Requests)
 			}
-			if tr.Attribution.Kind != "request" || tr.Attribution.Method != "GET" || tr.Attribution.Path != "/reports/{id}" {
+			if tr.Attribution.Kind != "request" || tr.Attribution.Method != http.MethodGet || tr.Attribution.Path != "/reports/{id}" {
 				t.Errorf("attribution = %+v", tr.Attribution)
 			}
 		})

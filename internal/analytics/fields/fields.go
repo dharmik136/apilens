@@ -224,8 +224,8 @@ func segment(k string) string {
 	}
 	var b bytes.Buffer
 	for _, r := range k {
-		switch {
-		case r == ':' || r == '=' || r == ' ' || r == '\t' || r == '\n' || r == '\r':
+		switch r {
+		case ':', '=', ' ', '\t', '\n', '\r':
 			b.WriteByte('_')
 		default:
 			b.WriteRune(r)

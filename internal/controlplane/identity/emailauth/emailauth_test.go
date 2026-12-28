@@ -493,7 +493,7 @@ func TestVerifyCode(t *testing.T) {
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("VerifyCode = %v, want %v", err, tc.want)
 			}
-			if tc.want != ErrCodeUsed && errors.Is(err, ErrCodeUsed) {
+			if !errors.Is(tc.want, ErrCodeUsed) && errors.Is(err, ErrCodeUsed) {
 				t.Fatalf("VerifyCode = %v, want %v (not used)", err, tc.want)
 			}
 			if tc.want == nil && (row.ConsumedAt == nil || row.Email != email) {

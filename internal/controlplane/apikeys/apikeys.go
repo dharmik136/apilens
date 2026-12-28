@@ -357,7 +357,7 @@ func (v *Verifier) touch(ctx context.Context, id uuid.UUID) {
 			arg.Ip = &ip
 		}
 	}
-	go func() {
+	go func() { //nolint:gosec // the write outlives the request it records
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := v.lookup.TouchAPIKey(ctx, arg); err != nil {

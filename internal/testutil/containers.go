@@ -7,14 +7,19 @@ package testutil
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
 	tcclickhouse "github.com/testcontainers/testcontainers-go/modules/clickhouse"
@@ -24,6 +29,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/apilens/apilens/internal/migrations"
+	"github.com/apilens/apilens/internal/platform/ch"
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/pg"
 )
@@ -55,61 +61,167 @@ func (w testWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Postgres starts Postgres and returns its config.
-func Postgres(t *testing.T) config.PostgresConfig {
-	t.Helper()
+// The Postgres and ClickHouse servers are shared by every test of a package
+// (one test binary) and started by the first test that needs them. Isolation
+// is per database: each test gets its own, dropped when it ends. No test can
+// see another's rows, LISTEN channels or advisory locks, all of which are per
+// database. The testcontainers reaper removes the servers once the test
+// binary exits.
+var (
+	sharedPostgres   = sync.OnceValues(startPostgres)
+	sharedClickHouse = sync.OnceValues(func() (config.ClickHouseConfig, error) {
+		cfg, _, err := ClickHouseShared(context.Background())
+		return cfg, err
+	})
+	// migratedTemplate names a database with every Postgres migration
+	// applied. Copying it takes a fraction of replaying the migrations.
+	migratedTemplate = sync.OnceValues(createMigratedTemplate)
+
+	databaseSeq atomic.Int64
+)
+
+func newDatabaseName() string { return fmt.Sprintf("test_%d", databaseSeq.Add(1)) }
+
+func startPostgres() (string, error) {
 	ctx := context.Background()
 	c, err := tcpostgres.Run(ctx, PostgresImage,
 		tcpostgres.WithDatabase("apilens"), tcpostgres.WithUsername("apilens"), tcpostgres.WithPassword("apilens"),
-		tcpostgres.BasicWaitStrategies())
-	testcontainers.CleanupContainer(t, c)
+		tcpostgres.BasicWaitStrategies(),
+		// Tests that run in parallel each open their own pools.
+		testcontainers.WithCmdArgs("-c", "max_connections=300"))
 	if err != nil {
-		t.Fatalf("start postgres: %v", err)
+		return "", errors.Join(fmt.Errorf("start postgres: %w", err), testcontainers.TerminateContainer(c))
 	}
-	url, err := c.ConnectionString(ctx, "sslmode=disable")
+	return c.ConnectionString(ctx, "sslmode=disable")
+}
+
+func createMigratedTemplate() (string, error) {
+	const name = "migrated_template"
+	ctx := context.Background()
+	server, err := sharedPostgres()
+	if err != nil {
+		return "", err
+	}
+	if err := execPostgres(ctx, server, "CREATE DATABASE "+name); err != nil {
+		return "", err
+	}
+	dbURL, err := withDatabase(server, name)
+	if err != nil {
+		return "", err
+	}
+	pool, err := pg.Connect(ctx, config.PostgresConfig{URL: dbURL, MaxConns: 4}, "apilens-test")
+	if err != nil {
+		return "", err
+	}
+	// Postgres copies a template only while nobody is connected to it.
+	defer pool.Close()
+	logger := slog.New(slog.DiscardHandler)
+	if err := migrations.UpPostgres(ctx, pool, logger); err != nil {
+		return "", err
+	}
+	return name, migrations.UpRiver(ctx, pool, logger)
+}
+
+func withDatabase(server, name string) (string, error) {
+	u, err := url.Parse(server)
+	if err != nil {
+		return "", err
+	}
+	u.Path = "/" + name
+	return u.String(), nil
+}
+
+func execPostgres(ctx context.Context, server, sql string) error {
+	conn, err := pgx.Connect(ctx, server)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	if _, err := conn.Exec(ctx, sql); err != nil {
+		return fmt.Errorf("%s: %w", sql, err)
+	}
+	return nil
+}
+
+// postgresDatabase creates a database for t as a copy of template.
+func postgresDatabase(t *testing.T, template string) config.PostgresConfig {
+	t.Helper()
+	ctx := context.Background()
+	server, err := sharedPostgres()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return config.PostgresConfig{URL: url, MaxConns: 10}
+	name := newDatabaseName()
+	if err := execPostgres(ctx, server, "CREATE DATABASE "+name+" TEMPLATE "+template); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		// FORCE closes connections the test left open.
+		if err := execPostgres(ctx, server, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
+			t.Errorf("drop test database: %v", err)
+		}
+	})
+	dbURL, err := withDatabase(server, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config.PostgresConfig{URL: dbURL, MaxConns: 10}
 }
 
-// MigratedPostgres starts Postgres, applies migrations (ours and River's) and
-// returns a pool.
+// Postgres returns the config of an empty database of the test's own.
+func Postgres(t *testing.T) config.PostgresConfig {
+	t.Helper()
+	return postgresDatabase(t, "template1")
+}
+
+// MigratedPostgres returns a pool on a database of the test's own with all
+// migrations (ours and River's) applied.
 func MigratedPostgres(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	ctx := context.Background()
-	pool, err := pg.Connect(ctx, Postgres(t), "apilens-test")
+	template, err := migratedTemplate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pg.Connect(context.Background(), postgresDatabase(t, template), "apilens-test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if err := migrations.UpPostgres(ctx, pool, Logger(t)); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrations.UpRiver(ctx, pool, Logger(t)); err != nil {
-		t.Fatal(err)
-	}
 	return pool
 }
 
-// ClickHouse starts ClickHouse and returns its config (native protocol).
+// ClickHouse returns the config (native protocol) of an empty database of the
+// test's own.
 func ClickHouse(t *testing.T) config.ClickHouseConfig {
 	t.Helper()
-	ctx := context.Background()
-	c, err := tcclickhouse.Run(ctx, ClickHouseImage,
-		tcclickhouse.WithUsername("apilens"), tcclickhouse.WithPassword("apilens"), tcclickhouse.WithDatabase("apilens"))
-	testcontainers.CleanupContainer(t, c)
+	cfg, err := sharedClickHouse()
 	if err != nil {
 		t.Fatalf("start clickhouse: %v", err)
 	}
-	host, err := c.ConnectionHost(ctx)
-	if err != nil {
+	server := cfg
+	cfg.Database, cfg.MaxOpenConns = newDatabaseName(), 4
+	if err := execClickHouse(server, "CREATE DATABASE "+cfg.Database); err != nil {
 		t.Fatal(err)
 	}
-	return config.ClickHouseConfig{
-		Addr: []string{host}, Database: "apilens", Username: "apilens", Password: "apilens",
-		MaxOpenConns: 4, DialTimeout: 10 * time.Second,
+	t.Cleanup(func() {
+		if err := execClickHouse(server, "DROP DATABASE IF EXISTS "+cfg.Database+" SYNC"); err != nil {
+			t.Errorf("drop test database: %v", err)
+		}
+	})
+	return cfg
+}
+
+func execClickHouse(cfg config.ClickHouseConfig, sql string) error {
+	ctx := context.Background()
+	conn, err := ch.Connect(ctx, cfg)
+	if err != nil {
+		return err
 	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.Exec(ctx, sql); err != nil {
+		return fmt.Errorf("%s: %w", sql, err)
+	}
+	return nil
 }
 
 // ClickHouseShared starts ClickHouse for a whole package (from TestMain or

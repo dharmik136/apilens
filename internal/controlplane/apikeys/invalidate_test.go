@@ -18,9 +18,9 @@ type gatedLookup struct {
 }
 
 func (g *gatedLookup) GetActiveAPIKeyByHash(ctx context.Context, h string) (db.GetActiveAPIKeyByHashRow, error) {
-	g.fakeLookup.mu.Lock()
+	g.mu.Lock()
 	row := g.keys[h]
-	g.fakeLookup.mu.Unlock()
+	g.mu.Unlock()
 	first := false
 	g.once.Do(func() { first = true })
 	if first {
@@ -50,11 +50,11 @@ func TestInvalidateDuringLookupIsNotUndone(t *testing.T) {
 	}()
 	<-g.started
 	// The project is paused, then its invalidation arrives, all before the read returns.
-	g.fakeLookup.mu.Lock()
+	g.mu.Lock()
 	row := g.keys[hash]
 	row.ProjectPaused = true
 	g.keys[hash] = row
-	g.fakeLookup.mu.Unlock()
+	g.mu.Unlock()
 	v.Invalidate(hash)
 	close(g.release)
 	<-done
