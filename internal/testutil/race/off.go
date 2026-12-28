@@ -1,6 +1,8 @@
 //go:build !race
 
-package ingest
+// Package race tells tests whether they run under the race detector, which
+// slows code several times over: time budgets are not judged under it.
+package race
 
-// raceEnabled reports whether the test binary runs under the race detector.
-const raceEnabled = false
+// Enabled reports whether the race detector is on.
+const Enabled = false

@@ -17,6 +17,7 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/platform/config"
+	"github.com/apilens/apilens/internal/testutil/race"
 )
 
 type fakePolicies struct {
@@ -218,7 +219,7 @@ func TestRedactRequest16KBUnderOneMillisecond(t *testing.T) {
 			t.Fatal("card number not masked")
 		}
 	}
-	if raceEnabled {
+	if race.Enabled {
 		return
 	}
 	slices.Sort(took)

@@ -59,7 +59,8 @@ func setupRecovery(t *testing.T, cfg config.IdentityConfig, limiter *ratelimit.L
 			t.Fatal(err)
 		}
 	}
-	clock := &fakeClock{now: time.Now()}
+	// Postgres keeps microseconds; a finer clock would not equal what it returns.
+	clock := &fakeClock{now: time.Now().Truncate(time.Microsecond)}
 	jobs := &recordingJobs{}
 	svc := recovery.New(f.pool, jobs, recovery.Options{Delay: 24 * time.Hour, Now: clock.Now})
 	NewRecovery(cfg, svc, nil, f.sessions, limiter, testutil.Logger(t)).Register(f.api)

@@ -193,6 +193,9 @@ jobs:
           go-version-file: go.mod
       - name: Integration tests
         run: go test -race -count=1 -timeout 35m -tags=integration ./internal/...
+      # Timing budgets do not hold under the race detector.
+      - name: Timing tests
+        run: go test -count=1 -tags=integration -run '^TestUserContextLatency$' ./internal/controlplane/api/
 
   authz:
     name: SpiceDB schema (zed validate)
