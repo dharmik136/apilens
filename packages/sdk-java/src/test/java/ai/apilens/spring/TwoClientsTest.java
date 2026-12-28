@@ -189,7 +189,7 @@ class TwoClientsTest {
     });
     billing.flushAll();
 
-    List<JsonNode> spans = ApiLensWebFilterE2ETest.records(billingIngest, "kind");
+    List<JsonNode> spans = ApiLensWebFilterE2ETest.records(billingIngest, "parent_span_id");
     assertEquals(3, spans.size(), spans.toString());
     for (JsonNode span : spans) {
       assertEquals("billing", span.get("app_id").asText(), span.toString());

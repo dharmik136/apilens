@@ -85,14 +85,23 @@ function sent(calls: Call[], path: string, key: string): Array<Record<string, an
   return calls.filter((c) => new URL(c.url).pathname === path).flatMap((c) => c.body[key] || []);
 }
 
-/** An app whose one route calls `downstream` with `fetch`. */
-function callingApp(downstream: string): express.Express {
+/** An app instrumented by `sdk` whose one route calls `downstream` with `fetch`, and its client. */
+function callingApp(sdk: ExpressEntry, options: ApiLensExpressConfig, downstream: string) {
   const app = express();
+  const client = sdk.useApiLens(app, options).apilensClient;
   app.get("/call", async (_req, res) => {
     await (await fetch(`${downstream}/stock`)).text();
     res.json({ ok: true });
   });
-  return app;
+  return { app, client };
+}
+
+/** GET `/call` with `http`, not `fetch`: the undici events are what is being counted. */
+async function callOnce(app: http.RequestListener): Promise<void> {
+  const url = await listen(app);
+  await new Promise<void>((resolve, reject) => {
+    http.get(`${url}/call`, (res) => res.resume().on("end", resolve)).on("error", reject);
+  });
 }
 
 describe("ESM and CJS builds in one process", () => {
@@ -101,17 +110,10 @@ describe("ESM and CJS builds in one process", () => {
     const downstream = await listen((_req, res) => res.end("ok"));
     const client = new esmMain.ApiLensClient(config(calls));
 
-    const esmApp = callingApp(downstream);
-    expect(esmExpress.useApiLens(esmApp, { client }).apilensClient).toBe(client);
-    const cjsApp = callingApp(downstream);
-    expect(cjsExpress.useApiLens(cjsApp, { client }).apilensClient).toBe(client);
-
-    // Not `fetch`: its undici events are what is being counted.
-    for (const app of [esmApp, cjsApp]) {
-      const url = await listen(app);
-      await new Promise<void>((resolve, reject) => {
-        http.get(`${url}/call`, (res) => res.resume().on("end", resolve)).on("error", reject);
-      });
+    for (const sdk of [esmExpress, cjsExpress]) {
+      const instrumented = callingApp(sdk, { client }, downstream);
+      expect(instrumented.client).toBe(client);
+      await callOnce(instrumented.app);
     }
     await vi.waitFor(() => expect(client.queue).toHaveLength(2));
     await client.flushAll();
@@ -125,16 +127,12 @@ describe("ESM and CJS builds in one process", () => {
 
   it("trace a fetch once when a client of one build replaces that of the other", async () => {
     const downstream = await listen((_req, res) => res.end("ok"));
-    esmExpress.useApiLens(callingApp(downstream), config([]));
+    callingApp(esmExpress, config([]), downstream);
     await esmMain.ApiLensClient.shutdown();
 
     const calls: Call[] = [];
-    const app = callingApp(downstream);
-    const client = cjsExpress.useApiLens(app, config(calls)).apilensClient;
-    const url = await listen(app);
-    await new Promise<void>((resolve, reject) => {
-      http.get(`${url}/call`, (res) => res.resume().on("end", resolve)).on("error", reject);
-    });
+    const { app, client } = callingApp(cjsExpress, config(calls), downstream);
+    await callOnce(app);
     await vi.waitFor(() => expect(client.queue).toHaveLength(1));
     await client.flushAll();
 
