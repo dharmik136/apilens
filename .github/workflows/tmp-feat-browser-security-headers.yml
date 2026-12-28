@@ -147,6 +147,9 @@ jobs:
       - run: pnpm --filter ui exec playwright install --with-deps chromium
       - name: Every page in next dev
         run: pnpm --filter ui test:e2e:fake browser-policy theme
+      # These two pass in next dev on main-sandbox and failed on the production build of this branch.
+      - name: Two specs that failed only on the production build
+        run: pnpm --filter ui test:e2e:fake environments two-factor.spec -g "couldn't be loaded|without a pending sign-in"
 
   production-image:
     name: Browser tests on the production image, watching for blocks
@@ -228,6 +231,9 @@ jobs:
           sed -i 's#next dev -p#next start -p#' apps/ui/playwright.fake.config.ts
           : > "$POLICY_LOG"
           pnpm --filter ui test:e2e:fake --reporter=list "--shard=$SHARD/4"
+      - name: The policy spec must pass on the production build
+        if: matrix.shard == 1
+        run: pnpm --filter ui test:e2e:fake browser-policy --reporter=list
       - name: Nothing blocked, except where a test asks for it
         run: |
           cat "$POLICY_LOG"

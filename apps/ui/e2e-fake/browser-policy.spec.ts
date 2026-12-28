@@ -164,11 +164,12 @@ test("a script without the page's nonce is blocked, and these tests see it", asy
   const blocked = blockedOn(page);
   await page.goto("/sign-in");
   const ran = await page.evaluate(() => {
-    const script = document.createElement("script");
-    script.textContent = "window.ran = true";
-    document.body.append(script);
+    // What markup built from someone else's text would carry. A script element made by the
+    // page's own code is allowed ('strict-dynamic'), so that would not show anything.
+    document.body.insertAdjacentHTML("beforeend", `<button onclick="window.ran = true"></button>`);
+    (document.body.lastElementChild as HTMLButtonElement).click();
     return (window as { ran?: boolean }).ran === true;
   });
   expect(ran).toBe(false);
-  await expect.poll(() => blocked.length).toBe(1);
+  await expect.poll(() => blocked.length).toBeGreaterThan(0);
 });

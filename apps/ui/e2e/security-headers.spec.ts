@@ -83,8 +83,18 @@ test("the same script runs without the policy", async ({ page }) => {
 test("another site cannot show the dashboard in a frame", async ({ page, baseURL }) => {
   // Any other origin will do; the API's is one more port of this machine.
   await page.route(`${API}/frame`, (route) => route.fulfill({ contentType: "text/html", body: `<iframe src="${baseURL}/sign-in"></iframe>` }));
-  const refused = page.waitForEvent("console", (m) => m.text().includes("frame-ancestors"));
+  const heading = page.frameLocator("iframe").getByRole("heading", { level: 1 });
   await page.goto(`${API}/frame`);
-  await refused;
-  await expect(page.frameLocator("iframe").getByRole("heading")).toHaveCount(0);
+  await expect.poll(() => page.frames()[1]?.url()).toBe("chrome-error://chromewebdata/");
+  await expect(heading).toHaveCount(0);
+
+  // The same frame shows the page when the policy is taken away.
+  await page.route("**/sign-in", async (route) => {
+    const res = await route.fetch();
+    const headers = res.headers();
+    delete headers["content-security-policy"];
+    await route.fulfill({ response: res, headers });
+  });
+  await page.goto(`${API}/frame`);
+  await expect(heading).toBeVisible();
 });

@@ -184,12 +184,13 @@ describe("decide: signed in", () => {
 describe("matcher", () => {
   const re = new RegExp(`^${config.matcher[0]}$`);
 
-  it.each(["/", "/sign-in", "/acme/incidents", "/api/auth/login", "/design/nav", "/invite/abc"])(
+  // Files are matched for their security headers; the gate leaves them alone (below).
+  it.each(["/", "/sign-in", "/acme/incidents", "/api/auth/login", "/design/nav", "/invite/abc", "/favicon.ico", "/brand/logo.svg", "/robots.txt"])(
     "runs on %s",
     (path) => expect(re.test(path)).toBe(true),
   );
 
-  it.each(["/_next/static/chunks/app.js", "/_next/image", "/favicon.ico", "/brand/logo.svg", "/robots.txt"])(
+  it.each(["/_next/static/chunks/app.js", "/_next/image"])(
     "skips %s",
     (path) => expect(re.test(path)).toBe(false),
   );
@@ -211,6 +212,21 @@ describe("proxy", () => {
   }
 
   const now = () => Math.floor(Date.now() / 1000);
+
+  it.each(["/favicon.ico", "/brand/logo.svg", "/robots.txt"])("logged out, %s is served without a sign-in, with the security headers", async (path) => {
+    const res = await proxy(request(path));
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it("replaces a nonce and a policy the client sent", async () => {
+    const res = await proxy(request("/sign-in", {}, { "x-nonce": "mine", "content-security-policy": "script-src 'nonce-mine'" }));
+    const policy = res.headers.get("content-security-policy");
+    expect(res.headers.get("x-middleware-request-content-security-policy")).toBe(policy);
+    expect(policy).toContain(`'nonce-${res.headers.get("x-middleware-request-x-nonce")}'`);
+    expect(policy).not.toContain("mine");
+  });
 
   it("logged out at / redirects (302) to /sign-in", async () => {
     const res = await proxy(request("/"));
