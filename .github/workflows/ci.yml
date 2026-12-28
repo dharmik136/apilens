@@ -761,14 +761,10 @@ jobs:
   # The browser specs that need no stack (apps/ui/e2e-fake): a fake identity server and
   # `next dev`, both started by playwright.fake.config.ts. The specs share that server's state
   # and run one at a time, so the suite is split across runners.
-  #
-  # Non-blocking for now: the suite had never run in CI and part of it fails. A failed shard
-  # shows red but ci-passed ignores it. Remove continue-on-error once the suite is green.
   e2e-fake:
-    name: Web UI browser tests (non-blocking, fakes, ${{ matrix.shard }}/4)
+    name: Web UI browser tests (fakes, ${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

@@ -19,6 +19,7 @@ const THEMES: { value: "light" | "dark" | "system"; label: string; icon: IconNam
 /**
  * Account: you, account settings, appearance, sign out. At the foot of the sidebar it opens upward;
  * in the top bar (`placement="top"`) it is the avatar alone and opens down from the right edge.
+ * The button's name ends with the initials it shows, for people who say what they see to press it.
  * `current`: the page is the account section (`/settings/*`).
  */
 export function UserMenu({ user, collapsed = false, current = false, placement = "side" }: { user: Pick<User, "name" | "email">; collapsed?: boolean; current?: boolean; placement?: "side" | "top" }) {
@@ -42,7 +43,7 @@ export function UserMenu({ user, collapsed = false, current = false, placement =
 
   return (
     <>
-      <button ref={trigger} type="button" className={`me-btn${top ? " me-btn--top" : ""}${open ? " is-open" : ""}`} aria-haspopup="menu" aria-expanded={open} aria-label={`Account menu, ${me.name}`} data-tip={(collapsed || top) && !open ? me.name : undefined} onClick={() => setOpen((o) => !o)}>
+      <button ref={trigger} type="button" className={`me-btn${top ? " me-btn--top" : ""}${open ? " is-open" : ""}`} aria-haspopup="menu" aria-expanded={open} aria-label={`Account menu, ${me.name}, ${me.initials}`} data-tip={(collapsed || top) && !open ? me.name : undefined} onClick={() => setOpen((o) => !o)}>
         <span className="cp-av">{me.initials}</span>
         {top ? null : (
           <span className="me-txt">

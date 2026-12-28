@@ -41,7 +41,8 @@ and Google's 2024 sign-in redesign.
    primary `.ah-btn--lg`, type the product's `--font-sans`. Spacing is one scale in `ob.css`
    (`--sx-gap-*`): heading →8→ lead →32→ first control; field →8→ helper →16→ next field; 32
    before the primary button; button →16→ quiet action. The column sits at a fixed height, so
-   an error never moves the heading.
+   an error never moves the heading. It does move the actions, so pressing one leaves the focus
+   in the field: an error shown as a field is left would take the button away before the click.
 5b. **Alive, not decorated.** The page is a shade deeper than the app's `--bg`. Behind the
    column (`aura.tsx`): the brand's 24px dot grid fading out from the middle, a spotlight that
    lights the grid near the pointer, and a slow accent glow that brightens while the form has
