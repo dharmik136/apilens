@@ -74,6 +74,8 @@ export function EndpointRowMenu({ method, path, appId: rowApp, named = false }: 
   const [thresholdErr, setThresholdErr] = useState<string | null>(null);
   const [loading, startLoad] = useTransition();
   const [saving, startSave] = useTransition();
+  /** The app whose settings were asked for last: an earlier answer must not land under it. */
+  const asked = useRef("");
   const ids = { menu: useId(), threshold: useId(), hint: useId(), err: useId() };
   const ep = `${method.toUpperCase()} ${path}`;
   const app = apps.find((a) => a.id === appId) ?? apps[0];
@@ -84,10 +86,12 @@ export function EndpointRowMenu({ method, path, appId: rowApp, named = false }: 
   }, []);
 
   const load = (id: string) => {
+    asked.current = id;
     setSettings(null);
     setFailure(null);
     startLoad(async () => {
       const result = await loadEndpointSettings(project, id, method, path);
+      if (asked.current !== id) return;
       if (result.ok) setSettings(result.settings);
       else setFailure(result.error);
     });

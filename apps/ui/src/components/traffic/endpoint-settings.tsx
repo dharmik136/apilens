@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, type RefObject, useId, useState, useTransition } from "react";
+import { type FormEvent, type RefObject, useId, useRef, useState, useTransition } from "react";
 import { loadEndpointSettings, saveEndpointSettings } from "@/app/project/[project]/traffic/endpoint-settings-actions";
 import { type EndpointRef, type SettingsDraft, type SettingsErrors, checkSettingsDraft, settingsDraft } from "@/lib/endpoint-settings";
 import type { EndpointSettings, NamedApp } from "@/lib/identity";
@@ -42,16 +42,20 @@ export function EndpointSettingsDialog({
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [loading, startLoad] = useTransition();
+  /** The app picked last: an earlier answer must not land under it. */
+  const asked = useRef(initialApp.id);
   const ids = { app: useId(), codes: useId(), codesHint: useId(), codesErr: useId(), threshold: useId(), thresholdHint: useId(), thresholdErr: useId(), excluded: useId(), excludedHint: useId(), failure: useId() };
   const app = apps.find((a) => a.id === appId) ?? initialApp;
 
   const pick = (id: string) => {
+    asked.current = id;
     setAppId(id);
     setSettings(null);
     setErrors({});
     setFailure(null);
     startLoad(async () => {
       const result = await loadEndpointSettings(project, id, endpoint.method, endpoint.path);
+      if (asked.current !== id) return;
       if (!result.ok) {
         setFailure(result.error);
         return;
