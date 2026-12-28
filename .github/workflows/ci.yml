@@ -460,10 +460,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: shellcheck
-        run: |
-          shellcheck -s sh deploy/install.sh
-          shellcheck deploy/test/*.sh
+      - name: shellcheck (deploy/test)
+        run: shellcheck deploy/test/*.sh
       - name: Installer decisions (fake Docker)
         run: deploy/test/install_test.sh
       - name: Compose secrets and ports
@@ -497,6 +495,10 @@ jobs:
             exit 1
           fi
           test "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -aq web)")" = unhealthy
+      # Last, and always, so a lint finding does not hide whether the install works.
+      - name: shellcheck (deploy/install.sh)
+        if: ${{ !cancelled() }}
+        run: shellcheck -s sh deploy/install.sh
       - name: Logs on failure
         if: failure()
         working-directory: deploy/compose

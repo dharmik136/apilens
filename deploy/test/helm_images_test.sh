@@ -35,10 +35,10 @@ refused() {
 
 # Between releases the chart has a -dev appVersion, which has no image.
 app_version 0.1.0-dev
-refused image
+refused image --set web.enabled=false
 refused image --set web.image.tag=1.2.3
 refused web.image --set image.tag=1.2.3
-refused image --set imageRegistry=ghcr.io/acme
+refused image --set web.enabled=false --set imageRegistry=ghcr.io/acme
 
 expect "ghcr.io/apilens/apilens:1.2.3 ghcr.io/apilens/web:1.2.3" --set image.tag=1.2.3 --set web.image.tag=1.2.3
 expect "ghcr.io/apilens/apilens@$digest ghcr.io/apilens/web@$digest" --set image.digest="$digest" --set web.image.digest="$digest"
