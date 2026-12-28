@@ -11,6 +11,7 @@ import {
   snippetsFor,
   withSetupReminder,
 } from "./install";
+import { JAVA_INSTALL, NODE_INSTALL } from "./sdk-source";
 
 const KEY = "apl_live_0123456789abcdef0123456789abcdef";
 const base = { appId: "checkout", ingestUrl: "https://ingest.example.com", apiKey: KEY };
@@ -53,7 +54,9 @@ describe("snippetsFor: SDK", () => {
 
   it("Node.js matches the TypeScript SDK README (Express useApiLens)", () => {
     const out = code("node");
-    expect(out).toContain("npm install apilens-js-sdk");
+    expect(out).toContain(NODE_INSTALL);
+    // The registries do not have the package, so a plain install line would fail.
+    expect(out).not.toMatch(/npm install apilens-js-sdk/);
     expect(out).toContain('import { useApiLens } from "apilens-js-sdk/express";');
     expect(out).toContain("apiKey: process.env.APILENS_API_KEY,");
     expect(out).toContain('appId: "checkout",');
@@ -63,6 +66,7 @@ describe("snippetsFor: SDK", () => {
 
   it("Java matches the Java SDK README (Maven dependency, Spring properties)", () => {
     const out = code("java");
+    expect(out.indexOf(JAVA_INSTALL)).toBe(0);
     expect(out).toContain("<artifactId>apilens-java-sdk</artifactId>");
     expect(out).toContain("apilens.api-key=${APILENS_API_KEY}");
     expect(out).toContain("apilens.app-id=checkout");

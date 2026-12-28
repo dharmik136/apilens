@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FRAMEWORKS, STILL_WAITING_MS, appSlug, connectQuery, connectSnippet, connectState, connectStateText, frameworksOf, isEnvironmentName, parseConnectParams } from "./connect";
 import { INGEST_URL_PLACEHOLDER } from "./install";
+import { JAVA_DEPENDENCY, JAVA_INSTALL, NODE_INSTALL } from "./sdk-source";
 
 const ingest = "https://ingest.example.com";
 const base = { apiKey: "apl_live_x", appName: "payments-api", environment: "production", ingestUrl: ingest };
@@ -45,6 +46,19 @@ describe("connectSnippet", () => {
       expect(s.code, f.id).toContain("payments-api");
       expect(s.code, f.id).toContain("production");
     }
+  });
+  it.each(FRAMEWORKS.map((f) => [f.id, f.language] as const))("%s installs from a place that has the package", (framework, language) => {
+    const s = connectSnippet({ ...base, framework });
+    if (language === "python") {
+      expect(s.install).toBe(`pip install "apilenss[${framework}]"`);
+      expect(s.installNote).toBeUndefined();
+      return;
+    }
+    // Neither npm nor Maven Central has the SDK: build it from source.
+    expect(s.install).toBe(language === "node" ? NODE_INSTALL : JAVA_INSTALL);
+    expect(s.install).not.toMatch(/npm install apilens-js-sdk/);
+    expect(s.installNote).toMatch(/needs git/i);
+    expect(s.dependency).toBe(language === "java" ? JAVA_DEPENDENCY : undefined);
   });
   it("uses the FastAPI middleware's env option", () => {
     const s = connectSnippet({ ...base, framework: "fastapi" });

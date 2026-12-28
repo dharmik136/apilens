@@ -3,6 +3,7 @@
 // so the snippets and the status rules are unit tested (connect.test.ts). Snippets follow the
 // setup guides in apps/docs/setup-guides, one per framework.
 import { sdkBaseUrl } from "./install";
+import { JAVA_DEPENDENCY, JAVA_INSTALL, JAVA_INSTALL_NOTE, NODE_INSTALL, NODE_INSTALL_NOTE } from "./sdk-source";
 
 export type ConnectLanguage = "python" | "node" | "java";
 
@@ -82,8 +83,12 @@ export interface ConnectSnippetInput {
 }
 
 export interface ConnectSnippet {
-  /** One line to run (or, for Java, the dependency to add). */
+  /** The commands to run, one per line. */
   install: string;
+  /** What the commands do and need, for the SDKs built from source. */
+  installNote?: string;
+  /** What to add to the build file after `install` ran (Java). */
+  dependency?: string;
   /** The file the code goes into. */
   file: string;
   code: string;
@@ -169,19 +174,22 @@ export function connectSnippet({ framework, apiKey, appName, environment, ingest
       };
     case "express":
       return {
-        install: "npm install apilens-js-sdk",
+        install: NODE_INSTALL,
+        installNote: NODE_INSTALL_NOTE,
         file: "app.js",
         code: ['import { useApiLens } from "apilens-js-sdk";', "", "useApiLens(app, {", ...nodeOpts, "});"].join("\n"),
       };
     case "fastify":
       return {
-        install: "npm install apilens-js-sdk",
+        install: NODE_INSTALL,
+        installNote: NODE_INSTALL_NOTE,
         file: "app.js",
         code: ['import { apiLensFastify } from "apilens-js-sdk/fastify";', "", "await app.register(apiLensFastify, {", ...nodeOpts, "});"].join("\n"),
       };
     case "nestjs":
       return {
-        install: "npm install apilens-js-sdk",
+        install: NODE_INSTALL,
+        installNote: NODE_INSTALL_NOTE,
         file: "app.module.ts",
         code: [
           'import { ApiLensModule } from "apilens-js-sdk/nestjs";',
@@ -198,19 +206,23 @@ export function connectSnippet({ framework, apiKey, appName, environment, ingest
       };
     case "koa":
       return {
-        install: "npm install apilens-js-sdk",
+        install: NODE_INSTALL,
+        installNote: NODE_INSTALL_NOTE,
         file: "app.js",
         code: ['import { apiLensKoa } from "apilens-js-sdk/koa";', "", "app.use(apiLensKoa({", ...nodeOpts, "}));"].join("\n"),
       };
     case "hono":
       return {
-        install: "npm install apilens-js-sdk",
+        install: NODE_INSTALL,
+        installNote: NODE_INSTALL_NOTE,
         file: "app.ts",
         code: ['import { instrumentHono } from "apilens-js-sdk/hono";', "", "instrumentHono(app, {", ...nodeOpts, "});"].join("\n"),
       };
     case "spring":
       return {
-        install: "ai.apilens:apilens-java-sdk:0.1.0",
+        install: JAVA_INSTALL,
+        installNote: JAVA_INSTALL_NOTE,
+        dependency: JAVA_DEPENDENCY,
         file: "application.properties",
         code: [`apilens.api-key=${apiKey}`, `apilens.app-id=${appName}`, `apilens.environment=${environment}`, `apilens.base-url=${base}`].join("\n"),
       };

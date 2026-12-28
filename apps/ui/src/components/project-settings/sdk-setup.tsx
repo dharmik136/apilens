@@ -11,7 +11,7 @@ import { LINKS, extLink } from "@/lib/links";
 import { formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
 import { radioKeyTarget } from "@/lib/radio-group";
-import { type AppSetupStatus, SDK_LANGUAGES, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "@/lib/sdk-setup";
+import { type AppSetupStatus, BUILD_NOTES, SDK_LANGUAGES, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "@/lib/sdk-setup";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { PROJECT_SETTINGS } from "@/lib/data";
 import { PageHeader } from "../page-header";
@@ -49,6 +49,7 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
   const canCreateKey = useCan("api_keys.create").allowed;
   const appId = appIdFor(project);
   const snippets = setupSnippets(language, project, ingestUrl);
+  const buildNote = BUILD_NOTES[language];
   const docs = sdkDocs(LINKS.docs, language);
   const current = SDK_LANGUAGES.find((l) => l.id === language) ?? SDK_LANGUAGES[0];
   const tabId = (id: string) => `${tabsId}-${id}`;
@@ -121,6 +122,7 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
           ))}
         </div>
         <div className="sdk-panel ins-snippets" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={tabId(language)}>
+          {buildNote ? <p className="sdk-note">{buildNote}</p> : null}
           {snippets.map((s) => (
             <CodeBlock key={`${language}-${s.id}`} snippet={s} />
           ))}

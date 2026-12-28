@@ -76,10 +76,12 @@ test("tabs switch the snippets, which carry the key placeholder, app name and in
   await page.keyboard.press("ArrowRight");
   await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
   await expect(tabs.nth(1)).toBeFocused();
-  await expect(panel).toContainText("npm install apilens-js-sdk");
+  await expect(panel).toContainText("--filter apilens-js-sdk build");
+  await expect(panel).toContainText("npm install ./apilens-js-sdk-*.tgz");
   await expect(panel.getByRole("link", { name: "Node.js SDK docs (Express)" })).toBeVisible();
 
   await tabs.nth(2).click();
+  await expect(panel).toContainText("packages/sdk-java/pom.xml install");
   await expect(panel).toContainText("apilens.app-id=shop");
   await expect(panel).toContainText(`apilens.base-url=${INGEST_URL}/v1`);
 

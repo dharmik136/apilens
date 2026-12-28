@@ -44,7 +44,15 @@ That is the whole setup. No agent, no sidecar, no code changes to your handlers.
 
 ## Install
 
-Maven:
+The SDK is not on Maven Central. Build it into your local Maven repository
+first (needs git, Maven and JDK 17+):
+
+```bash
+git clone --depth 1 --branch main-sandbox https://github.com/dharmik136/apilens.git ../apilens-src
+mvn -f ../apilens-src/packages/sdk-java/pom.xml install -DskipTests
+```
+
+Then add it with Maven:
 
 ```xml
 <dependency>
@@ -54,7 +62,7 @@ Maven:
 </dependency>
 ```
 
-Gradle:
+Or Gradle, with `mavenLocal()` in `repositories`:
 
 ```kotlin
 implementation("ai.apilens:apilens-java-sdk:0.1.0")

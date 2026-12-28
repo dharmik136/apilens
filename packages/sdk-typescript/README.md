@@ -51,8 +51,15 @@ That is the whole setup. No agent, no sidecar, no code changes to your handlers.
 
 ## Install
 
+The package is not on npm. Build it from source and install the tarball, from
+your app's folder (needs git and Node.js 22.13+ to build):
+
 ```bash
-npm install apilens-js-sdk      # or: pnpm add apilens-js-sdk / yarn add apilens-js-sdk
+git clone --depth 1 --branch main-sandbox https://github.com/dharmik136/apilens.git ../apilens-src
+(cd ../apilens-src && npx --yes pnpm@11 install --frozen-lockfile --filter apilens-js-sdk)
+(cd ../apilens-src && npx --yes pnpm@11 --filter apilens-js-sdk build)
+npm pack ../apilens-src/packages/sdk-typescript
+npm install ./apilens-js-sdk-*.tgz
 ```
 
 Each framework adapter is its own entry point (`apilens-js-sdk/express`,

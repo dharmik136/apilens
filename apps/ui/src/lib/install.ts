@@ -2,6 +2,7 @@
 // deploys pages). Pure, so every snippet can be unit tested against the SDK READMEs
 // (packages/sdk-*) and the README quick start.
 import { languageOf } from "./instrument";
+import { JAVA_DEPENDENCY, JAVA_INSTALL, NODE_INSTALL } from "./sdk-source";
 
 /** `?setup=later`: the project page shows the "finish setting up" reminder (#333) for it. */
 export const LATER_PARAM = "setup";
@@ -143,7 +144,7 @@ function sdkSnippets(language: string, key: string, appId: string, ingestUrl: st
       ];
     case "node":
       return [
-        { id: "install", title: "Install", code: "npm install apilens-js-sdk" },
+        { id: "install", title: "Build and install", code: NODE_INSTALL },
         envSnippet(key),
         {
           id: "code",
@@ -170,17 +171,8 @@ function sdkSnippets(language: string, key: string, appId: string, ingestUrl: st
       ];
     case "java":
       return [
-        {
-          id: "install",
-          title: "pom.xml",
-          code: [
-            "<dependency>",
-            "  <groupId>ai.apilens</groupId>",
-            "  <artifactId>apilens-java-sdk</artifactId>",
-            "  <version>0.1.0</version>",
-            "</dependency>",
-          ].join("\n"),
-        },
+        { id: "install", title: "Build and install", code: JAVA_INSTALL },
+        { id: "dependency", title: "pom.xml", code: JAVA_DEPENDENCY },
         envSnippet(key),
         {
           id: "code",

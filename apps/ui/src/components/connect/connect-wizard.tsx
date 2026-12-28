@@ -364,7 +364,15 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
 
   return (
     <Section title="Install the SDK" lead="Paste this, then restart your app.">
-      <CopyValue value={snippet.install} label="install command" className="cn-install" />
+      {snippet.installNote ? (
+        <>
+          <p className="cn-hint">{snippet.installNote}</p>
+          <CodeBlock snippet={{ id: "install", title: "Build and install", code: snippet.install }} />
+        </>
+      ) : (
+        <CopyValue value={snippet.install} label="install command" className="cn-install" />
+      )}
+      {snippet.dependency ? <CodeBlock snippet={{ id: "dependency", title: "pom.xml", code: snippet.dependency }} /> : null}
       <CodeBlock snippet={{ id: "code", title: snippet.file, code: snippet.code }} secret={key ?? undefined} />
       {!ingestUrl ? <p className="cn-hint">{INGEST_URL_MISSING}</p> : null}
       {!canCreate ? <p className="cn-hint">You can’t create ingest keys here. Ask a project admin for one and put it where the code says {KEY_PLACEHOLDER}.</p> : null}
