@@ -42,6 +42,10 @@ start() { # options of docker run
 
 stop() {
   docker stop --timeout 120 "$container" >/dev/null
+  # Docker removes the container, and frees its name, a moment after it stopped.
+  while docker container inspect "$container" >/dev/null 2>&1; do
+    sleep 1
+  done
 }
 
 step() { # checkout, binary, test, VARIABLE=value...
@@ -52,7 +56,9 @@ step() { # checkout, binary, test, VARIABLE=value...
 }
 
 cleanup() {
-  stop 2>/dev/null || true
+  if docker container inspect "$container" >/dev/null 2>&1; then
+    stop || true
+  fi
   if [ -d "$work/base" ]; then
     git worktree remove --force "$work/base" || true
   fi
