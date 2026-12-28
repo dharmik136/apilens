@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import pkg from "../package.json";
 import { MAX_BODY_BYTES } from "../src/client";
 import type { RumEvent } from "../src/index";
 import { beaconBatches, cleanup, INGEST, KEY, resetPage, setVisibility, start, stubBeacon, tick } from "./helpers";
@@ -32,7 +33,7 @@ describe("transport", () => {
     });
     const body = JSON.parse(init!.body as string);
     expect(body).toEqual({
-      sdk: "apilens-browser-sdk/0.2.0",
+      sdk: `apilens-browser-sdk/${pkg.version}`,
       environment: "production",
       release: "web@1.4.2",
       session_id: rum.sessionId,

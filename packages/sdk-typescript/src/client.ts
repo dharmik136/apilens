@@ -37,7 +37,10 @@ import type {
   Logger,
 } from "./types.js";
 
-const SDK_VERSION = "0.1.0";
+/** package.json version, set by the build (tsup.config.ts) and by vitest.config.ts. */
+declare const __SDK_VERSION__: string;
+
+const SDK_VERSION: string = __SDK_VERSION__;
 /** `sdk_name` in heartbeats. */
 const SDK_NAME = "apilens-js-sdk";
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed: heartbeats, the metadata report and the default `User-Agent` said
+  version 0.1.0 whatever version was installed. They now carry the version
+  in `package.json`.
 - Fixed: `captureException`, `currentTraceId()` and the other helpers
   imported from `apilens-js-sdk` did nothing next to an adapter imported from
   `apilens-js-sdk/express` (or `/fastify`, `/koa`, ...): every entry point
