@@ -590,7 +590,7 @@ jobs:
           APILENS_E2E_EDGE_URL: http://127.0.0.1:8080
           APILENS_E2E_MAILPIT_URL: http://127.0.0.1:8025
         run: |
-          timeout 120 sh -c 'until curl -fsS -o /dev/null "$APILENS_E2E_UI_URL/sign-in"; do sleep 2; done'
+          curl -fsS --retry 60 --retry-delay 2 --retry-all-errors -o /dev/null "$APILENS_E2E_UI_URL/sign-in"
           pnpm --filter ui test:e2e --workers=1
       # playwright.config.ts keeps traces for failed tests (trace: retain-on-failure).
       - name: Upload Playwright traces
