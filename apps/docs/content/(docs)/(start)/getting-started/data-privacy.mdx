@@ -271,12 +271,11 @@ The client IP is taken from the first `X-Forwarded-For` entry, then `X-Real-IP`,
 | Drop the IP | `capture_ip=False` (Django `APILENS_CAPTURE_IP = False`) | `captureIp: false` | `apilens.capture-ip=false` | `APILENS_CAPTURE_IP=false` | The record is sent without an IP. Wins over anonymisation. |
 | Anonymise the IP | `anonymize_ip=True` (Django `APILENS_ANONYMIZE_IP = True`) | `anonymizeIp: true` | `apilens.anonymize-ip=true` | `APILENS_ANONYMIZE_IP=true` | IPv4 keeps its /24 (`203.0.113.42` → `203.0.113.0`); IPv6 keeps its /48 (`2001:db8:85a3:8d3::1` → `2001:db8:85a3::`). IPv4-mapped IPv6 is treated as IPv4. A value that is not a valid IP is dropped rather than sent. |
 
-**Captured headers.** Proxies also put the client address in headers such as `X-Forwarded-For`, `Forwarded`, `X-Real-IP` and `CF-Connecting-IP`, which are captured with the other request headers:
+**Captured headers.** Proxies also put the client address in headers such as `X-Forwarded-For`, `Forwarded`, `X-Real-IP` and `CF-Connecting-IP`, which are captured with the other headers. Both options cover them, with the same result in every SDK: without the IP their value is `[redacted]`; anonymised, each address in the list is truncated and anything else in it, such as a `Forwarded` element, is `[redacted]`. Add a proxy header with an unusual name to `redact_headers` (TypeScript `redactHeaders`, Java `redact-headers`).
 
-- **TypeScript:** the two options cover them. Without the IP their value is `[redacted]`; anonymised, each address in them is truncated and anything else is `[redacted]`. Add a proxy header with an unusual name to `redactHeaders`.
-- **Python and Java:** the options cover only the record's IP. Add `^x-forwarded-for$`, `^x-real-ip$`, `^forwarded$` and your CDN's header, such as `^cf-connecting-ip$`, to `redact_headers` (Java `redact-headers`), or turn header capture off.
+Python 0.5.0 and older cover only the record's IP. Upgrade, or add `^x-forwarded-for$`, `^x-real-ip$`, `^forwarded$` and your CDN's header, such as `^cf-connecting-ip$`, to `redact_headers`.
 
-In every SDK, an address your app itself writes to a URL, body, consumer id, log or error message is sent as it is.
+In every SDK, an address your app itself writes to a URL, body, consumer id, log or error message is sent as it is. So are the span attributes sent through Python's [OpenTelemetry exporter](/sdk-reference/tracing#using-an-existing-opentelemetry-setup).
 
 In Python both are client options (`ApiLensConfig(anonymize_ip=True)`), so they cover every framework integration; with the one-line `ApiLensMiddleware`, use the env vars. In TypeScript they are options of every adapter and of `ApiLensClient`. Outside Spring, Java's `IpPrivacy.apply(ip, captureIp, anonymizeIp)` applies the same rule. The env vars can only tighten capture: `APILENS_CAPTURE_IP=false` beats `capture_ip=True` in code, never the other way round.
 
