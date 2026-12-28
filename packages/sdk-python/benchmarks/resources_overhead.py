@@ -18,7 +18,9 @@ Thresholds (D11, #1139): a median CPU per worst-case sample over
 ``--max-sample-ms`` (default 1 ms), or a mean share over ``--max-core-pct``
 (default 0.1 % of one core at the 15 s interval), fails with exit 1. The
 median, not p95, because a noisy neighbour on a shared runner moves the tail;
-p95 and max are reported. The latency delta is
+p95 and max are reported. ``--sample-ms-warn-only`` turns the first limit into
+a warning, for machines whose speed varies too much for an absolute time (CI
+runners). The latency delta is
 reported, never gated: in-process timings at 150x the sample rate on shared
 runners are too noisy for a hard bar.
 
@@ -188,6 +190,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stress-interval", type=float, default=0.1)
     parser.add_argument("--max-sample-ms", type=float, default=1.0)
     parser.add_argument("--max-core-pct", type=float, default=0.1)
+    parser.add_argument(
+        "--sample-ms-warn-only",
+        action="store_true",
+        help="report a --max-sample-ms breach without failing",
+    )
     parser.add_argument("--output")
     parser.add_argument("--json", dest="json_path")
     args = parser.parse_args(argv)
@@ -213,9 +220,10 @@ def main(argv: list[str] | None = None) -> int:
         "latency_ms": lat,
         "stress_interval_s": args.stress_interval,
     }
-    breaches = []
+    breaches: list[str] = []
+    warnings: list[str] = []
     if result["sample_cpu_us"]["p50"] > args.max_sample_ms * 1000:
-        breaches.append(
+        (warnings if args.sample_ms_warn_only else breaches).append(
             f"median CPU per sample {result['sample_cpu_us']['p50']:.0f} us > {args.max_sample_ms} ms"
         )
     if core_pct > args.max_core_pct:
@@ -223,6 +231,7 @@ def main(argv: list[str] | None = None) -> int:
             f"sampler share {core_pct:.4f} % of a core > {args.max_core_pct} %"
         )
     result["breaches"] = breaches
+    result["warnings"] = warnings
 
     table = render(result)
     print(table)
@@ -232,8 +241,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.json_path:
         with open(args.json_path, "w") as fh:
             json.dump(result, fh, indent=2)
+    on_actions = os.environ.get("GITHUB_ACTIONS")
+    for w in warnings:
+        prefix = "::warning::" if on_actions else "WARNING "
+        print(f"{prefix}resources sampler over budget: {w}", file=sys.stderr)
     for b in breaches:
-        prefix = "::error::" if os.environ.get("GITHUB_ACTIONS") else "FAIL "
+        prefix = "::error::" if on_actions else "FAIL "
         print(f"{prefix}resources sampler over budget: {b}", file=sys.stderr)
     return 1 if breaches else 0
 

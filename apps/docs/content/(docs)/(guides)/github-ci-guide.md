@@ -1,395 +1,125 @@
 ---
 title: GitHub CI/CD guide for contributors
-description: How apiLens uses GitHub Actions, code scanning and Dependabot.
+description: What GitHub Actions checks on a pull request, how to run the same checks locally, and how releases and dependency updates work.
 ---
 
+All automation runs on GitHub Actions, from the workflows in `.github/workflows/`.
 
-## Overview
+| Workflow | Runs on | What it does |
+|---|---|---|
+| `ci.yml` | Pull requests to `main`, `v2` and `main-sandbox`; the merge queue; pushes to `v2` and `main-sandbox` | Every check described on this page |
+| `acceptance.yml` | Nightly schedule, manual | Replays a 60-hour disk-full outage through the incident detectors |
+| `sdk-python-bench.yml` | Nightly schedule, manual, pull requests that change the workflow or the benchmarks | Measures the overhead of the Python SDK |
+| `images.yml` | Pushes to `v2`, `v*` tags, releases, manual | Builds, signs and publishes the container images |
+| `release.yml` | Pushes to `main` | Keeps the release pull requests and publishes platform releases |
+| `workflow.yml` | `sdk-python-v*` tags, manual | Publishes the Python SDK to PyPI |
+| `publish-java-sdk.yml` | `sdk-java-v*` tags, manual | Publishes the Java SDK to Maven Central |
 
-apiLens uses **GitHub's native ecosystem** for CI/CD, security scanning, and dependency management. This replaces the previous local Docker-based Jenkins/SonarQube stack.
+GitHub runs schedules only for workflows that are on the repository's default branch.
 
-**Benefits:**
-- ✅ Zero local infrastructure setup required
-- ✅ Free for open-source projects (unlimited Actions minutes)
-- ✅ Native integration with PR workflow
-- ✅ Automatic security advisories and dependency updates
-- ✅ CodeQL semantic analysis for 200+ security patterns
+## How `ci.yml` picks jobs
 
----
+On a pull request, the `Detect changes` job compares the changed files with a list of paths per job, and only the affected jobs run. A change to `ci.yml` runs all of them. The merge queue and pushes to a branch always run everything.
 
-## Automated Workflows
+`ci-passed` waits for every job and fails if a blocking job failed or was cancelled. Skipped jobs are fine. It is the only check that has to be required.
 
-### 1. Backend CI (`.github/workflows/backend-ci.yml`)
+A new commit on a pull request cancels the checks still running for the previous one.
 
-**Triggers:**
-- Push to `main` or `develop` branches
-- Pull requests targeting `main` or `develop`
-- Changes to `apps/api/**` files
+## The jobs
 
-**Jobs:**
+| Job | Runs when you change | What it checks |
+|---|---|---|
+| Go (build, test, lint, vuln) | Go code, `authz/`, `proto/`, `api/`, `test/`, `tools/` | `go build`, `go vet`, unit tests with the race detector, golangci-lint, govulncheck |
+| Go integration tests | Same as Go | Tests tagged `integration`, against Postgres, ClickHouse, Valkey, SpiceDB and Mailpit in containers |
+| SpiceDB schema | `authz/` | `zed validate` on the schema and its assertions |
+| Protobuf | Same as Go | `buf` lint, format and, on pull requests, breaking changes against the base branch |
+| Generated code is up to date | Same as Go | `task gen` leaves no difference |
+| Web UI | `apps/ui/` | Typecheck, unit tests and build |
+| Web UI browser tests | `apps/ui/` | Playwright specs in `apps/ui/e2e-fake`, against a fake identity server. Non-blocking for now: read a red shard, but it does not hold up a merge |
+| Docs site | `apps/docs/`, `api/openapi/` | Typecheck and build, including the light and dark screenshot check |
+| Python SDK | `packages/sdk-python/` | Tests on Python 3.10 to 3.14 |
+| TypeScript SDK, Browser SDK | `packages/sdk-typescript/`, `packages/sdk-browser/` | Typecheck, tests and build |
+| Java SDK | `packages/sdk-java/` | `mvn verify` |
+| Release action | `packages/action-release/` | Its tests against a fake ingest |
+| Helm chart | `deploy/helm/` | `helm lint`, `helm template` and `ct lint` |
+| One-step installer | `deploy/compose/`, `deploy/docker/`, `deploy/install.sh` | shellcheck, then a real install and a re-run |
+| End-to-end | Go code, `apps/ui/`, `deploy/compose/`, `test/e2e/` | Starts the self-host stack, then runs the Go suite in `test/e2e` and the Playwright specs in `apps/ui/e2e` |
+| Security | Always | osv-scanner on every lockfile; zizmor and actionlint when `.github/` changes |
 
-#### Lint (Ruff)
-- Runs `ruff check` and `ruff format --check`
-- Enforces Python code style and catches common errors
-- **How to fix:** Run `ruff check apps/api/` and `ruff format apps/api/` locally
+## Run the checks locally
 
-#### Test & Coverage
-- Runs `pytest` with coverage tracking
-- Tests: `apps/api/tests/`
-- Coverage threshold: 50% (informational)
-- Uploads coverage reports as artifacts
-- **How to fix:** Run `pytest apps/api/tests/` locally
+You need the tools from `mise.toml`, [Task](https://taskfile.dev) and Docker. `CONTRIBUTING.md` in the repository covers the setup.
 
-#### Security (Bandit)
-- Scans for common security issues (SQL injection, hardcoded secrets, etc.)
-- Runs on `api/`, `apps/`, `core/`, `config/` directories
-- Continues on error (informational only)
-- **How to fix:** Review Bandit report in Actions artifacts
-
-**Local testing:**
 ```bash
-cd apps/api
-uv pip install --system -e .
-uv pip install --system pytest pytest-cov ruff bandit
-
-# Run linting
-ruff check .
-ruff format --check .
-
-# Run tests
-pytest tests/ --cov=api --cov=apps --cov=core --cov=config
-
-# Run security scan
-bandit -r api apps core config
+task lint               # Go, protobuf, UI typecheck, SpiceDB schema
+task test               # Go unit tests
+task test:integration   # Go integration tests (Docker)
+task gen                # regenerate protobuf, sqlc and OpenAPI output
 ```
 
----
+Web UI and docs:
 
-### 2. Frontend CI (`.github/workflows/frontend-ci.yml`)
-
-**Triggers:**
-- Push to `main` or `develop` branches
-- Pull requests targeting `main` or `develop`
-- Changes to `apps/web/**` files
-
-**Jobs:**
-
-#### Lint (ESLint)
-- Runs `npm run lint`
-- Enforces TypeScript/React code style
-- **How to fix:** Run `npm run lint` locally (auto-fix with `npm run lint -- --fix`)
-
-#### Type Check (TypeScript)
-- Runs `tsc --noEmit`
-- Validates TypeScript types without building
-- **How to fix:** Run `npx tsc --noEmit` locally and fix type errors
-
-#### Build (Next.js)
-- Runs `npm run build`
-- Verifies production build succeeds
-- Caches `.next/cache` and `node_modules`
-- **How to fix:** Run `npm run build` locally
-
-#### Security (npm audit)
-- Runs `npm audit` for vulnerable dependencies
-- Continues on error (Dependabot will create fix PRs automatically)
-- **How to fix:** Review Dependabot PRs or run `npm audit fix`
-
-**Local testing:**
 ```bash
-cd apps/web
-npm ci
-
-# Run linting
-npm run lint
-
-# Run type check
-npx tsc --noEmit
-
-# Run build
-npm run build
-
-# Run security audit
-npm audit
+pnpm install
+pnpm --filter ui typecheck
+pnpm --filter ui test
+pnpm --filter ui build
+pnpm --filter docs typecheck
+pnpm --filter docs build
 ```
 
----
+Browser tests:
 
-### 3. CodeQL Security Analysis (`.github/workflows/codeql.yml`)
-
-**Triggers:**
-- Push to `main` or `develop` branches
-- Pull requests targeting `main` or `develop`
-- **Scheduled:** Weekly on Monday at 6:00 AM UTC
-
-**Languages analyzed:**
-- **Python** (Django backend)
-- **JavaScript/TypeScript** (Next.js frontend)
-
-**What it does:**
-- Semantic code analysis for security vulnerabilities
-- Detects CWE Top 25 security patterns:
-  - SQL injection
-  - XSS (cross-site scripting)
-  - Command injection
-  - Path traversal
-  - Authentication/authorization flaws
-  - And 200+ more patterns
-- Results appear in **Security → Code scanning alerts** tab
-
-**How to view alerts:**
-1. Go to repo's **Security** tab
-2. Click **Code scanning alerts**
-3. Filter by severity, language, or rule
-4. Click alert for details + suggested fix
-
-**How to fix:**
-- CodeQL provides suggested fixes in the alert details
-- Follow secure coding guidelines for your language
-- Re-run the workflow to verify fix
-
----
-
-### 4. Dependency Review (`.github/workflows/dependency-review.yml`)
-
-**Triggers:**
-- Pull requests only (blocks PRs with vulnerable dependencies)
-
-**What it does:**
-- Scans PR for new dependencies
-- **Fails PR** if introducing HIGH or CRITICAL vulnerabilities
-- **Warns** on MODERATE or LOW severity (informational)
-- Comments on PR with vulnerability details
-
-**How to fix:**
-1. Review the PR comment showing vulnerable dependencies
-2. Update to patched version: `uv pip install <package>==<safe-version>` (Python) or `npm install <package>@<safe-version>` (npm)
-3. Push updated `pyproject.toml` or `package.json`
-4. Workflow re-runs automatically
-
----
-
-### 5. Dependabot (`.github/dependabot.yml`)
-
-**Package ecosystems:**
-- **pip** (backend): Weekly updates on Monday
-- **npm** (frontend): Weekly updates on Monday
-- **github-actions**: Monthly updates
-
-**What it does:**
-- Automatically opens PRs for dependency updates
-- Groups minor/patch updates together (1 PR for multiple updates)
-- Separate PRs for major versions (breaking changes)
-- Security updates are **immediate** (not weekly)
-
-**Configuration:**
-- Max 5 open PRs per ecosystem
-- Auto-labels PRs: `dependencies`, `python`/`javascript`, `backend`/`frontend`
-- Commit message format: `chore(backend): update dependencies` or `chore(frontend): update dependencies`
-
-**How to handle Dependabot PRs:**
-1. Review the PR description (changelog links, release notes)
-2. Check if CI passes (all workflows green)
-3. For **security updates**: Merge immediately
-4. For **minor/patch**: Merge when convenient
-5. For **major updates**: Review breaking changes, test locally if needed
-
-**Enable Dependabot alerts:**
-1. Go to **Settings → Security → Code security and analysis**
-2. Enable **Dependabot alerts** (get notified of vulnerabilities)
-3. Enable **Dependabot security updates** (auto-create fix PRs)
-
----
-
-## CI Status & Results
-
-### Viewing Workflow Runs
-1. Go to repo's **Actions** tab
-2. Click workflow name (e.g., "Backend CI", "Frontend CI")
-3. Click specific run to see job details
-4. Expand job steps to see logs
-
-### Viewing Security Alerts
-1. **Code scanning (CodeQL):** Security → Code scanning alerts
-2. **Dependency vulnerabilities:** Security → Dependabot alerts
-3. **Secret scanning:** Security → Secret scanning alerts (if enabled)
-
-### Downloading Artifacts
-Some workflows upload reports as artifacts:
-- **Backend CI:** Coverage reports (XML + HTML), Bandit security report
-- **Frontend CI:** npm audit report
-
-**How to download:**
-1. Go to workflow run in Actions tab
-2. Scroll to "Artifacts" section at bottom
-3. Click artifact name to download ZIP
-
----
-
-## Troubleshooting
-
-### ❌ Backend CI: Lint failed
-**Error:** `Ruff found linting errors`
-
-**Fix:**
 ```bash
-cd apps/api
-ruff check . --fix  # Auto-fix issues
-ruff format .       # Format code
-git add .
-git commit -m "fix: lint errors"
-git push
+pnpm --filter ui exec playwright install chromium
+
+# Against fakes; starts everything it needs
+pnpm --filter ui test:e2e:fake
+
+# Against the self-host stack
+task e2e:up
+APILENS_E2E_UI_URL=http://localhost:3000 pnpm --filter ui test:e2e --workers=1
+task e2e:down
 ```
 
----
+SDKs:
 
-### ❌ Backend CI: Tests failed
-**Error:** `pytest` failed or coverage below threshold
-
-**Fix:**
 ```bash
-cd apps/api
-pytest tests/ -v  # Run tests with verbose output
-# Fix failing tests, then:
-git add .
-git commit -m "fix: failing tests"
-git push
+(cd packages/sdk-python && uv run --frozen --all-extras --with pytest pytest -q)
+pnpm --filter apilens-js-sdk test
+pnpm --filter apilens-browser-sdk test
+(cd packages/sdk-java && mvn verify)
 ```
 
----
+`lefthook install` adds optional Git hooks that run the fast Go and Python checks before each commit and check the commit title.
 
-### ❌ Frontend CI: Type check failed
-**Error:** `tsc --noEmit` found type errors
+## When a check fails
 
-**Fix:**
-```bash
-cd apps/web
-npx tsc --noEmit  # See type errors
-# Fix type issues in reported files, then:
-git add .
-git commit -m "fix: type errors"
-git push
-```
+1. Open the failed job from the pull request and read the log of the failed step.
+2. Run the matching command from the section above.
+3. Push the fix. The checks start again on their own.
 
----
+| Failure | What to do |
+|---|---|
+| Generated code is up to date | Run `task gen` and commit the result |
+| A browser test | Download the `playwright-traces` or `playwright-fake-traces-*` artifact from the run page and open it with `pnpm --filter ui exec playwright show-trace <trace.zip>` |
+| End-to-end | The `Dump logs on failure` step has the logs of every container |
+| osv-scanner | Update the dependency it names. A new advisory can fail a pull request that did not touch the dependency |
+| Docs build, "Screenshots need a light and a dark picture" | Add the missing `-dark.png` and show the picture with `ThemeImage` |
 
-### ❌ Frontend CI: Build failed
-**Error:** `npm run build` failed
+## Dependency updates
 
-**Fix:**
-```bash
-cd apps/web
-npm run build  # Reproduce error locally
-# Fix build issues (usually missing env vars or type errors), then:
-git add .
-git commit -m "fix: build errors"
-git push
-```
+[Renovate](https://docs.renovatebot.com) opens the update pull requests, configured in `renovate.json5`. It runs on Monday mornings, waits until a release is three days old, and groups minor and patch updates by ecosystem. Major updates get their own pull request. Dependencies of the docs site are not covered.
 
----
+## Changing a workflow
 
-### ❌ Dependency Review: PR blocked
-**Error:** "Dependency Review found HIGH/CRITICAL vulnerabilities"
+- Pin every action to a full commit SHA, with the version in a comment. Renovate keeps the pins fresh.
+- Start from `permissions: {}` and give each job only what it needs.
+- Check out with `persist-credentials: false`.
+- Add a new `ci.yml` job to the `needs` list of `ci-passed`, otherwise its failure does not block a merge.
 
-**Fix:**
-1. Read the PR comment showing vulnerable packages
-2. Update to safe version:
-   - **Python:** `uv pip install <package>==<safe-version>`
-   - **npm:** `npm install <package>@<safe-version>`
-3. Commit updated lockfile:
-   ```bash
-   git add apps/api/pyproject.toml  # or apps/web/package-lock.json
-   git commit -m "fix: update vulnerable dependency"
-   git push
-   ```
+The security job runs [zizmor](https://docs.zizmor.sh) and [actionlint](https://github.com/rhysd/actionlint) on every workflow change.
 
----
+## Releases
 
-### ⚠️ CodeQL: Security alert
-**Error:** CodeQL detected potential security issue
-
-**Fix:**
-1. Go to **Security → Code scanning alerts**
-2. Click alert for details (file, line, vulnerability type)
-3. Review suggested fix or secure coding pattern
-4. Apply fix to code
-5. Push changes — CodeQL re-runs on next push/PR
-
----
-
-## Best Practices
-
-### Before Opening a PR
-1. **Run linters locally:**
-   - Backend: `ruff check apps/api/` and `ruff format apps/api/`
-   - Frontend: `npm run lint` (auto-fix with `npm run lint -- --fix`)
-
-2. **Run tests locally:**
-   - Backend: `pytest apps/api/tests/`
-   - Frontend: Currently no tests (coming soon)
-
-3. **Run type check (frontend):**
-   - `npx tsc --noEmit`
-
-4. **Run build (frontend):**
-   - `npm run build`
-
-### After Opening a PR
-1. Wait for all CI checks to pass (green ✓)
-2. If checks fail, click "Details" to see logs
-3. Fix issues and push — checks re-run automatically
-4. Don't merge until all checks pass
-
-### Handling Dependabot PRs
-- **Security updates:** Merge ASAP (usually safe)
-- **Minor/patch updates:** Review changelog, merge when ready
-- **Major updates:** Test locally, review breaking changes
-
-### Monitoring Security
-- Check **Security** tab weekly for new alerts
-- Enable GitHub notifications for security advisories
-- Review and merge Dependabot PRs promptly
-
----
-
-## Migration from Jenkins/SonarQube
-
-**What was removed:**
-- Local Docker stack (Jenkins + SonarQube + OWASP Dependency-Check)
-- `devsecops/` directory (docker-compose, Dockerfiles, scripts)
-- `Jenkinsfile` (pipeline configuration)
-- `sonar-project.properties` (SonarQube config)
-
-**What was added:**
-- GitHub Actions workflows (backend-ci, frontend-ci, codeql, dependency-review)
-- Dependabot configuration
-- This guide
-
-**Benefits:**
-| Feature | Jenkins/SonarQube | GitHub Native |
-|---------|------------------|---------------|
-| Local setup | 3 Docker containers, 6GB RAM | None |
-| Cost | Free (self-hosted) | Free (unlimited for open-source) |
-| Security scanning | SonarQube | CodeQL (200+ patterns) |
-| Dependency updates | OWASP Dependency-Check | Dependabot (auto PRs) |
-| PR integration | Webhook setup | Native |
-| Results location | Localhost dashboard | GitHub Security tab |
-
----
-
-## Additional Resources
-
-- [GitHub Actions Documentation](https://docs.github.com/en/actions)
-- [CodeQL Documentation](https://codeql.github.com/docs/)
-- [Dependabot Documentation](https://docs.github.com/en/code-security/dependabot)
-- [Dependency Review Action](https://github.com/actions/dependency-review-action)
-- [Ruff Documentation](https://docs.astral.sh/ruff/)
-- [Bandit Documentation](https://bandit.readthedocs.io/)
-
----
-
-## Questions?
-
-- **CI/CD issues:** Check Actions tab → Workflow run → Job logs
-- **Security alerts:** Check Security tab → Code scanning alerts / Dependabot alerts
-- **Contributor questions:** Open a GitHub Discussion or issue
+release-please reads the [Conventional Commit](https://www.conventionalcommits.org) titles on `main` and keeps one release pull request per component: the platform, the Helm chart and each SDK. Merging the pull request creates the tag. For the platform, `release.yml` then publishes the binaries and the container images.
