@@ -1,6 +1,7 @@
 // `/verify` against the real stack (#315): sign up, read the emailed code from the dev Mailpit
 // API, then submit it. Addresses are unique @example.com ones; nothing is ever sent for real.
 import { type Page, expect, test } from "@playwright/test";
+import { codeInMail } from "./mailpit";
 
 const MAILPIT = (process.env.APILENS_E2E_MAILPIT_URL ?? "http://localhost:8025").replace(/\/$/, "");
 
@@ -25,9 +26,7 @@ async function codeFor(to: string, nth = 1): Promise<string> {
     .poll(async () => (messages = await inbox(to)).length, { message: `email #${nth} to ${to}`, timeout: 15_000 })
     .toBeGreaterThanOrEqual(nth);
   const newest = [...messages].sort((a, b) => b.Created.localeCompare(a.Created))[0];
-  const code = newest.Subject.match(/\b(\d{6})\b/)?.[1];
-  if (!code) throw new Error(`no code in subject: ${newest.Subject}`);
-  return code;
+  return codeInMail(newest.ID);
 }
 
 /** A 6-digit code that is not `code`. */

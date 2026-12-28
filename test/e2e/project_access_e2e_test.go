@@ -20,7 +20,6 @@
 package e2e
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -90,23 +89,6 @@ var inviteLink = regexp.MustCompile(`/invite/([A-Za-z0-9_-]+)`)
 // whose token is not in seen and returns that token.
 func mailpitInviteToken(t *testing.T, mailpit, to string, seen map[string]bool) string {
 	t.Helper()
-	getJSON := func(u string, out any) {
-		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, u, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("mailpit: %v", err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("mailpit GET %s = %d", u, resp.StatusCode)
-		}
-		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-			t.Fatalf("mailpit GET %s: %v", u, err)
-		}
-	}
 	search := mailpit + "/api/v1/search?" + url.Values{"query": {`to:"` + to + `"`}}.Encode()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
@@ -115,12 +97,12 @@ func mailpitInviteToken(t *testing.T, mailpit, to string, seen map[string]bool) 
 				ID string `json:"ID"`
 			} `json:"messages"`
 		}
-		getJSON(search, &list)
+		mailpitJSON(t, search, &list)
 		for _, m := range list.Messages {
 			var msg struct {
 				Text string `json:"Text"`
 			}
-			getJSON(mailpit+"/api/v1/message/"+url.PathEscape(m.ID), &msg)
+			mailpitJSON(t, mailpit+"/api/v1/message/"+url.PathEscape(m.ID), &msg)
 			if tok := inviteLink.FindStringSubmatch(msg.Text); tok != nil && !seen[tok[1]] {
 				seen[tok[1]] = true
 				return tok[1]
