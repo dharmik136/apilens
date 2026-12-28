@@ -76,6 +76,49 @@ func TestOTLPServerSpanSizesFallBackToCapturedBodies(t *testing.T) {
 	}
 }
 
+// The first three are what the two services of test/e2e/testdata/opentelemetry send.
+func TestOTLPServerSpanRouteIsCompleted(t *testing.T) {
+	for _, c := range []struct{ name, span, route, raw, wantRoute, wantPath string }{
+		{"Go ServeMux: the pattern is only in the name", "POST /orders/{id}/ship", "", "/orders/blue-mug/ship",
+			"/orders/{id}/ship", "/orders/{id}/ship"},
+		{"ASP.NET Core minimal API", "POST /orders/{id}/ship", "/orders/{id}/ship", "/orders/blue-mug/ship",
+			"/orders/{id}/ship", "/orders/{id}/ship"},
+		{"ASP.NET Core controller: no leading slash", "GET customers/{id}", "customers/{id}", "/customers/ada",
+			"/customers/{id}", "/customers/{id}"},
+		{"Go ServeMux: the end of the path is no placeholder", "POST /{$}", "", "/", "", "/"},
+		{"a raw path in the name is no route", "POST /orders/42", "", "/orders/42", "", "/orders/{id}"},
+		{"no route at all", "POST", "", "/orders/blue-mug", "", "/orders/blue-mug"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sink := &fakeSink{}
+			h := newEdge(t, fakeVerifier{}, sink)
+			method, _, _ := strings.Cut(c.span, " ")
+			attrs := []*commonpb.KeyValue{str("http.request.method", method), str("url.path", c.raw), num("http.response.status_code", 500)}
+			if c.route != "" {
+				attrs = append(attrs, str("http.route", c.route))
+			}
+			server := &tracepb.Span{TraceId: traceID, SpanId: spanID, Name: c.span, Kind: tracepb.Span_SPAN_KIND_SERVER,
+				StartTimeUnixNano: startNs, EndTimeUnixNano: startNs + 1_000_000, Attributes: attrs,
+				Events: []*tracepb.Span_Event{{Name: "exception", Attributes: []*commonpb.KeyValue{str("exception.type", "Boom")}}}}
+			req := &coltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{
+				{Resource: resource("storefront"), ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{server}}}},
+			}}
+			if rec := otlpPost(t, h, "/otlp/v1/traces", req); rec.Code != 200 || len(sink.spans) != 1 || len(sink.requests) != 1 || len(sink.logs) != 1 {
+				t.Fatalf("code = %d, spans = %d, requests = %d, logs = %d", rec.Code, len(sink.spans), len(sink.requests), len(sink.logs))
+			}
+			if got := sink.spans[0].Attributes["http.route"]; got != c.wantRoute {
+				t.Errorf("http.route = %q, want %q", got, c.wantRoute)
+			}
+			if got := sink.requests[0].Path; got != c.wantPath {
+				t.Errorf("request path = %q, want %q", got, c.wantPath)
+			}
+			if got, want := sink.logs[0].EndpointPath, firstNonEmpty(c.wantRoute, c.raw); got != want {
+				t.Errorf("exception path = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestRequestPath(t *testing.T) {
 	for _, c := range []struct{ route, raw, want string }{
 		{"/orders/{id}", "/orders/7", "/orders/{id}"},

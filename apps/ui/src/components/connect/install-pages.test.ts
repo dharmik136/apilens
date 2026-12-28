@@ -24,7 +24,9 @@ vi.mock("next/navigation", () => ({
 
 const INGEST = "https://ingest.example.com";
 const API = "https://api.example.com";
-const IDS = FRAMEWORKS.map((f) => f.id);
+const isOtel = (f: { language: string }) => f.language === "go" || f.language === "dotnet";
+const IDS = FRAMEWORKS.filter((f) => !isOtel(f)).map((f) => f.id);
+const OTEL_IDS = FRAMEWORKS.filter(isOtel).map((f) => f.id);
 
 /** The text of a page, without its markup. */
 function shown(page: ReactNode): string {
@@ -84,6 +86,23 @@ describe("Connect an app: Install", () => {
     const page = wizard(framework, "");
     expect(page).toContain(INGEST_URL_MISSING);
     expect(page.indexOf(`${INGEST_URL_PLACEHOLDER}/v1`)).toBeGreaterThan(page.indexOf(INGEST_URL_MISSING));
+  });
+});
+
+describe("Connect an app: Install, with OpenTelemetry", () => {
+  it.each(OTEL_IDS)("%s shows its commands, its variables with the install's ingest URL, and its code", (framework) => {
+    const page = wizard(framework, INGEST);
+    const s = connectSnippet({ framework, apiKey: KEY_PLACEHOLDER, appName: "payments-api", environment: "production", ingestUrl: INGEST });
+    for (const part of [s.install, s.installNote, s.variables, s.code]) expect(page).toContain(part);
+    expect(page).toContain(`${INGEST}/otlp`);
+    expect(page).toContain("Waiting for payments-api’s first request");
+    expect(page).not.toContain(INGEST_URL_PLACEHOLDER);
+  });
+
+  it.each(OTEL_IDS)("%s asks for the ingest URL when it is not set", (framework) => {
+    const page = wizard(framework, "");
+    expect(page).toContain(INGEST_URL_MISSING);
+    expect(page).toContain(`${INGEST_URL_PLACEHOLDER}/otlp`);
   });
 });
 

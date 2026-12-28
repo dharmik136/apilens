@@ -358,7 +358,7 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
   }, [status.state, status.body, onReceived]);
 
   const snippet = connectSnippet({ framework, apiKey: key ?? KEY_PLACEHOLDER, appName, environment, ingestUrl });
-  const text = connectStateText(status.state, appName);
+  const text = connectStateText(status.state, appName, snippet.variables !== undefined);
   const reason = status.body?.rejection?.reason as AppRejectionReason | undefined;
   const detail = status.state === "refused" && reason && REJECTION_REASON[reason] ? capitalize(REJECTION_REASON[reason].label) : text.detail;
   const host = ingestUrl ? hostOf(ingestUrl) : "your ingest URL";
@@ -373,11 +373,12 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
       {snippet.installNote ? (
         <>
           <p className="cn-hint">{snippet.installNote}</p>
-          <CodeBlock snippet={{ id: "install", title: "Build and install", code: snippet.install }} />
+          <CodeBlock snippet={{ id: "install", title: snippet.variables ? "Install" : "Build and install", code: snippet.install }} />
         </>
       ) : (
         <CopyValue value={snippet.install} label="install command" className="cn-install" />
       )}
+      {snippet.variables ? <CodeBlock snippet={{ id: "variables", title: "Environment variables", code: snippet.variables }} secret={key ?? undefined} /> : null}
       {snippet.dependency ? <CodeBlock snippet={{ id: "dependency", title: "pom.xml", code: snippet.dependency }} /> : null}
       <CodeBlock snippet={{ id: "code", title: snippet.file, code: snippet.code }} secret={key ?? undefined} />
       {!canCreate ? <p className="cn-hint">You can’t create ingest keys here. Ask a project admin for one and put it where the code says {KEY_PLACEHOLDER}.</p> : null}
@@ -393,7 +394,7 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
       </div>
       {status.state === "still-waiting" ? (
         <ul className="cn-checks">
-          <li>Restarted the app after adding the code</li>
+          <li>Restarted the app after adding the code{snippet.variables ? " and the variables" : ""}</li>
           <li>Sent at least one request to your API</li>
           <li>Your server can reach {host}</li>
         </ul>
