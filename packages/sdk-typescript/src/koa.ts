@@ -8,7 +8,7 @@
  *
  * const app = new Koa();
  * const router = new Router();
- * app.use(apiLensKoa({ apiKey: process.env.APILENS_API_KEY, appId: "orders-api", routers: [router] }));
+ * app.use(apiLensKoa({ apiKey: process.env.APILENS_API_KEY, baseUrl: "https://ingest.example.com/v1", appId: "orders-api", routers: [router] }));
  * app.use(router.routes());
  * ```
  *

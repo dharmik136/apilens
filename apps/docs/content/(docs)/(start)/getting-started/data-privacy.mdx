@@ -62,6 +62,7 @@ Every profile still sends the base record (method, route, status, latency, sizes
 app.add_middleware(
     ApiLensMiddleware,
     api_key=os.environ["APILENS_API_KEY"],
+    base_url="https://ingest.example.com/v1",
     app_id="orders-api",
     capture_profile="metadata",   # metadata | redacted | full
 )
@@ -70,6 +71,7 @@ app.add_middleware(
 ```js tab="TypeScript"
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   captureProfile: "metadata",
 });
 ```
@@ -115,6 +117,7 @@ Add patterns for query parameters, headers and JSON body fields. They work like 
 app.add_middleware(
     ApiLensMiddleware,
     api_key="apilens_xxx",
+    base_url="https://ingest.example.com/v1",
     app_id="orders-api",
     redact_query_params=[r"^card_number$", r"token"],
     redact_headers=[r"^x-internal-secret$"],
@@ -131,6 +134,7 @@ APILENS_REDACT_BODY_FIELDS = [r"^password$", r"^cvv$", r"card"]
 ```js tab="TypeScript"
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   redactQueryParams: ["^card_number$", "token"],
   redactHeaders: ["^x-internal-secret$"],
   redactBodyFields: [/^password$/, "^cvv$", "card"],
@@ -173,6 +177,7 @@ Bodies are captured by **content type**, read from the `Content-Type` header of 
 app.add_middleware(
     ApiLensMiddleware,
     api_key="apilens_xxx",
+    base_url="https://ingest.example.com/v1",
     app_id="orders-api",
     # Also capture XML; keep JSON and form bodies; stop capturing text/*.
     capture_content_types=[
@@ -207,7 +212,7 @@ def mask_request_body(info, body: bytes) -> bytes | None:
         return None  # stored as [masked]
     return body
 
-app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="orders-api",
+app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", base_url="https://ingest.example.com/v1", app_id="orders-api",
                    mask_request_body=mask_request_body)
 # Django: APILENS_MASK_REQUEST_BODY = "myapp.apilens.mask_request_body"
 ```
@@ -215,6 +220,7 @@ app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="orders-api"
 ```js tab="TypeScript"
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   maskRequestBody: (info, body) => (info.path.startsWith("/kyc") ? null : body),
   maskResponseBody: (info, body) =>
     Buffer.from(body.toString().replace(/\d{12,19}/g, "####")),
@@ -254,7 +260,7 @@ def mask_log_record(record: LogRecord) -> LogRecord | None:
     record.payload = EMAIL.sub("<email>", record.payload)
     return record
 
-client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx", mask_log_record=mask_log_record))
+client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx", base_url="https://ingest.example.com/v1", mask_log_record=mask_log_record))
 app.add_middleware(ApiLensMiddleware, client=client, app_id="orders-api")
 ```
 
@@ -291,6 +297,7 @@ Some endpoints should never be recorded: load-balancer health checks, readiness 
 app.add_middleware(
     ApiLensMiddleware,
     api_key="apilens_xxx",
+    base_url="https://ingest.example.com/v1",
     app_id="orders-api",
     exclude_paths=[r"^/internal/", r"^/metrics"],
     exclude_user_agents=[r"^uptimerobot"],
@@ -300,6 +307,7 @@ app.add_middleware(
 ```js tab="TypeScript"
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   excludePaths: ["^/internal/", /^\/metrics/],
   excludeUserAgents: ["^uptimerobot"],
 });
@@ -349,7 +357,7 @@ Two callbacks refine the rate per request in every SDK: `sample_on_request` / `s
 def sample(info):
     return info.status_code >= 400   # keep detail for failed requests only
 
-app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="orders-api",
+app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", base_url="https://ingest.example.com/v1", app_id="orders-api",
                    sample_rate=0.1, sample_on_response=sample)
 ```
 

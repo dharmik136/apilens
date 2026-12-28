@@ -91,6 +91,7 @@ How the columns are derived:
 ```python tab="Python"
 ApiLensConfig(
     api_key="apilens_xxx",
+    base_url="https://ingest.example.com/v1",
     batch_size=100,
     max_batch_bytes=4 * 1024 * 1024,
     max_queue_size=30_000,
@@ -101,6 +102,7 @@ ApiLensConfig(
 ```ts tab="TypeScript"
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "orders-api",
   batchSize: 100,
   maxBatchBytes: 4 * 1024 * 1024,
@@ -170,6 +172,7 @@ app = FastAPI()
 app.add_middleware(
     ApiLensMiddleware,
     api_key="apilens_xxx",
+    base_url="https://ingest.example.com/v1",
     app_id="orders-api",
     mode="inline",  # or APILENS_MODE=inline in the function's env
 )
@@ -183,7 +186,7 @@ import { instrumentHono } from "apilens-js-sdk/hono";
 
 const app = new Hono();
 // flushMode defaults to "auto": inline on an edge runtime, background on Node.
-instrumentHono(app, { apiKey: "<key>", appId: "orders-api" });
+instrumentHono(app, { apiKey: "<key>", baseUrl: "https://ingest.example.com/v1", appId: "orders-api" });
 
 export default app;
 ```
@@ -207,7 +210,7 @@ An inline flush adds the ingest round trip to the invocation. Keep `timeout` low
 
 ## Proxies and custom CAs
 
-The SDKs only make outbound HTTPS calls to `base_url` (`https://ingest.apilens.ai/v1` by default) on port 443. They never listen on a port.
+The SDKs only make outbound HTTPS calls to the `base_url` you set, on its port (443 for `https`). There is no default address: with neither `base_url` nor `APILENS_BASE_URL`, the SDK makes no calls and logs one warning. They never listen on a port.
 
 **Python** picks the proxy from, first match wins: `proxy_url` on `ApiLensConfig`, the `APILENS_PROXY` env var, then the standard `HTTPS_PROXY` / `HTTP_PROXY`. `NO_PROXY` is honoured. HTTPS ingest is tunnelled with `CONNECT`, so TLS stays end to end and the proxy never sees the API key or payloads. Credentials go in the URL (`http://user:pass@proxy.corp:3128`).
 
@@ -220,6 +223,7 @@ const dispatcher = new ProxyAgent("http://proxy.corp:3128");
 
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "orders-api",
   fetchImpl: (url, init) => undiciFetch(url, { ...init, dispatcher }),
 });

@@ -38,11 +38,8 @@ const PAIRS: [string, string, number][] = [
   ["ink-muted", "error-tint", 4.5],
 ];
 
-// Light mode is not part of the calm-dark retune; this pre-existing shortfall (2.94:1) is left as it was.
-const KNOWN: Record<string, string[]> = { light: ["border-strong on bg"] };
-
 describe.each(themes)("%s theme", (theme) => {
-  it.each(PAIRS.filter(([fg, bg]) => !KNOWN[theme]?.includes(`${fg} on ${bg}`)))("%s on %s is at least %s:1", (fg, bg, min) => {
+  it.each(PAIRS)("%s on %s is at least %s:1", (fg, bg, min) => {
     expect(contrast(color(fg, theme), color(bg, theme))).toBeGreaterThanOrEqual(min);
   });
 });

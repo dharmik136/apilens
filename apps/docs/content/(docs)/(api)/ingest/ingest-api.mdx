@@ -5,7 +5,7 @@ description: "Send telemetry to apiLens directly over HTTP — the same API the 
 
 Everything the SDKs send goes through this API. If there is no SDK for your stack, or you are building your own integration, you can send telemetry to it directly.
 
-**Host:** `https://ingest.apilens.ai` (or your self-hosted ingest URL).
+**Host:** your install's ingest URL, written as `https://ingest.example.com` below.
 
 ## Authentication
 
@@ -41,12 +41,12 @@ The browser endpoints (`/v1/rum`, `/v1/rum/replay`) are different: they take a p
 
 `app_id` is the service's app name (or an app's slug or UUID). An app name the project doesn't have creates the app when the key may create apps; a record without `app_id` goes to the project's default app. See [Projects, apps & API keys](/platform/projects-apps-keys).
 
-To send OpenTelemetry data, point `OTEL_EXPORTER_OTLP_ENDPOINT` at `https://ingest.apilens.ai/otlp`. The resource attribute `apilens.app` (or else `service.name`) picks the app, and `deployment.environment.name` (or `deployment.environment`) the environment.
+To send OpenTelemetry data, point `OTEL_EXPORTER_OTLP_ENDPOINT` at `https://ingest.example.com/otlp`. The resource attribute `apilens.app` (or else `service.name`) picks the app, and `deployment.environment.name` (or `deployment.environment`) the environment.
 
 ## Example
 
 ```bash
-curl -X POST "https://ingest.apilens.ai/v1/requests" \
+curl -X POST "https://ingest.example.com/v1/requests" \
   -H "Content-Type: application/json" \
   -H "X-API-Key: apilens_xxx" \
   -d '{

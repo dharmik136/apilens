@@ -89,6 +89,7 @@ Env vars are comma-separated; a regex that needs a literal comma (`\d{1,3}`) goe
     app.add_middleware(
         ApiLensMiddleware,
         api_key="apilens_xxx",
+        base_url="https://ingest.example.com/v1",
         app_id="orders-api",
         redact_query_params=[r"^account$"],   # ?account=4711&q=shoes -> ?account=[redacted]&q=shoes
         redact_headers=[r"^x-tenant"],        # X-Tenant-Id: acme     -> x-tenant-id: [redacted]
@@ -111,6 +112,7 @@ Env vars are comma-separated; a regex that needs a literal comma (`\d{1,3}`) goe
     ```ts
     useApiLens(app, {
       apiKey: process.env.APILENS_API_KEY,
+      baseUrl: "https://ingest.example.com/v1",
       appId: process.env.APILENS_APP_ID,
       redactQueryParams: ["^card_number$"],
       redactHeaders: ["^x-internal$"],
@@ -172,6 +174,7 @@ A body that is not captured is **never buffered or read**, and the body callback
     app.add_middleware(
         ApiLensMiddleware,
         api_key="apilens_xxx",
+        base_url="https://ingest.example.com/v1",
         app_id="orders-api",
         capture_content_types=["application/xml"],
     )
@@ -187,6 +190,7 @@ A body that is not captured is **never buffered or read**, and the body callback
     ```ts
     useApiLens(app, {
       apiKey: process.env.APILENS_API_KEY,
+      baseUrl: "https://ingest.example.com/v1",
       appId: process.env.APILENS_APP_ID,
       captureContentTypes: ["text/csv"],
     });
@@ -242,6 +246,7 @@ Python's request info also carries `query`, `client_ip` and `attributes`, and it
     app.add_middleware(
         ApiLensMiddleware,
         api_key="apilens_xxx",
+        base_url="https://ingest.example.com/v1",
         app_id="orders-api",
         mask_request_body=mask_req,
         mask_response_body=mask_res,
@@ -329,7 +334,7 @@ When a request raises or returns a 5xx, the SDK sends an `ERROR` log record with
         record.message = record.message.replace("alice@example.com", "<email>")
         return record
 
-    client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx", mask_log_record=mask))
+    client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx", base_url="https://ingest.example.com/v1", mask_log_record=mask))
     app.add_middleware(ApiLensMiddleware, client=client, app_id="orders-api")
     ```
 

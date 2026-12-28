@@ -9,7 +9,7 @@ The agent writes the same [query](/query/query-api) the Query API and Explore us
 
 ## Connect
 
-**URL:** `https://api.apilens.ai/api/v1/mcp` (or your self-hosted dashboard API).
+**URL:** `/api/v1/mcp` on your install's API address, for example `https://api.example.com/api/v1/mcp`. With Docker Compose that is port 8080, the address your SDKs send to, not the dashboard on port 3000.
 
 Authenticate with a project **read key**: `Authorization: Bearer <read_key>`. The agent can read only that key's project, and only read.
 
@@ -18,7 +18,7 @@ Authenticate with a project **read key**: `Authorization: Bearer <read_key>`. Th
   "mcpServers": {
     "apilens": {
       "type": "http",
-      "url": "https://api.apilens.ai/api/v1/mcp",
+      "url": "https://api.example.com/api/v1/mcp",
       "headers": {"Authorization": "Bearer apl_live_…"}
     }
   }

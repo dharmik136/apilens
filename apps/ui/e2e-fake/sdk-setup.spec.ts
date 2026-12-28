@@ -7,7 +7,7 @@ import { type Page, expect, test } from "@playwright/test";
 const IDENTITY = "http://localhost:18080";
 const SDK = "/project/shop/settings/sdk";
 const SHOP = "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
-/** `APILENS_PUBLIC_INGEST_URL` as the UI renders it (the default). */
+/** `APILENS_PUBLIC_INGEST_URL` as playwright.fake.config.ts sets it. */
 const INGEST_URL = "http://localhost:8080";
 
 async function seedApps(apps: Record<string, unknown>[] = []) {
@@ -76,10 +76,12 @@ test("tabs switch the snippets, which carry the key placeholder, app name and in
   await page.keyboard.press("ArrowRight");
   await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
   await expect(tabs.nth(1)).toBeFocused();
-  await expect(panel).toContainText("npm install apilens-js-sdk");
+  await expect(panel).toContainText("--filter apilens-js-sdk build");
+  await expect(panel).toContainText("npm install ./apilens-js-sdk-*.tgz");
   await expect(panel.getByRole("link", { name: "Node.js SDK docs (Express)" })).toBeVisible();
 
   await tabs.nth(2).click();
+  await expect(panel).toContainText("packages/sdk-java/pom.xml install");
   await expect(panel).toContainText("apilens.app-id=shop");
   await expect(panel).toContainText(`apilens.base-url=${INGEST_URL}/v1`);
 

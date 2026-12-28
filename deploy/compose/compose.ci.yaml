@@ -11,6 +11,13 @@
 # (APILENS_E2E_MAILPIT_URL=http://127.0.0.1:8025). Nothing leaves the host.
 # The dashboard (web, http://localhost:3000) is for the browser e2e
 # (apps/ui/e2e/onboarding.spec.ts).
+#
+# Webhook notifications may reach the host (host.docker.internal), where
+# test/e2e/alerts_e2e_test.go receives them over HTTPS. Set APILENS_E2E_CERT_DIR
+# to an absolute path of a directory holding only that receiver's certificate
+# (PEM, for the name host.docker.internal) to make the stack trust it, and give
+# the test the same certificate and its key in APILENS_E2E_WEBHOOK_CERT and
+# APILENS_E2E_WEBHOOK_KEY; without them the test is skipped.
 services:
   clickhouse:
     ports:
@@ -39,6 +46,17 @@ services:
       APILENS_EMAIL__PORT: "1025"
       APILENS_EMAIL__TLS: none
       APILENS_EMAIL__FROM: APILens <no-reply@apilens.test>
+      APILENS_ALERTS__WEBHOOKS_ALLOW_PRIVATE: "true"
+      # Go reads these besides the image's own CA bundle.
+      SSL_CERT_DIR: /e2e-certs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ${APILENS_E2E_CERT_DIR:-e2e-certs}:/e2e-certs:ro
     depends_on:
       mailpit:
         condition: service_healthy
+
+volumes:
+  # Stays empty: what is mounted when APILENS_E2E_CERT_DIR is not set.
+  e2e-certs:

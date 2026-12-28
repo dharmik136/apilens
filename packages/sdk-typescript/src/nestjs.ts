@@ -6,7 +6,7 @@
  * import { ApiLensModule } from "apilens-js-sdk/nestjs";
  *
  * @Module({
- *   imports: [ApiLensModule.forRoot({ apiKey: process.env.APILENS_API_KEY, appId: "orders-api" })],
+ *   imports: [ApiLensModule.forRoot({ apiKey: process.env.APILENS_API_KEY, baseUrl: "https://ingest.example.com/v1", appId: "orders-api" })],
  * })
  * export class AppModule {}
  * ```

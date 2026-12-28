@@ -1,5 +1,5 @@
 // Nav sections and cross-links (#998) against the fake identity (e2e-fake/fake-identity.ts): the
-// rail splits its pages into Monitor / Catalog / Configure with separators, the top bar names the
+// rail lists Incidents with its open count, then the areas that hold the pages; the top bar names the
 // page and the open incidents on a phone, and Alert rules links to the Notification channels.
 import { type Page, expect, test } from "@playwright/test";
 
@@ -24,13 +24,14 @@ async function release(sections: Record<string, boolean>) {
 
 test.afterEach(() => release({}));
 
-test("the rail splits its pages into sections", async ({ page }) => {
+test("the rail lists Incidents with its open count, then the pages by area", async ({ page }) => {
   await release({ incidents: true });
   await openIncidents(page, 2);
   await signIn(page, "/project/shop/traffic");
   const pages = page.getByRole("complementary", { name: "Sidebar" }).getByRole("navigation", { name: "Pages" });
-  await expect(pages.getByRole("separator")).toHaveCount(2);
-  await expect(pages.getByRole("link")).toHaveText([/Incidents\s*2/, "Explore", "Traffic", "Errors", "Performance", "Consumers", "Apps", "Deploys", "Access", "Project settings"]);
+  // Folded to icons until hovered, which shows the pages of the open area.
+  await pages.hover();
+  await expect(pages.getByRole("link")).toHaveText([/Incidents\s*2/, "Explore", "Traffic"]);
   await page.screenshot({ path: test.info().outputPath("rail-sections.png") });
 });
 
@@ -59,8 +60,8 @@ test("no open incidents, no badge", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await release({ incidents: true });
   await openIncidents(page, 0);
-  await signIn(page, "/project/shop/apps");
-  await expect(page.locator(".tb .tb-crumb--view")).toHaveText("Apps");
+  await signIn(page, "/project/shop/explore");
+  await expect(page.locator(".tb .tb-crumb--view")).toHaveText("Explore");
   await expect(page.locator(".tb .tb-incidents")).toHaveCount(0);
 });
 
@@ -80,7 +81,7 @@ test("while Incidents is coming soon, no badge and no open-incident count is ask
 test("Alert rules links to the Notification channels", async ({ page }) => {
   await release({ incidents: true, notification_channels: true });
   await signIn(page, "/project/shop/incidents/rules");
-  await page.locator("header.ph").getByRole("link", { name: "Notification channels" }).click();
+  await page.locator("header.st-head").getByRole("link", { name: "Notification channels" }).click();
   await page.waitForURL((url) => url.pathname === "/project/shop/settings/alerts");
   await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Notification channels" })).toBeVisible();
 });

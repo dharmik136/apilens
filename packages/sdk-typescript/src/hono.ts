@@ -8,7 +8,7 @@
  * import { instrumentHono, setConsumer } from "apilens-js-sdk/hono";
  *
  * const app = new Hono();
- * instrumentHono(app, { apiKey: env.APILENS_API_KEY, appId: "orders-api" });
+ * instrumentHono(app, { apiKey: env.APILENS_API_KEY, baseUrl: "https://ingest.example.com/v1", appId: "orders-api" });
  * app.get("/orders/:id", (c) => c.json({ id: c.req.param("id") }));
  * ```
  *

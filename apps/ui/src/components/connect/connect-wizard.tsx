@@ -14,6 +14,7 @@ import { CodeBlock } from "@/components/code-block";
 import { CopyValue } from "@/components/copy-value";
 import { Dialog } from "@/components/dialog";
 import { Icon } from "@/components/icons";
+import { Notice } from "@/components/notice";
 import { useReauth } from "@/components/reauth-dialog";
 import { keysPath } from "@/lib/api-keys";
 import { REJECTION_REASON } from "@/lib/app-manage";
@@ -39,7 +40,7 @@ import {
 } from "@/lib/connect";
 import type { AppRejectionReason } from "@/lib/identity";
 import { isEmail } from "@/lib/invite-input";
-import { KEY_PLACEHOLDER } from "@/lib/install";
+import { INGEST_URL_MISSING, KEY_PLACEHOLDER } from "@/lib/install";
 import { useCan } from "@/lib/permissions";
 import { radioKeyTarget, radioTabStop } from "@/lib/radio-group";
 import { REAUTH_CANCELLED } from "@/lib/reauth";
@@ -52,7 +53,7 @@ export interface ConnectWizardProps {
   projectName: string;
   org: string;
   orgName: string;
-  /** `APILENS_PUBLIC_INGEST_URL`: where the code sends data. */
+  /** `APILENS_PUBLIC_INGEST_URL`: where the code sends data. Empty when it is not set. */
   ingestUrl: string;
   /** Slugs of the project's apps, so step 1 can say a name is already an app. */
   appSlugs: readonly string[];
@@ -360,11 +361,24 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
   const text = connectStateText(status.state, appName);
   const reason = status.body?.rejection?.reason as AppRejectionReason | undefined;
   const detail = status.state === "refused" && reason && REJECTION_REASON[reason] ? capitalize(REJECTION_REASON[reason].label) : text.detail;
-  const host = hostOf(ingestUrl);
+  const host = ingestUrl ? hostOf(ingestUrl) : "your ingest URL";
 
   return (
     <Section title="Install the SDK" lead="Paste this, then restart your app.">
-      <CopyValue value={snippet.install} label="install command" className="cn-install" />
+      {!ingestUrl ? (
+        <Notice tone="warn" role="note" className="cn-notice">
+          {INGEST_URL_MISSING}
+        </Notice>
+      ) : null}
+      {snippet.installNote ? (
+        <>
+          <p className="cn-hint">{snippet.installNote}</p>
+          <CodeBlock snippet={{ id: "install", title: "Build and install", code: snippet.install }} />
+        </>
+      ) : (
+        <CopyValue value={snippet.install} label="install command" className="cn-install" />
+      )}
+      {snippet.dependency ? <CodeBlock snippet={{ id: "dependency", title: "pom.xml", code: snippet.dependency }} /> : null}
       <CodeBlock snippet={{ id: "code", title: snippet.file, code: snippet.code }} secret={key ?? undefined} />
       {!canCreate ? <p className="cn-hint">You can’t create ingest keys here. Ask a project admin for one and put it where the code says {KEY_PLACEHOLDER}.</p> : null}
       {keyError ? (

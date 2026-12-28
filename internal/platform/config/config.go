@@ -61,8 +61,8 @@ type Config struct {
 
 // SectionsConfig releases the sections of the incidents work
 // (docs/specs/incidents.md) one at a time, so each can ship before the
-// whole feature is ready. A section that is off shows "Coming soon"; every
-// switch is off by default.
+// whole feature is ready. A section that is off shows "Coming soon".
+// Incidents and NotificationChannels are on by default, the others off.
 type SectionsConfig struct {
 	// Incidents shows the Incidents pages and the open-incident badge.
 	Incidents bool `koanf:"incidents"`
@@ -103,8 +103,16 @@ type IntegrationsConfig struct {
 
 // ServerConfig configures the shared HTTP server.
 type ServerConfig struct {
-	Addr              string        `koanf:"addr"`
-	AdminAddr         string        `koanf:"admin_addr"` // pprof; empty disables
+	Addr string `koanf:"addr"`
+	// AdminAddr is a second listener for operators, serving /metrics without
+	// authentication: keep it off public networks. Empty disables it.
+	AdminAddr string `koanf:"admin_addr"`
+	// PublicMetrics serves /metrics on Addr too, to everyone who can reach
+	// it. Off by default: scrape AdminAddr instead.
+	PublicMetrics bool `koanf:"public_metrics"`
+	// Pprof serves /debug/pprof/ on AdminAddr. It shows stack traces and the
+	// command line, and profiling costs CPU, so turn it on only to debug.
+	Pprof             bool          `koanf:"pprof"`
 	ReadHeaderTimeout time.Duration `koanf:"read_header_timeout"`
 	ReadTimeout       time.Duration `koanf:"read_timeout"`
 	WriteTimeout      time.Duration `koanf:"write_timeout"`
@@ -506,6 +514,8 @@ func Defaults() map[string]any {
 		"target":                           []string{"all"},
 		"server.addr":                      ":8080",
 		"server.admin_addr":                "",
+		"server.public_metrics":            false,
+		"server.pprof":                     false,
 		"server.read_header_timeout":       "5s",
 		"server.read_timeout":              "30s",
 		"server.write_timeout":             "45s", // outlasts sink.retry_window so ack=flush can still answer 503
@@ -593,9 +603,9 @@ func Defaults() map[string]any {
 
 		"integrations.allow_any_repository_host": false,
 
-		"sections.incidents":             false,
+		"sections.incidents":             true,
 		"sections.errors":                false,
-		"sections.notification_channels": false,
+		"sections.notification_channels": true,
 		"sections.detectors":             false,
 		"sections.rum":                   false,
 		"sections.logs":                  false,

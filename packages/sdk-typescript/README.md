@@ -14,7 +14,7 @@ import express from "express";
 import { useApiLens } from "apilens-js-sdk/express";
 
 const app = express();
-useApiLens(app, { apiKey: "apilens_xxx", appId: "orders-api" });
+useApiLens(app, { apiKey: "apilens_xxx", baseUrl: "https://ingest.example.com/v1", appId: "orders-api" });
 ```
 
 That is the whole setup. No agent, no sidecar, no code changes to your handlers.
@@ -24,7 +24,7 @@ That is the whole setup. No agent, no sidecar, no code changes to your handlers.
 ## Table of contents
 
 - [Install](#install)
-- [The two values you need](#the-two-values-you-need)
+- [The values you need](#the-values-you-need)
 - [Quick start](#quick-start)
 - [How it works](#how-it-works)
 - [Endpoint grouping (path templating)](#endpoint-grouping-path-templating)
@@ -51,8 +51,15 @@ That is the whole setup. No agent, no sidecar, no code changes to your handlers.
 
 ## Install
 
+The package is not on npm. Build it from source and install the tarball, from
+your app's folder (needs git and Node.js 22.13+ to build):
+
 ```bash
-npm install apilens-js-sdk      # or: pnpm add apilens-js-sdk / yarn add apilens-js-sdk
+git clone --depth 1 --branch main-sandbox https://github.com/dharmik136/apilens.git ../apilens-src
+(cd ../apilens-src && npx --yes pnpm@11 install --frozen-lockfile --filter apilens-js-sdk)
+(cd ../apilens-src && npx --yes pnpm@11 --filter apilens-js-sdk build)
+npm pack ../apilens-src/packages/sdk-typescript
+npm install ./apilens-js-sdk-*.tgz
 ```
 
 Each framework adapter is its own entry point (`apilens-js-sdk/express`,
@@ -70,15 +77,15 @@ dependencies.
 
 | Value | What it is | Where to find it |
 |-------|-----------|------------------|
-| `apiKey` | **Project-level** key. One key works for every app in the project — the server derives the project from the key. | Project → API keys, in the [dashboard](https://app.apilens.ai). |
+| `apiKey` | **Project-level** key. One key works for every app in the project — the server derives the project from the key. | Project → API keys, in your dashboard. |
+| `baseUrl` | **Your ingest URL**, e.g. `https://ingest.example.com/v1`. There is no default: without it the SDK sends nothing and logs one warning. Falls back to env `APILENS_BASE_URL`. | Project settings → SDK setup, in your dashboard. |
 | `appId` | *Optional.* Name of the app (service) you're instrumenting, e.g. `"orders-api"` or `"Orders API"` — the server normalizes it to a slug and creates apps it hasn't seen. Falls back to env `APILENS_APP_ID`, then `OTEL_SERVICE_NAME`; with none set, data goes to the project's default app. | Any name you choose, or the app's page in the dashboard. |
 
 `apiKey` is required: the client throws at startup without it. The app choice
 is logged once at info, e.g. `APILens: app "orders-api" (from APILENS_APP_ID)`.
 `projectSlug`
 is **optional** — you only pass it if you want the SDK to assert the key
-belongs to a specific project. `baseUrl` defaults to
-`https://ingest.apilens.ai/v1`.
+belongs to a specific project.
 
 > Keep the API key out of source. Read it from the environment (`APILENS_API_KEY`
 > is picked up automatically) or your secrets manager.
@@ -96,6 +103,7 @@ app.use(express.json()); // before API Lens, if you want request bodies
 
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "orders-api",
   captureProfile: "metadata", // metadata | redacted | full
 });
@@ -217,7 +225,7 @@ import { useApiLens, setConsumer } from "apilens-js-sdk/express";
 
 const app = express();
 app.use(express.json());
-useApiLens(app, { apiKey: process.env.APILENS_API_KEY, appId: "orders-api" });
+useApiLens(app, { apiKey: process.env.APILENS_API_KEY, baseUrl: "https://ingest.example.com/v1", appId: "orders-api" });
 
 app.get("/v1/orders/:id", (req, res) => {
   setConsumer(req, { id: "user_123", name: "Demo User", group: "starter" });
@@ -238,7 +246,7 @@ import Fastify from "fastify";
 import { apiLensFastify, setConsumer } from "apilens-js-sdk/fastify";
 
 const app = Fastify();
-await app.register(apiLensFastify, { apiKey: process.env.APILENS_API_KEY, appId: "orders-api" });
+await app.register(apiLensFastify, { apiKey: process.env.APILENS_API_KEY, baseUrl: "https://ingest.example.com/v1", appId: "orders-api" });
 
 app.get("/v1/orders/:id", async (request) => {
   setConsumer(request, { id: "user_123", group: "starter" });
@@ -257,7 +265,7 @@ import { Module } from "@nestjs/common";
 import { ApiLensModule } from "apilens-js-sdk/nestjs";
 
 @Module({
-  imports: [ApiLensModule.forRoot({ apiKey: process.env.APILENS_API_KEY, appId: "orders-api" })],
+  imports: [ApiLensModule.forRoot({ apiKey: process.env.APILENS_API_KEY, baseUrl: "https://ingest.example.com/v1", appId: "orders-api" })],
 })
 export class AppModule {}
 ```
@@ -278,7 +286,7 @@ import { apiLensKoa, setConsumer } from "apilens-js-sdk/koa";
 
 const app = new Koa();
 const router = new Router();
-app.use(apiLensKoa({ apiKey: process.env.APILENS_API_KEY, appId: "orders-api", routers: [router] }));
+app.use(apiLensKoa({ apiKey: process.env.APILENS_API_KEY, baseUrl: "https://ingest.example.com/v1", appId: "orders-api", routers: [router] }));
 app.use(bodyParser());
 
 router.get("/v1/orders/:id", (ctx) => {
@@ -299,7 +307,7 @@ import { Hono } from "hono";
 import { instrumentHono, setConsumer } from "apilens-js-sdk/hono";
 
 const app = new Hono();
-instrumentHono(app, { apiKey: "<key>", appId: "orders-api" });
+instrumentHono(app, { apiKey: "<key>", baseUrl: "https://ingest.example.com/v1", appId: "orders-api" });
 
 app.get("/v1/orders/:id", (c) => {
   setConsumer(c, { id: "user_123", group: "starter" });
@@ -357,6 +365,7 @@ captured, for requests where `setConsumer` was not called (an explicit
 ```js
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "orders-api",
   getConsumer: (req) => (req.user ? { id: req.user.email, group: req.user.role } : null),
 });
@@ -486,7 +495,7 @@ const log = pino(pino.multistream([{ stream: process.stdout }, { stream: logStre
 
 // 3. console, opt in with captureConsole (default false): console.error/warn/info/log/debug
 //    are shipped too, and still print.
-useApiLens(app, { apiKey, appId: "orders-api", captureLogs: "info", captureConsole: true });
+useApiLens(app, { apiKey, baseUrl, appId: "orders-api", captureLogs: "info", captureConsole: true });
 ```
 
 A `console` format string (`console.info("order %s paid", id)`) is kept as the
@@ -545,7 +554,7 @@ working with tracing off — you just stop emitting trace ids, spans and
 **Per integration** — pass `captureSpans: false`:
 
 ```js
-useApiLens(app, { apiKey: process.env.APILENS_API_KEY, appId: "orders-api", captureSpans: false });
+useApiLens(app, { apiKey: process.env.APILENS_API_KEY, baseUrl: "https://ingest.example.com/v1", appId: "orders-api", captureSpans: false });
 ```
 
 **Globally, without a code change** — set the environment variable (accepts
@@ -627,7 +636,7 @@ adapter (which builds the client for you).
 |-------|---------|-------------|
 | `apiKey` | — (required) | Project-level API key. Also `APILENS_API_KEY`. |
 | `projectSlug` | `""` | Optional. If set, the server validates the key belongs to it. |
-| `baseUrl` | `https://ingest.apilens.ai/v1` | Ingest endpoint. |
+| `baseUrl` | — | Your ingest URL. No default: nothing is sent without it. Also `APILENS_BASE_URL`. |
 | `environment` | `"production"` | Environment label (e.g. `production`, `staging`, `dev`). |
 | `batchSize` | `200` | Records per POST (also the flush trigger). Backend max is 1000. |
 | `maxBatchBytes` | `4 * 1024 * 1024` | Byte cap on one POST's JSON body (uncompressed). A batch is cut at `batchSize` records or `maxBatchBytes`, whichever comes first. Minimum 1 KB; keep it under the ingest edge's 16 MB limit. See [batch sizing](#reliability--performance). |
@@ -692,6 +701,7 @@ checked what your payloads contain.
 ```js
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "orders-api",
   captureProfile: "metadata",            // metadata | redacted | full
   requestLogging: { logResponseBody: true }, // an explicit flag wins over the preset
@@ -808,6 +818,7 @@ query and headers are unredacted since nothing has left the app yet) and returns
 ```js
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "orders-api",
   sampleRate: 0.1,
   sampleOnRequest: (info) => {
@@ -841,6 +852,7 @@ failed requests only:
 ```js
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "orders-api",
   sampleOnResponse: (info) => info.statusCode >= 400,
 });
@@ -904,7 +916,7 @@ the parsed values and `resolveConfig(config)` the effective config.
 | `APILENS_API_KEY` | `apiKey` | string | — (required) |
 | `APILENS_APP_ID` | `appId` | string | `OTEL_SERVICE_NAME`, else `""` (default app) |
 | `APILENS_ENVIRONMENT` | `environment` | string | `"production"` |
-| `APILENS_BASE_URL` | `baseUrl` | string | `https://ingest.apilens.ai/v1` |
+| `APILENS_BASE_URL` | `baseUrl` | string | — (nothing is sent without it) |
 | `APILENS_ENABLED` | `enabled` | bool | `true` |
 | `APILENS_CAPTURE_PROFILE` | `captureProfile` | `metadata`, `redacted` or `full` | unset (= `full`) |
 | `APILENS_CAPTURE_HEADERS` | `requestLogging.captureHeaders` | bool | `true` |
@@ -955,7 +967,7 @@ directly.
 ```js
 import { ApiLensClient } from "apilens-js-sdk";
 
-const client = new ApiLensClient({ apiKey: "apilens_xxx", appId: "orders-api" });
+const client = new ApiLensClient({ apiKey: "apilens_xxx", baseUrl: "https://ingest.example.com/v1", appId: "orders-api" });
 
 client.capture({
   method: "POST",
@@ -1058,6 +1070,7 @@ runs after every flush; keep it quick and non-blocking.
 ```js
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "orders-api",
   onStats: (s) => {
     queuedGauge.set(s.queuedRecords);
@@ -1287,6 +1300,7 @@ invocation.
   ```js
   useApiLens(app, {
     apiKey: process.env.APILENS_API_KEY,
+    baseUrl: "https://ingest.example.com/v1",
     appId: "orders-api",
     redactQueryParams: ["^session$"],
     redactHeaders: ["^x-tenant$"],
@@ -1308,6 +1322,7 @@ invocation.
   ```js
   useApiLens(app, {
     apiKey: process.env.APILENS_API_KEY,
+    baseUrl: "https://ingest.example.com/v1",
     appId: "orders-api",
     maskRequestBody: (info, body) => (info.path.startsWith("/kyc") ? null : body),
     maskResponseBody: (info, body) =>
@@ -1333,7 +1348,7 @@ The SDK makes **outbound HTTPS calls only**; it never listens on a port.
 
 | | |
 |---|---|
-| Egress host | `ingest.apilens.ai` (or the host in your `baseUrl`) |
+| Egress host | the host in your `baseUrl` |
 | Port / protocol | `443/tcp`, HTTPS (TLS 1.2+) |
 | Requests | `POST /v1/requests`, `/v1/traces`, `/v1/logs` (gzip JSON batches), `/v1/heartbeat`, `/v1/metadata` |
 
@@ -1346,6 +1361,7 @@ import { fetch as undiciFetch, ProxyAgent } from "undici";
 const dispatcher = new ProxyAgent("http://proxy.corp:3128");
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "orders-api",
   fetchImpl: (url, init) => undiciFetch(url, { ...init, dispatcher }),
 });
@@ -1367,7 +1383,7 @@ your app.
 **Nothing appears in the dashboard.**
 1. Confirm the `apiKey` is valid and belongs to the expected project.
 2. Confirm `appId` matches an app slug in that project.
-3. Confirm `baseUrl` is correct (default `https://ingest.apilens.ai/v1`).
+3. Confirm `baseUrl` is set and correct (there is no default).
 4. Check `client.stats()`: `lastError` names the last ingest failure, and
    `sentRecords` should grow. Pass a `logger` (or watch `console`) for SDK logs.
 5. Allow a few seconds for the batching interval before data shows up.
@@ -1419,6 +1435,6 @@ against the Python SDK's.
 
 - Documentation — https://apilens.ai/docs
 - Email — hello@apilens.ai
-- Issues — https://github.com/apilens/apilens/issues
+- Issues — https://github.com/dharmik136/apilens/issues
 
 MIT licensed.

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,7 +19,7 @@ import (
 
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
-	return New(config.ServerConfig{Addr: ":0"}, slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
+	return New(config.ServerConfig{Addr: ":0", PublicMetrics: true}, slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
 }
 
 func TestHealthEndpoints(t *testing.T) {
@@ -34,18 +35,77 @@ func TestHealthEndpoints(t *testing.T) {
 		}
 	}
 
-	s.AddReadinessCheck("db", func(context.Context) error { return errors.New("down") })
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "down") {
-		t.Fatalf("readyz = %d %s", rec.Code, rec.Body)
-	}
-
 	s.draining.Store(true)
-	rec = httptest.NewRecorder()
+	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	if !strings.Contains(rec.Body.String(), "draining") {
 		t.Fatalf("expected draining, got %s", rec.Body)
+	}
+}
+
+// /readyz is unauthenticated: it names the failed checks, and only the log
+// has their errors.
+func TestReadyzKeepsErrorsInTheLog(t *testing.T) {
+	const detail = "dial tcp 10.0.0.7:5432: user=apilens refused"
+	var logs bytes.Buffer
+	s := New(config.ServerConfig{Addr: ":0"}, slog.New(slog.NewTextHandler(&logs, nil)), prometheus.NewRegistry())
+	s.AddReadinessCheck("ok", func(context.Context) error { return nil })
+	s.AddReadinessCheck("db", func(context.Context) error { return errors.New(detail) })
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("readyz = %d %s", rec.Code, rec.Body)
+	}
+	if got, want := strings.TrimSpace(rec.Body.String()), `{"failed":["db"],"status":"unavailable"}`; got != want {
+		t.Errorf("readyz body = %s, want %s", got, want)
+	}
+	if !strings.Contains(logs.String(), "check=db") || !strings.Contains(logs.String(), detail) {
+		t.Errorf("log misses the failed check or its error: %s", logs.String())
+	}
+}
+
+// The admin listener always has /metrics and, with server.pprof, pprof. The
+// public one has /metrics only with server.public_metrics, and never pprof.
+func TestMetricsAndPprofListeners(t *testing.T) {
+	for _, cfg := range []config.ServerConfig{
+		{},
+		{PublicMetrics: true},
+		{Pprof: true},
+		{PublicMetrics: true, Pprof: true},
+	} {
+		s := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
+		public, admin := s.Handler(), s.adminServer().Handler
+		// Counted once it is answered, so /metrics has a request to show.
+		public.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/livez", nil))
+
+		for _, tc := range []struct {
+			listener string
+			handler  http.Handler
+			path     string
+			served   bool
+		}{
+			{"public", public, "/metrics", cfg.PublicMetrics},
+			{"public", public, "/debug/pprof/", false},
+			{"public", public, "/debug/pprof/heap", false},
+			{"admin", admin, "/metrics", true},
+			{"admin", admin, "/debug/pprof/", cfg.Pprof},
+			{"admin", admin, "/debug/pprof/heap", cfg.Pprof},
+			{"admin", admin, "/debug/pprof/cmdline", cfg.Pprof},
+		} {
+			want := http.StatusNotFound
+			if tc.served {
+				want = http.StatusOK
+			}
+			rec := httptest.NewRecorder()
+			tc.handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			if rec.Code != want {
+				t.Errorf("public_metrics=%t pprof=%t: %s %s = %d, want %d", cfg.PublicMetrics, cfg.Pprof, tc.listener, tc.path, rec.Code, want)
+			}
+			if tc.path == "/metrics" && tc.served && !strings.Contains(rec.Body.String(), "apilens_http_requests_total") {
+				t.Errorf("public_metrics=%t pprof=%t: %s /metrics has no request count", cfg.PublicMetrics, cfg.Pprof, tc.listener)
+			}
+		}
 	}
 }
 

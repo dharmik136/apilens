@@ -225,5 +225,20 @@ commit "many files"
 run
 check "500 files on the big commit" 'len(post["commits"][0]["files"]) == 500'
 
+# ── 12. No ingest address: send nothing, warn, do not fail the workflow ─────
+start "no ingest address"
+mkdir -p "$tmp/bin"
+printf '#!/bin/sh\necho "$*" >>"%s"\nexit 1\n' "$tmp/curl-calls" >"$tmp/bin/curl"
+chmod +x "$tmp/bin/curl"
+if (cd "$repo" && env -i PATH="$tmp/bin:$PATH" HOME="$HOME" INPUT_API_KEY=k bash "$script") 2>"$tmp/stderr"; then
+  passed=$((passed + 1))
+else
+  failed=$((failed + 1))
+  echo "FAIL [$current] should not fail the step" >&2
+fi
+expect "makes no request" test ! -e "$tmp/curl-calls"
+expect "warns once" test "$(grep -c '^warning: ' "$tmp/stderr")" = 1
+expect "names the setting" grep -q "ingest-url" "$tmp/stderr"
+
 echo "release_test: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]

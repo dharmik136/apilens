@@ -4,9 +4,13 @@ import { runtimeLine } from "./capture-policy";
 import type { AppEnvironmentReport, IngestStatus, NamedApp } from "./identity";
 import { DEFAULT_POSTURE, type Snippet, appIdFor, snippetsFor } from "./install";
 import { LANGUAGES, type Language } from "./instrument";
+import { JAVA_INSTALL_NOTE, NODE_INSTALL_NOTE } from "./sdk-source";
 
 /** The languages with an APILens SDK, one tab each. */
 export const SDK_LANGUAGES: readonly Language[] = LANGUAGES.filter((l) => Boolean(l.sdk));
+
+/** Above the snippets of the SDKs built from source: why, and what the commands need. */
+export const BUILD_NOTES: Readonly<Record<string, string>> = { node: NODE_INSTALL_NOTE, java: JAVA_INSTALL_NOTE };
 
 /** The docs setup guide each SDK's snippet follows (apps/docs/setup-guides). */
 const SDK_GUIDES: Readonly<Record<string, { path: string; framework: string }>> = {

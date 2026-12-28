@@ -38,11 +38,13 @@ export const SERVICES: Service[] = [
 ];
 
 export const VIEWS = [
+  // Its badge is the open incident count from the API (#610), not part of the definition.
+  { slug: "incidents", label: "Incidents", section: "Monitor" },
   { slug: "explore", label: "Explore", section: "Monitor" },
   { slug: "traffic", label: "Traffic", section: "Monitor" },
   { slug: "access", label: "Access", section: "Configure" },
 ] as const;
-/** Where a project opens. Incidents and Errors are "Coming soon", so Traffic. */
+/** Where a project opens. */
 export const HOME_VIEW = "traffic";
 export const SECTIONS = ["Monitor", "Catalog", "Configure"] as const;
 export type Section = (typeof SECTIONS)[number];

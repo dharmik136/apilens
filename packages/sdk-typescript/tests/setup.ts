@@ -7,6 +7,9 @@ process.env.APILENS_SEND_HEARTBEAT = "false";
 process.env.APILENS_SEND_METADATA = "false";
 // Tracing adds /v1/traces and /v1/logs POSTs; tests/tracing.test.ts turns it back on.
 process.env.APILENS_CAPTURE_SPANS = "false";
+// There is no default ingest address: a client without one is off. Tests that
+// set none get this one; tests/no-base-url.test.ts unsets it.
+process.env.APILENS_BASE_URL = "https://ingest.example.com/v1";
 // Release / commit are auto-detected from CI variables (GITHUB_SHA and the
 // like); a CI run would otherwise stamp its own SHA on every test record.
 // tests/release.test.ts sets them itself.

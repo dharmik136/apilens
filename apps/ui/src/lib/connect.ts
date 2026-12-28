@@ -3,6 +3,7 @@
 // so the snippets and the status rules are unit tested (connect.test.ts). Snippets follow the
 // setup guides in apps/docs/setup-guides, one per framework.
 import { sdkBaseUrl } from "./install";
+import { JAVA_DEPENDENCY, JAVA_INSTALL, JAVA_INSTALL_NOTE, NODE_INSTALL, NODE_INSTALL_NOTE } from "./sdk-source";
 
 export type ConnectLanguage = "python" | "node" | "java";
 
@@ -71,21 +72,23 @@ export function isEnvironmentName(v: string): boolean {
   return /^[a-z0-9][a-z0-9_-]{0,62}$/.test(v);
 }
 
-/** Where the SDKs send by default; the snippet names `base_url` only for another ingest. */
-export const DEFAULT_SDK_BASE_URL = "https://ingest.apilens.ai/v1";
-
 export interface ConnectSnippetInput {
   framework: string;
   /** The raw key, or a placeholder when the user cannot create one. */
   apiKey: string;
   appName: string;
   environment: string;
+  /** `APILENS_PUBLIC_INGEST_URL`; every snippet names it, since the SDKs have no default address. */
   ingestUrl: string;
 }
 
 export interface ConnectSnippet {
-  /** One line to run (or, for Java, the dependency to add). */
+  /** The commands to run, one per line. */
   install: string;
+  /** What the commands do and need, for the SDKs built from source. */
+  installNote?: string;
+  /** What to add to the build file after `install` ran (Java). */
+  dependency?: string;
   /** The file the code goes into. */
   file: string;
   code: string;
@@ -97,13 +100,12 @@ const q = (s: string) => JSON.stringify(s);
 export function connectSnippet({ framework, apiKey, appName, environment, ingestUrl }: ConnectSnippetInput): ConnectSnippet {
   const fw = frameworkOf(framework);
   const base = sdkBaseUrl(ingestUrl);
-  const custom = base !== DEFAULT_SDK_BASE_URL;
   const key = q(apiKey);
   const app = q(appName);
   const env = q(environment);
   // Python clients built with ApiLensConfig (Flask, Starlette, Litestar, BlackSheep).
-  const pyClient = `client = ApiLensClient(ApiLensConfig(api_key=${key}, environment=${env}${custom ? `, base_url=${q(base)}` : ""}))`;
-  const nodeOpts = [`  apiKey: ${key},`, `  appId: ${app},`, `  environment: ${env},`, ...(custom ? [`  baseUrl: ${q(base)},`] : [])];
+  const pyClient = `client = ApiLensClient(ApiLensConfig(api_key=${key}, environment=${env}, base_url=${q(base)}))`;
+  const nodeOpts = [`  apiKey: ${key},`, `  appId: ${app},`, `  environment: ${env},`, `  baseUrl: ${q(base)},`];
   switch (fw.id) {
     case "fastapi":
       return {
@@ -117,7 +119,7 @@ export function connectSnippet({ framework, apiKey, appName, environment, ingest
           `    api_key=${key},`,
           `    app_id=${app},`,
           `    env=${env},`,
-          ...(custom ? [`    base_url=${q(base)},`] : []),
+          `    base_url=${q(base)},`,
           ")",
         ].join("\n"),
       };
@@ -134,7 +136,7 @@ export function connectSnippet({ framework, apiKey, appName, environment, ingest
           `APILENS_API_KEY = ${key}`,
           `APILENS_APP_ID = ${app}`,
           `APILENS_ENVIRONMENT = ${env}`,
-          ...(custom ? [`APILENS_BASE_URL = ${q(base)}`] : []),
+          `APILENS_BASE_URL = ${q(base)}`,
         ].join("\n"),
       };
     case "flask":
@@ -172,19 +174,22 @@ export function connectSnippet({ framework, apiKey, appName, environment, ingest
       };
     case "express":
       return {
-        install: "npm install apilens-js-sdk",
+        install: NODE_INSTALL,
+        installNote: NODE_INSTALL_NOTE,
         file: "app.js",
         code: ['import { useApiLens } from "apilens-js-sdk";', "", "useApiLens(app, {", ...nodeOpts, "});"].join("\n"),
       };
     case "fastify":
       return {
-        install: "npm install apilens-js-sdk",
+        install: NODE_INSTALL,
+        installNote: NODE_INSTALL_NOTE,
         file: "app.js",
         code: ['import { apiLensFastify } from "apilens-js-sdk/fastify";', "", "await app.register(apiLensFastify, {", ...nodeOpts, "});"].join("\n"),
       };
     case "nestjs":
       return {
-        install: "npm install apilens-js-sdk",
+        install: NODE_INSTALL,
+        installNote: NODE_INSTALL_NOTE,
         file: "app.module.ts",
         code: [
           'import { ApiLensModule } from "apilens-js-sdk/nestjs";',
@@ -201,21 +206,25 @@ export function connectSnippet({ framework, apiKey, appName, environment, ingest
       };
     case "koa":
       return {
-        install: "npm install apilens-js-sdk",
+        install: NODE_INSTALL,
+        installNote: NODE_INSTALL_NOTE,
         file: "app.js",
         code: ['import { apiLensKoa } from "apilens-js-sdk/koa";', "", "app.use(apiLensKoa({", ...nodeOpts, "}));"].join("\n"),
       };
     case "hono":
       return {
-        install: "npm install apilens-js-sdk",
+        install: NODE_INSTALL,
+        installNote: NODE_INSTALL_NOTE,
         file: "app.ts",
         code: ['import { instrumentHono } from "apilens-js-sdk/hono";', "", "instrumentHono(app, {", ...nodeOpts, "});"].join("\n"),
       };
     case "spring":
       return {
-        install: "ai.apilens:apilens-java-sdk:0.1.0",
+        install: JAVA_INSTALL,
+        installNote: JAVA_INSTALL_NOTE,
+        dependency: JAVA_DEPENDENCY,
         file: "application.properties",
-        code: [`apilens.api-key=${apiKey}`, `apilens.app-id=${appName}`, `apilens.environment=${environment}`, ...(custom ? [`apilens.base-url=${base}`] : [])].join("\n"),
+        code: [`apilens.api-key=${apiKey}`, `apilens.app-id=${appName}`, `apilens.environment=${environment}`, `apilens.base-url=${base}`].join("\n"),
       };
     default:
       return { install: "", file: "", code: "" };

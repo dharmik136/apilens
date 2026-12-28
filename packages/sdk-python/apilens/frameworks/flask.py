@@ -61,7 +61,9 @@ def instrument_flask(
         from apilens.flask import instrument_flask
 
         app = Flask(__name__)
-        client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
+        client = ApiLensClient(ApiLensConfig(
+            api_key="apilens_xxx", base_url="https://ingest.example.com/v1",
+        ))
         instrument_flask(app, client, app_id="my-flask-app")
 
     **Identifying consumers** — call :func:`set_consumer` from a

@@ -58,6 +58,10 @@ spec:
             - name: APILENS_PUBLIC_API_URL
               value: {{ . | quote }}
             {{- end }}
+            {{- with include "apilens.webPublicIngestUrl" . }}
+            - name: APILENS_PUBLIC_INGEST_URL
+              value: {{ . | quote }}
+            {{- end }}
             - name: SESSION_SECRET
               valueFrom:
                 secretKeyRef:

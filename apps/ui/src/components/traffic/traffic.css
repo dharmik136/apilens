@@ -430,7 +430,7 @@ a.exf-reset { display: inline-flex; align-items: center; text-decoration: none; 
 .tr[data-hide~="app"] [data-col="app"], .tr[data-hide~="requests"] [data-col="requests"],
 .tr[data-hide~="client_errors"] [data-col="client_errors"], .tr[data-hide~="server_errors"] [data-col="server_errors"],
 .tr[data-hide~="p50"] [data-col="p50"], .tr[data-hide~="p95"] [data-col="p95"],
-.tr[data-hide~="apdex"] [data-col="apdex"], .tr[data-hide~="spent"] [data-col="spent"] { display: none; }
+.tr[data-hide~="p99"] [data-col="p99"], .tr[data-hide~="apdex"] [data-col="apdex"], .tr[data-hide~="spent"] [data-col="spent"] { display: none; }
 
 /* The header (toolbar.tsx): Explore's two 48px rows, edge to edge at the top of the page. */
 .tr-head { margin: calc(-1 * var(--page-gutter)) calc(-1 * var(--page-gutter)) 0; }

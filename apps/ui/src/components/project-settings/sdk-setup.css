@@ -4,7 +4,8 @@
 
 .sdk-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); margin: var(--space-4) 0 0; }
 .sdk-facts dt { font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
-.sdk-facts dd { margin: 0; }
+.sdk-facts dd { margin: 0; font: 400 13px/18px var(--font-sans); color: var(--ink); }
+.ob-notice.sdk-notice { margin: var(--space-4) 0 0; }
 .sdk-note { margin: var(--space-3) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .sdk-note code { font-size: 12px; }
 

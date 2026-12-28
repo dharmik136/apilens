@@ -9,6 +9,8 @@ The Python SDK splits configuration in two: **`ApiLensConfig`** controls the cli
 pip install apilenss   # import as `apilens`
 ```
 
+The releases on PyPI so far (up to 0.5.0) have a built-in ingest address and send to it when you set none, and their `ApiLensConfig` doesn't read `APILENS_BASE_URL`. With them, always set `base_url` in code.
+
 Current version: **0.5.0** · Python ≥ 3.10 · Only two runtime dependencies (`opentelemetry-api`, `opentelemetry-sdk`).
 
 ## ApiLensConfig (client)
@@ -16,14 +18,14 @@ Current version: **0.5.0** · Python ≥ 3.10 · Only two runtime dependencies (
 ```python
 from apilens import ApiLensClient, ApiLensConfig
 
-client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
+client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx", base_url="https://ingest.example.com/v1"))
 ```
 
 | Option | Default | Description |
 |---|---|---|
 | `api_key` | — **(required)** | Project-level API key, or `APILENS_API_KEY`. Empty raises `ValueError`. |
 | `project_slug` | `""` | Optional — the key already identifies the project; set it only to assert they match. |
-| `base_url` | `"https://ingest.apilens.ai/v1"` | Ingest base URL. Point at your own host if self-hosting ingest. |
+| `base_url` | `""` | Your ingest URL, e.g. `https://ingest.example.com/v1`. Falls back to `APILENS_BASE_URL`. There is no default address: without one the SDK sends nothing and logs one warning. |
 | `environment` | `"production"` | Environment label attached to every record. |
 | `batch_size` | `200` | Records per batch; reaching it triggers an immediate flush. |
 | `max_batch_bytes` | `4 * 1024 * 1024` | Byte cap on one POST's JSON body (uncompressed). A batch is cut at `batch_size` records or `max_batch_bytes`, whichever comes first. |
@@ -149,7 +151,7 @@ parsed values as a dict.
 | `APILENS_API_KEY` | `api_key` | string | — (required) |
 | `APILENS_APP_ID` | `app_id` | string | `""` (then `OTEL_SERVICE_NAME`, then the project's default app) |
 | `APILENS_ENVIRONMENT` | `environment` | string | `"production"` |
-| `APILENS_BASE_URL` | `base_url` | string | `https://ingest.apilens.ai/v1` |
+| `APILENS_BASE_URL` | `base_url` | string | none (nothing is sent without it) |
 | `APILENS_ENABLED` | `enabled` | bool | `true` |
 | `APILENS_CAPTURE_PROFILE` | `capture_profile` | `metadata`, `redacted` or `full` | none (= `full`) |
 | `APILENS_CAPTURE_HEADERS` | `capture_headers` | bool | `true` |
@@ -254,7 +256,7 @@ from mangum import Mangum
 from apilens.fastapi import ApiLensMiddleware
 
 app = FastAPI()
-app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="orders-api", mode="inline")
+app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", base_url="https://ingest.example.com/v1", app_id="orders-api", mode="inline")
 handler = Mangum(app, lifespan="off")
 ```
 

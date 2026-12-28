@@ -82,7 +82,7 @@ Next.js on Vercel exposes the commit to client code as
 ```ts
 init({
   key: "apl_pub_...",
-  endpoint: "https://ingest.apilens.ai",
+  endpoint: "https://ingest.example.com",
   release: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA,
 });
 ```
@@ -91,7 +91,7 @@ Vite only exposes `VITE_*` variables, so copy the CI value into one in the
 build step (`VITE_RELEASE=$GITHUB_SHA vite build`) and read it:
 
 ```ts
-init({ key: "apl_pub_...", endpoint: "https://ingest.apilens.ai", release: import.meta.env.VITE_RELEASE });
+init({ key: "apl_pub_...", endpoint: "https://ingest.example.com", release: import.meta.env.VITE_RELEASE });
 ```
 
 With webpack or esbuild, `define` a constant such as `__RELEASE__` from the

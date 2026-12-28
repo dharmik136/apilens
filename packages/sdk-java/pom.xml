@@ -11,7 +11,7 @@
 
   <name>API Lens Java SDK</name>
   <description>API Lens Java SDK with Spring Boot request, trace, and error-log capture.</description>
-  <url>https://apilens.ai</url>
+  <url>https://github.com/dharmik136/apilens/tree/main-sandbox/packages/sdk-java</url>
 
   <licenses>
     <license>
@@ -31,9 +31,9 @@
   </developers>
 
   <scm>
-    <connection>scm:git:https://github.com/apilens/apilens.git</connection>
-    <developerConnection>scm:git:ssh://git@github.com/apilens/apilens.git</developerConnection>
-    <url>https://github.com/apilens/apilens</url>
+    <connection>scm:git:https://github.com/dharmik136/apilens.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/dharmik136/apilens.git</developerConnection>
+    <url>https://github.com/dharmik136/apilens</url>
     <tag>HEAD</tag>
   </scm>
 

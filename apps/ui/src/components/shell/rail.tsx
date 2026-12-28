@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { badgeText } from "@/lib/alerts";
 import { sidebarHref } from "@/lib/nav-scope";
 import { type NavArea, type NavLeaf, type ViewData, areaOf, navTree } from "@/lib/nav-sections";
 import { ORG_NAV, type OrgNavItem, orgHref, orgNavActive } from "@/lib/routes";
@@ -51,7 +52,8 @@ const ORG_ICONS: Record<OrgNavItem, RailIconName> = { projects: "boxes", team: "
  * The left sidebar (Figma 3.30 Sidebar). In project scope it is one list from navTree: plain rows
  * for pages without sub-pages, then areas (API, Logs, Traces) that open to list their pages, one at
  * a time; the area holding the current page opens by itself. Access, Project settings and the
- * sidebar control sit at the foot. Page links keep the current `range` and `env` (#992). In
+ * sidebar control sit at the foot. Page links keep the current `range` and `env` (#992), and
+ * `openIncidents` (#610) is the Incidents count (0 shows none). In
  * organization and account scope (no `project`): Projects, Team and Organization settings, with
  * `orgSection` naming the one on. Labels and pages show when expanded, while hovered in "Expand on
  * hover", and in the phone drawer.
@@ -61,6 +63,7 @@ export function Rail({
   org,
   view,
   orgSection = null,
+  openIncidents,
   data,
   mode,
   onMode,
@@ -70,6 +73,7 @@ export function Rail({
   org?: ContextOrg;
   view: string;
   orgSection?: string | null;
+  openIncidents: number;
   /** What the project has, for the views offered only once their data exists (viewOffered). */
   data: ViewData;
   mode: RailMode;
@@ -77,15 +81,22 @@ export function Rail({
   drawer: boolean;
 }) {
   const search = useSearchParams();
+  const incidents = badgeText(openIncidents);
   const [control, setControl] = useState(false);
   const controlRef = useRef<HTMLButtonElement>(null);
-  const link = (key: string, href: string, on: boolean, label: string, icon: RailIconName) => {
+  const link = (key: string, href: string, on: boolean, label: string, icon: RailIconName, badge?: string) => {
     return (
       <Link key={key} href={href} className={`rl-item${on ? " on" : ""}`} aria-current={on ? "page" : undefined}>
         <span className="rl-ic">
           <RailIcon name={icon} />
+          {badge ? <i className="rl-dot" aria-hidden="true" /> : null}
         </span>
         <span className="rl-lb">{label}</span>
+        {badge ? (
+          <span className="rl-ct" title={`${badge} open ${badge === "1" ? "incident" : "incidents"}`}>
+            {badge}
+          </span>
+        ) : null}
       </Link>
     );
   };
@@ -96,7 +107,7 @@ export function Rail({
   const [open, setOpen] = useState<string | null>(current);
   useEffect(() => setOpen(current), [current]);
   const iconOf = (name: string): RailIconName => (isRailIcon(name) ? name : "explore");
-  const leaf = (p: ContextProject, e: NavLeaf) => link(e.slug, sidebarHref(p.slug, e.slug, search), view === e.slug, e.label, iconOf(e.icon));
+  const leaf = (p: ContextProject, e: NavLeaf) => link(e.slug, sidebarHref(p.slug, e.slug, search), view === e.slug, e.label, iconOf(e.icon), e.slug === "incidents" && incidents ? incidents : undefined);
   const area = (p: ContextProject, a: NavArea) => {
     const holds = current === a.id;
     const isOpen = open === a.id;
