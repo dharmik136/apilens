@@ -2680,6 +2680,9 @@ export interface AlertRuleState {
   breached: boolean;
 }
 
+/** How a resource gauge combines over an app's instances: the worst instance, or their average. */
+export type AlertAggregation = "max" | "avg";
+
 /** An alert rule as `GET /projects/{slug}/alerts/rules` lists it. */
 export interface AlertRule {
   id: string;
@@ -2698,6 +2701,8 @@ export interface AlertRule {
   notify_after_s: number;
   resolve_after_s: number;
   filters: AlertFilters;
+  /** How a resource gauge combines over the app's instances; absent means max. */
+  aggregation?: AlertAggregation;
   channel_ids: string[] | null;
   enabled: boolean;
   /** Omitted before the first evaluation. */
@@ -2721,6 +2726,8 @@ export interface AlertRuleBody {
   notify_after_s?: number;
   resolve_after_s?: number;
   filters?: AlertFilters;
+  /** Omitted means max; the API refuses avg for anything but a resource gauge. */
+  aggregation?: AlertAggregation;
   channel_ids?: string[];
   enabled?: boolean;
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { badgeText } from "@/lib/alerts";
 import type { User } from "@/lib/identity";
 import { sidebarHref } from "@/lib/nav-scope";
 import type { ContextOrg, ContextProject } from "@/lib/scope";
@@ -48,6 +49,7 @@ export function TopBar({
   account,
   accountLabel = "Account settings",
   label,
+  openIncidents,
   onMenu,
   trail,
 }: {
@@ -61,11 +63,13 @@ export function TopBar({
   account: boolean;
   accountLabel?: string;
   label: string;
+  openIncidents: number;
   /** Opens the phone drawer; without it (a page with no rail or menu) there is no menu button. */
   onMenu?: () => void;
   trail?: Crumb[];
 }) {
   const search = useSearchParams();
+  const open = badgeText(openIncidents);
   const scoped = project && !orgScope && !account ? project : undefined;
   return (
     <header className={`tb${onMenu ? "" : " tb--bare"}`} aria-label="Top bar">
@@ -118,6 +122,11 @@ export function TopBar({
           </span>
         ) : null}
       </nav>
+      {scoped && open ? (
+        <Link className="tb-incidents" href={sidebarHref(scoped.slug, "incidents", search)} aria-label={`${open} open ${open === "1" ? "incident" : "incidents"}`}>
+          {open}
+        </Link>
+      ) : null}
 
       <div className="tb-right">
         <Notifications />

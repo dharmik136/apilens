@@ -4664,6 +4664,8 @@ const ALERT_METRICS = new Set([
   "dependency_p95",
   "dependency_error_rate",
   "db_time_per_request",
+  "log_errors",
+  "log_warnings",
 ]);
 const ALERT_CONDITIONS = new Set(["gt", "gte", "lt", "lte"]);
 
@@ -4769,6 +4771,7 @@ function checkRule(b: Record<string, unknown>, create: boolean): { ok: true; rul
       notify_after_s: Number(b.notify_after_s ?? 0),
       resolve_after_s: Number(b.resolve_after_s ?? 0),
       filters: (b.filters as Record<string, unknown>) ?? {},
+      aggregation: b.aggregation ?? "max",
       channel_ids: channels,
       enabled: b.enabled !== false,
     },
