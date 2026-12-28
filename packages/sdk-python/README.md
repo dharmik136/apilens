@@ -57,6 +57,10 @@ The distribution is `apilenss`; the import package is `apilens`.
 pip install apilenss
 ```
 
+The releases on PyPI so far (up to 0.5.0) have a built-in ingest address and
+send to it when you set none, and their `ApiLensConfig` doesn't read
+`APILENS_BASE_URL`. With them, always set `base_url` in code.
+
 Framework extras pull in the matching web framework if you don't already depend on it:
 
 ```bash

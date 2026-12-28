@@ -150,6 +150,28 @@ def test_django_client_without_an_address(network, caplog, monkeypatch):
     _assert_off(client, network, caplog, before)
 
 
+def test_otel_exporter_without_an_address(network, caplog):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.trace import SpanKind
+
+    from apilens import install_apilens_exporter
+
+    before = _sdk_threads()
+    client = ApiLensClient(ApiLensConfig(api_key="k"))
+    provider = install_apilens_exporter(
+        client,
+        app_id="orders",
+        service_name="orders",
+        environment="test",
+        tracer_provider=TracerProvider(shutdown_on_exit=False),
+    )
+    with provider.get_tracer("test").start_as_current_span("GET /orders", kind=SpanKind.SERVER):
+        pass
+    provider.shutdown()  # hands the buffered span to the client, then flushes it
+    assert client.stats().queued_records == 0
+    _assert_off(client, network, caplog, before)
+
+
 @pytest.fixture
 def ingest():
     got: list[tuple[str, dict]] = []

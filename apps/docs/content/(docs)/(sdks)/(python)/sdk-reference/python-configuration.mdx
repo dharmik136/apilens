@@ -9,6 +9,8 @@ The Python SDK splits configuration in two: **`ApiLensConfig`** controls the cli
 pip install apilenss   # import as `apilens`
 ```
 
+The releases on PyPI so far (up to 0.5.0) have a built-in ingest address and send to it when you set none, and their `ApiLensConfig` doesn't read `APILENS_BASE_URL`. With them, always set `base_url` in code.
+
 Current version: **0.5.0** · Python ≥ 3.10 · Only two runtime dependencies (`opentelemetry-api`, `opentelemetry-sdk`).
 
 ## ApiLensConfig (client)
