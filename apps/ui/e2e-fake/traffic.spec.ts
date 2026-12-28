@@ -81,17 +81,73 @@ async function signIn(page: Page, next = PAGE) {
   await page.waitForURL((url) => url.pathname === new URL(next, "http://x").pathname);
 }
 
-const tiles = (page: Page) => page.locator("dl.tr-tiles .tr-tile__value");
+/** The totals over the chart: requests, error share, p95 and consumers. */
+const totals = (page: Page) => page.locator(".exc-legend__sum");
+const plot = (page: Page) => page.getByRole("group", { name: /^Requests over time: / });
 const endpointsTable = (page: Page) => page.getByRole("table", { name: "Endpoints" });
+/** The endpoints with traffic; routes declared without any have a group of their own. */
+const endpointRows = (page: Page) => endpointsTable(page).locator("tbody").first().locator("tr");
+const timeRange = (page: Page) => page.getByRole("region", { name: "Filters" }).getByRole("button", { name: /^Time range: / });
+/** The title row's App or Environment select. */
+const scopeSelect = (page: Page, field: "App" | "Environment") => page.getByRole("group", { name: "Scope" }).getByRole("button", { name: new RegExp(`^${field}: `) });
 
-/** The hover tooltip of chart `name` at bucket `i` (0-based), reached with the keyboard. */
-async function tipAt(page: Page, name: RegExp, i: number) {
-  const box = page.getByRole("group", { name });
-  await box.focus();
+/** Waits until the client drew the chart at its real width: from then on the page answers clicks and keys. */
+const drawn = (page: Page) => expect(plot(page)).toHaveAttribute("data-measured", /^\d+$/);
+
+async function pickRange(page: Page, name: string) {
+  await drawn(page);
+  await timeRange(page).click();
+  await page.getByRole("dialog", { name: "Time range" }).getByRole("radio", { name }).click();
+}
+
+async function pickScope(page: Page, field: "App" | "Environment", name: string | RegExp) {
+  await drawn(page);
+  await scopeSelect(page, field).click();
+  await page.getByRole("dialog", { name: `${field}s` }).getByRole("link", { name }).click();
+}
+
+/** The chart's tooltip at bucket `i` (0-based), reached with the keyboard. */
+async function tipAt(page: Page, i: number) {
+  await drawn(page);
+  await plot(page).focus();
   await page.keyboard.press("Home");
   for (let k = 0; k < i; k++) await page.keyboard.press("ArrowRight");
-  return box.locator(".ct-tip");
+  return plot(page).locator(".exc-tip");
 }
+
+/** The request log behind the App and Environment selects' values; null puts the default back. */
+async function seedRequests(rows: Record<string, unknown>[] | null) {
+  const res = await fetch(`${IDENTITY}/__fake/requests`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ project: "shop", rows: rows?.map((r, i) => ({ ...REQUEST, id: `req_${i}`, timestamp: new Date(Date.now() - (i + 1) * 60_000).toISOString(), ...r })) ?? null }),
+  });
+  expect(res.status).toBe(204);
+}
+
+const REQUEST = {
+  method: "GET",
+  path: "/orders/{id}",
+  raw_path: "/orders/1",
+  status_code: 200,
+  response_time_ms: 42,
+  request_size: 0,
+  response_size: 12,
+  environment: "production",
+  ip_address: "203.0.113.7",
+  consumer_id: "",
+  consumer_name: "",
+  consumer_group: "",
+  sampled: true,
+  trace_id: "",
+};
+
+async function seedConsumers(summary?: { consumers: number; new: number; returning: number }) {
+  await fetch(`${IDENTITY}/__fake/consumers`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: "shop", summary }) });
+}
+
+/** Keeps the sidebar open; folded, it shows its links only while hovered. */
+const openSidebar = (page: Page) => page.addInitScript(() => localStorage.setItem("apilens.sidebar.mode", "expanded"));
 
 /** Forgets every saved endpoint setting (#600) and puts back shop's one app. */
 async function resetSettings() {
@@ -108,166 +164,155 @@ test.afterEach(async () => {
   await queryDown(false);
   // Other specs read shop's traffic from the requests the fake edge stored.
   await seed({});
+  await seedRequests(null);
+  await seedConsumers();
 });
 
-test("shows requests, errors, latency and Apdex tiles, the status-split chart and the endpoints", async ({ page }) => {
+test("shows the totals, the status-split chart and the endpoints", async ({ page }) => {
+  await openSidebar(page);
   await seed();
+  await seedConsumers({ consumers: 2, new: 1, returning: 1 });
   await signIn(page);
-  await expect(page.getByRole("heading", { level: 1, name: "Traffic" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Traffic");
   await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Traffic" })).toHaveAttribute("aria-current", "page");
 
-  const summary = page.locator("dl.tr-tiles");
-  await expect(summary.locator("dt")).toHaveText(["Requests", "Error rate", "p95 response time", "Apdex"]);
-  await expect(tiles(page)).toHaveText(["12,400", "3.0%", "413 ms", "0.91"]);
-  await expect(summary.locator(".tr-tile__sub")).toHaveText(["8.6 per minute · now 12/min", "310 4xx, 62 5xx", "p50 38 ms, p99 1.24 s", "Good"]);
-  await expect(summary.locator(".tr-spark polyline")).toHaveCount(3);
+  await expect(totals(page)).toHaveText("12,400 requests · 0.5% errors · 413 ms p95 · 2 consumers");
+  const legend = page.locator(".exc-legend__item");
+  await expect(legend.locator(".exc-legend__lv")).toHaveText(["Success", "Warning", "Error"]);
+  await expect(legend.locator(".exc-legend__n")).toHaveText(["12k", "310", "62"]);
+  for (const [i, n] of ["12,028", "310", "62"].entries()) await expect(legend.nth(i)).toHaveAttribute("title", `${n} requests`);
 
-  const status = page.getByRole("img", { name: /Requests by status/ });
-  await expect(status).toHaveAttribute("aria-label", /12,400 requests in the last 24 hours: 310 4xx and 62 5xx/);
-  await expect(page.getByRole("list", { name: "Requests by status legend" }).getByRole("listitem")).toHaveText(["Successful", "4xx", "5xx"]);
-  // One hover target per bucket, its values in the tooltip; 4xx and 5xx differ in color too.
-  await expect(status.locator(".tr-hit")).toHaveCount(4);
-  const tip = await tipAt(page, /^Requests by status\. Use the arrow keys/, 1);
-  await expect(tip.locator("dt")).toHaveText(["Requests", "Successful", "4xx", "5xx"]);
-  await expect(tip.locator("dd")).toHaveText(["3,400", "3,288 (96.7%)", "100 (2.9%)", "12 (0.4%)"]);
-  await expect(status.locator(".tr-hit.is-on")).toHaveCount(1);
+  // One bar per bucket, its values in the tooltip; the levels differ in color too.
+  await expect(plot(page)).toHaveAttribute("aria-label", "Requests over time: 12,400 requests from 10:00 to 11:00 UTC");
+  await expect(plot(page).locator("g[data-bucket]")).toHaveCount(4);
+  const tip = await tipAt(page, 1);
+  await expect(tip.locator(".exc-tip__when")).toHaveText("05 Nov 26, 10:15 – 10:30");
+  await expect(tip.locator(".exc-tip__lv")).toHaveText(["Requests", "Success", "Warning", "Error"]);
+  await expect(tip.locator(".exc-tip__n")).toHaveText(["3,400", "3,288", "100", "12"]);
+  await expect(plot(page).locator(".exc-focus")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(tip).toHaveCount(0);
-  const fill = (cls: string) => status.locator(cls).first().evaluate((el) => getComputedStyle(el).fill);
-  expect(await fill(".tr-fill-4xx")).not.toBe(await fill(".tr-fill-5xx"));
-  await expect(page.getByRole("img", { name: /Response time/ })).toHaveAttribute("aria-label", /p95 of 413 ms/);
+  const fill = (cls: string) => plot(page).locator(cls).first().evaluate((el) => getComputedStyle(el).fill);
+  expect(new Set([await fill(".exc-ok"), await fill(".exc-4xx"), await fill(".exc-5xx")]).size).toBe(3);
 
-  await expect(endpointsTable(page).getByRole("columnheader")).toHaveText(["Endpoint", "Requests", "4xx", "5xx", "p50", "p95", "Apdex", "Settings"]);
-  const rows = endpointsTable(page).locator("tbody tr");
+  await expect(endpointsTable(page).getByRole("columnheader")).toHaveText(["Method", "Endpoint", "Requests", "4xx", "5xx", "p95", "Apdex"]);
+  const rows = endpointRows(page);
   await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0).getByRole("cell")).toHaveText(["GET /orders/{id}", "8,200", "290 (3.5%)", "2 (<0.1%)", "31 ms", "220 ms", "0.97", ""]);
-  await expect(rows.nth(1).getByRole("cell")).toHaveText(["POST /charge", "4,200", "20 (0.5%)", "60 (1.4%)", "410 ms", "1.82 s", "0.61", ""]);
+  await expect(rows.nth(0).getByRole("cell")).toHaveText(["GET", "/orders/{id}", "8,200", "290 (3.5%)", "2 (<0.1%)", "220 ms", "0.97"]);
+  await expect(rows.nth(1).getByRole("cell")).toHaveText(["POST", "/charge", "4,200", "20 (0.5%)", "60 (1.4%)", "1.82 s", "0.61"]);
 
   const a11y = await new AxeBuilder({ page }).include(".tr").analyze();
   expect(a11y.violations).toEqual([]);
+
+  // p50 starts hidden; the Columns menu shows it.
+  await expect(rows.locator('[data-col="p50"]').first()).toBeHidden();
+  await page.getByRole("toolbar", { name: "Traffic actions" }).getByRole("button", { name: "Columns" }).click();
+  await page.getByRole("dialog", { name: "Columns" }).getByRole("checkbox", { name: "p50" }).check();
+  await expect(endpointsTable(page).getByRole("columnheader", { name: "p50" })).toBeVisible();
+  await expect(rows.locator('[data-col="p50"]')).toHaveText(["31 ms", "410 ms"]);
 });
 
-test("compares each tile with the previous window, coloured by direction, and hides without one (#1000)", async ({ page }) => {
-  const previous = { from: "", to: "", requests: 10_000, client_errors: 100, server_errors: 26, error_rate: 0.0126, p50_ms: 40, p95_ms: 344, p99_ms: 1000, apdex: 0.95 };
-  await seed({ "": { summary: { ...SUMMARY, previous }, points: POINTS, endpoints: ENDPOINTS }, production: PRODUCTION });
-  await signIn(page);
-  const summary = page.locator("dl.tr-tiles");
-  await expect(summary.locator(".tr-compare")).toHaveText([
-    "▲ 24.0% vs previous 24h",
-    "▲ 1.7 pts vs previous 24h",
-    "▲ 19.9% vs previous 24h",
-    "▼ 0.04 vs previous 24h",
-  ]);
-  // More requests is neither good nor bad; more errors, slower and a lower Apdex are bad.
-  await expect(summary.locator(".tr-compare--neutral")).toHaveCount(1);
-  await expect(summary.locator(".tr-compare--bad")).toHaveCount(3);
-  const color = (cls: string) => summary.locator(cls).first().evaluate((el) => getComputedStyle(el).color);
-  expect(await color(".tr-compare--bad")).not.toBe(await color(".tr-compare--neutral"));
-  const a11y = await new AxeBuilder({ page }).include("dl.tr-tiles").analyze();
-  expect(a11y.violations).toEqual([]);
-
-  // Production has no previous window: no comparison at all.
-  await page.goto(`${PAGE}?env=production`);
-  await expect(tiles(page).first()).toHaveText("9,000");
-  await expect(summary.locator(".tr-compare")).toHaveCount(0);
-});
-
-test("draws the charts at their measured width on first load, never blank", async ({ page }) => {
+test("draws the chart at its measured width on first load, never blank", async ({ page }) => {
   await seed();
   await signIn(page);
-  for (const name of [/Requests by status/, /Response time/]) {
-    const svg = page.getByRole("img", { name });
+  const expectDrawnToFit = async () => {
     // The client measured the plot box and draws at its real width (v1 drew at width(-1) and late).
-    await expect(svg).toHaveAttribute("data-measured", /^\d+$/);
-    const { measured, box, viewBox } = await svg.evaluate((el) => ({
+    await drawn(page);
+    const { measured, box, viewBox } = await plot(page).evaluate((el) => ({
       measured: Number(el.getAttribute("data-measured")),
-      box: Math.round((el.parentElement as HTMLElement).getBoundingClientRect().width),
-      viewBox: el.getAttribute("viewBox"),
+      box: Math.round(el.getBoundingClientRect().width),
+      viewBox: el.querySelector("svg")?.getAttribute("viewBox"),
     }));
     expect(measured).toBeGreaterThan(0);
     expect(Math.abs(measured - box)).toBeLessThanOrEqual(1);
-    expect(viewBox).toBe(`0 0 ${measured} 160`);
+    expect(viewBox).toBe(`0 0 ${measured} 60`);
+    return measured;
+  };
+  const before = await expectDrawnToFit();
+  await expect(plot(page).locator(".exc-ok")).toHaveCount(4);
+  for (const bar of await plot(page).locator(".exc-ok").all()) {
+    const b = await bar.boundingBox();
+    expect(b && b.width > 1 && b.height > 1).toBe(true);
   }
-  await expect(page.getByRole("img", { name: /Requests by status/ }).locator(".tr-fill-ok")).toHaveCount(4);
-  await expect(page.getByRole("img", { name: /Response time/ }).locator("path.tr-line")).toHaveAttribute("d", /^M[\d.]+,[\d.]+(L[\d.]+,[\d.]+){3}$/);
 
   // Resizing redraws at the new width.
-  const before = Number(await page.getByRole("img", { name: /Requests by status/ }).getAttribute("data-measured"));
   await page.setViewportSize({ width: 900, height: 900 });
-  await expect(page.getByRole("img", { name: /Requests by status/ })).not.toHaveAttribute("data-measured", String(before));
+  await expect(plot(page)).not.toHaveAttribute("data-measured", String(before));
+  await expect(async () => void (await expectDrawnToFit())).toPass({ timeout: 5000 });
 });
 
-test("labels 0, the midline and the top on the value axis, and 3–5 times in the display time zone (#1004)", async ({ page }) => {
+test("labels 3–5 times under their bars, in the display time zone (#1004)", async ({ page }) => {
   await seed();
   await signIn(page);
-  const chart = (name: RegExp) => page.locator("figure.tr-chart").filter({ has: page.getByRole("img", { name }) });
-  // Requests stack up to 3,400 under a round top of 5,000.
-  await expect(chart(/Requests by status/).locator(".tr-axis-y span")).toHaveText(["5K", "2.5K", "0"]);
-  await expect(chart(/Response time/).locator(".tr-axis-y span")).toHaveText(["1.00 s", "500 ms", "0 ms"]);
-  // Four 15-minute buckets from 10:00 UTC: a tick every 15 minutes on the hour's quarters.
-  const status = chart(/Requests by status/);
-  await expect(status.locator(".tr-axis-x__zone")).toHaveText("UTC");
-  const ticks = await status.locator(".tr-tick").allTextContents();
+  await drawn(page);
+  // Four 15-minute buckets from 10:00 UTC.
+  await expect(plot(page)).toHaveAttribute("aria-label", /from 10:00 to 11:00 UTC$/);
+  const labels = page.locator(".exc-tick");
+  const ticks = await labels.allTextContents();
   expect(ticks.length).toBeGreaterThanOrEqual(3);
   expect(ticks.length).toBeLessThanOrEqual(5);
   expect(ticks.slice(0, 2)).toEqual(["10:00", "10:15"]);
+  for (const i of [0, 1]) {
+    const label = await labels.nth(i).boundingBox();
+    const bar = await plot(page).locator(".exc-ok").nth(i).boundingBox();
+    if (!label || !bar) throw new Error("no label or bar");
+    expect(Math.abs(label.x + label.width / 2 - bar.x - bar.width / 2)).toBeLessThanOrEqual(1.5);
+  }
 });
 
-test("draws the charts before JavaScript runs", async ({ browser }) => {
+test("draws the chart before JavaScript runs", async ({ browser }) => {
   // Server-rendered at the fixed viewBox, stretched to the box: the first paint already has bars.
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
   await seed();
-  const res = await fetch(`${IDENTITY}/__fake/handoff`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ next: PAGE }),
-  });
-  const { code } = (await res.json()) as { code: string };
-  await page.goto(`/auth/callback?code=${code}`);
-  await page.goto(allEnvs(PAGE));
-  const svg = page.getByRole("img", { name: /Requests by status/ });
-  await expect(svg).toHaveAttribute("viewBox", "0 0 960 160");
-  await expect(svg.locator(".tr-fill-ok")).toHaveCount(4);
+  await signIn(page);
+  await expect(plot(page).locator("svg")).toHaveAttribute("viewBox", "0 0 960 60");
+  await expect(plot(page).locator(".exc-ok")).toHaveCount(4);
   await context.close();
 });
 
-test("opens an endpoint's detail from its row, keeping the scope", async ({ page }) => {
+test("opens an endpoint's requests in Explore from its row, keeping the scope", async ({ page }) => {
   await seed();
   await signIn(page, `${PAGE}?range=7d`);
-  const link = endpointsTable(page).getByRole("link", { name: "POST /charge" });
-  await expect(link).toHaveAttribute("href", "/project/shop/endpoints/POST/%2Fcharge?range=7d&env=all");
+  const link = endpointsTable(page).getByRole("link", { name: "/charge", exact: true });
+  await expect(link).toHaveAttribute("href", "/project/shop/explore?range=7d&method=POST&path=%2Fcharge");
   // The link covers its row: a click anywhere on the row follows it, but for the error counts and
-  // p95, which open their requests in Explore (#977).
-  const row = endpointsTable(page).locator("tbody tr").nth(1);
+  // p95, which open their own requests in Explore (#977).
+  const row = endpointRows(page).nth(1);
   await row.scrollIntoViewIfNeeded();
-  const cell = await row.getByRole("cell").nth(1).boundingBox();
+  const cell = await row.getByRole("cell").nth(2).boundingBox();
   if (!cell) throw new Error("the Requests cell has no box");
   await page.mouse.click(cell.x + cell.width / 2, cell.y + cell.height / 2);
-  await page.waitForURL((url) => url.pathname === "/project/shop/endpoints/POST/%2Fcharge");
+  await page.waitForURL((url) => url.pathname === "/project/shop/explore" && url.searchParams.has("filter"));
+  const scope = new URL(page.url()).searchParams;
+  expect(scope.get("range")).toBe("7d");
+  expect(scope.getAll("filter")).toEqual(["method:eq:POST", "path:eq:/charge"]);
 });
 
 test("filters by range and environment, kept in the URL", async ({ page }) => {
   await seed();
+  await seedRequests([{}]);
   await signIn(page);
-  const ranges = page.getByRole("navigation", { name: "Time range" });
-  await expect(ranges.getByRole("link", { name: "24h" })).toHaveAttribute("aria-current", "page");
-  await ranges.getByRole("link", { name: "1h" }).click();
+  await expect(timeRange(page)).toHaveAccessibleName("Time range: Last 24 hours");
+  await pickRange(page, "Last 1 hour");
   await page.waitForURL(/range=1h/);
-  await expect(ranges.getByRole("link", { name: "1h" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("img", { name: /Requests by status/ })).toHaveAttribute("aria-label", /in the last 1 hour:/);
+  await expect(timeRange(page)).toHaveAccessibleName("Time range: Last 60 minutes");
 
-  const env = page.getByRole("combobox", { name: "Environment" });
-  await expect(env).toHaveValue("");
-  await env.selectOption("production");
+  await expect(scopeSelect(page, "Environment")).toHaveAccessibleName("Environment: All environments");
+  await pickScope(page, "Environment", /^production/);
   await page.waitForURL(/range=1h&env=production/);
-  await expect(tiles(page)).toHaveText(["9,000", "1.1%", "388 ms", "0.95"]);
-  await expect(page.getByRole("img", { name: /Requests by status/ })).toHaveAttribute("aria-label", /in the last 1 hour in production/);
-  await expect(page.getByRole("img", { name: /Requests by status/ }).locator(".tr-hit")).toHaveCount(2);
-  await expect(endpointsTable(page).locator("tbody tr")).toHaveCount(1);
-  await expect(endpointsTable(page).getByRole("link", { name: "GET /orders/{id}" })).toHaveAttribute("href", "/project/shop/endpoints/GET/%2Forders%2F%7Bid%7D?range=1h&env=production");
-  // The range links keep the environment.
-  await expect(ranges.getByRole("link", { name: "7d" })).toHaveAttribute("href", "/project/shop/traffic?range=7d&env=production");
+  await expect(scopeSelect(page, "Environment")).toHaveAccessibleName("Environment: production");
+  await expect(totals(page)).toHaveText(/^9,000 requests · 0\.1% errors · 388 ms p95/);
+  await expect(plot(page)).toHaveAttribute("aria-label", "Requests over time: 6,400 requests from 10:00 to 10:30 UTC");
+  await expect(plot(page).locator("g[data-bucket]")).toHaveCount(2);
+  await expect(endpointRows(page)).toHaveCount(1);
+  await expect(endpointsTable(page).getByRole("link", { name: "/orders/{id}", exact: true })).toHaveAttribute(
+    "href",
+    "/project/shop/explore?range=1h&env=production&method=GET&path=%2Forders%2F%7Bid%7D",
+  );
+  // Another range keeps the environment.
+  await pickRange(page, "Last 7 days");
+  await page.waitForURL((url) => `${url.pathname}${url.search}` === "/project/shop/traffic?range=7d&env=production");
 });
 
 test("without a range or environment in the URL: the range covering the first data, production, then the last choice (#993)", async ({ page }) => {
@@ -281,51 +326,57 @@ test("without a range or environment in the URL: the range covering the first da
     const { code } = (await res.json()) as { code: string };
     await page.goto(`/auth/callback?code=${code}`);
     await page.waitForURL((url) => url.pathname === PAGE);
-    const ranges = page.getByRole("navigation", { name: "Time range" });
-    const env = page.getByRole("combobox", { name: "Environment" });
-    await expect(ranges.getByRole("link", { name: "1h" })).toHaveAttribute("aria-current", "page");
-    await expect(env).toHaveValue("production");
-    await expect(page.getByRole("img", { name: /Requests by status/ })).toHaveAttribute("aria-label", /in the last 1 hour in production/);
-    // Every range link names its range, so 24h stays 24h.
-    await expect(ranges.getByRole("link", { name: "24h" })).toHaveAttribute("href", "/project/shop/traffic?range=24h&env=production");
+    await expect(timeRange(page)).toHaveAccessibleName("Time range: Last 60 minutes");
+    await expect(scopeSelect(page, "Environment")).toHaveAccessibleName("Environment: production");
+    await expect(totals(page)).toHaveText(/^9,000 requests/);
+    // A picked range is always named in the URL, so 24 hours stays 24 hours.
+    await pickRange(page, "Last 24 hours");
+    await page.waitForURL((url) => `${url.pathname}${url.search}` === "/project/shop/traffic?range=24h&env=production");
+    await expect(timeRange(page)).toHaveAccessibleName("Time range: Last 24 hours");
 
     // Three days of data: the last 7 days.
     await ingested(new Date(Date.now() - 3 * 86_400_000).toISOString());
     await page.goto(PAGE);
-    await expect(ranges.getByRole("link", { name: "7d" })).toHaveAttribute("aria-current", "page");
+    await expect(timeRange(page)).toHaveAccessibleName("Time range: Last 7 days");
 
     // The last environment chosen is remembered for the project, "All environments" too.
-    await env.selectOption("");
+    await pickScope(page, "Environment", "Show all environments");
     await page.waitForURL((url) => url.searchParams.get("env") === "all");
     await page.goto(PAGE);
     await page.waitForURL((url) => url.searchParams.get("env") === "all");
-    await expect(env).toHaveValue("");
-    await expect(tiles(page)).toHaveText(["12,400", "3.0%", "413 ms", "0.91"]);
+    await expect(scopeSelect(page, "Environment")).toHaveAccessibleName("Environment: All environments");
+    await expect(totals(page)).toHaveText(/^12,400 requests · 0\.5% errors · 413 ms p95/);
   } finally {
     await ingested(null);
   }
 });
 
-test("the range and environment travel with the rail (#992)", async ({ page }) => {
+test("the range and environment travel with the sidebar (#992)", async ({ page }) => {
+  await openSidebar(page);
   await seed();
   await signIn(page, "/project/shop/traffic?range=7d&env=production");
-  // The range picker sits in the page header, next to the title.
-  await expect(page.locator("header.ph").getByRole("navigation", { name: "Time range" }).getByRole("link", { name: "7d" })).toHaveAttribute("aria-current", "page");
+  await expect(timeRange(page)).toHaveAccessibleName("Time range: Last 7 days");
   const views = page.getByRole("navigation", { name: "Pages" });
-  await expect(views.getByRole("link", { name: "Errors" })).toHaveAttribute("href", "/project/shop/errors?range=7d&env=production");
-  await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Project settings" })).toHaveAttribute("href", "/project/shop/settings?range=7d&env=production");
+  await expect(views.getByRole("link", { name: "Explore" })).toHaveAttribute("href", "/project/shop/explore?range=7d&env=production");
+  await expect(page.getByRole("link", { name: "Access", exact: true })).toHaveAttribute("href", "/project/shop/access?range=7d&env=production");
+  await expect(page.getByRole("link", { name: "Project settings" })).toHaveAttribute("href", "/project/shop/settings?range=7d&env=production");
 
-  await views.getByRole("link", { name: "Errors" }).click();
-  await page.waitForURL((url) => url.pathname === "/project/shop/errors");
-  await expect(page.getByRole("heading", { level: 1, name: "Errors" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Time range" }).getByRole("link", { name: "7d" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("combobox", { name: "Environment" })).toHaveValue("production");
-  await expect(views.getByRole("link", { name: "Performance" })).toHaveAttribute("href", "/project/shop/performance?range=7d&env=production");
+  await views.getByRole("link", { name: "Explore" }).click();
+  await page.waitForURL((url) => url.pathname === "/project/shop/explore" && url.searchParams.has("filter"));
+  const scope = new URL(page.url()).searchParams;
+  expect(scope.get("range")).toBe("7d");
+  expect(scope.getAll("filter")).toEqual(["env:eq:production"]);
+  // And back.
+  await views.getByRole("link", { name: "Traffic" }).click();
+  await page.waitForURL((url) => url.pathname === PAGE);
+  await expect(timeRange(page)).toHaveAccessibleName("Time range: Last 7 days");
+  await expect(scopeSelect(page, "Environment")).toHaveAccessibleName("Environment: production");
 });
 
 test("pages the endpoints table in the URL, starting again at page 1 when the scope changes", async ({ page }) => {
   const many = Array.from({ length: 30 }, (_, i) => ({ ...ENDPOINTS[0], path: `/items/${String(i).padStart(2, "0")}`, requests: 1000 - i }));
   await seed({ "": { summary: SUMMARY, points: POINTS, endpoints: many }, production: { ...PRODUCTION, endpoints: many.slice(0, 3) } });
+  await seedRequests([{}]);
   await signIn(page);
   const pages = page.getByRole("navigation", { name: "Endpoints pages" });
   await expect(pages).toContainText("Showing 1–25 of 30");
@@ -334,12 +385,12 @@ test("pages the endpoints table in the URL, starting again at page 1 when the sc
   await page.waitForURL(/page=2/);
   await expect(pages).toContainText("Showing 26–30 of 30");
   await expect(endpointsTable(page).locator("tbody tr")).toHaveCount(5);
-  await expect(endpointsTable(page).getByRole("link", { name: "GET /items/29" })).toBeVisible();
+  await expect(endpointsTable(page).getByRole("link", { name: "/items/29" })).toBeVisible();
   // A page past the end shows the last page.
   await page.goto(allEnvs(`${PAGE}?page=9`));
   await expect(pages).toContainText("Showing 26–30 of 30");
   // A narrower scope drops the page; one page of rows has no controls.
-  await page.getByRole("combobox", { name: "Environment" }).selectOption("production");
+  await pickScope(page, "Environment", /^production/);
   await page.waitForURL((url) => url.searchParams.get("env") === "production" && !url.searchParams.has("page"));
   await expect(endpointsTable(page).locator("tbody tr")).toHaveCount(3);
   await expect(pages).toHaveCount(0);
@@ -405,71 +456,73 @@ test("collapses routes declared without traffic into one group under the table (
   await seed({ "": { summary: SUMMARY, points: POINTS, endpoints: [...ENDPOINTS, declared("GET", "/health"), declared("DELETE", "/orders/{id}")] } });
   await signIn(page);
   // Only the endpoints with traffic are rows: no "0 / 0 ms / n/a" row reads like a fast endpoint.
-  await expect(endpointsTable(page).locator("tbody tr")).toHaveCount(2);
-  await expect(endpointsTable(page)).not.toContainText("/health");
+  await expect(endpointRows(page)).toHaveCount(2);
+  const health = endpointsTable(page).getByRole("link", { name: "/health" });
+  await expect(health).toHaveCount(0);
 
-  const group = page.locator("details.tr-declared");
-  const summary = group.locator("summary");
-  await expect(summary).toHaveText("2 declared routes without traffic");
-  await expect(group).not.toHaveAttribute("open", /.*/);
-  const list = page.getByRole("list", { name: "Declared routes without traffic" });
-  await expect(list).toBeHidden();
-  await summary.click();
-  await expect(list.getByRole("link")).toHaveText(["GET /health", "DELETE /orders/{id}"]);
-  await expect(group).toContainText("Your apps declared these routes, but none was called in the last 24 hours.");
-  // The drill-down keeps the page's scope (D4 of #963): range and "All environments" travel along.
-  await expect(list.getByRole("link", { name: "GET /health" })).toHaveAttribute("href", "/project/shop/endpoints/GET/%2Fhealth?range=24h&env=all");
+  await drawn(page);
+  const toggle = endpointsTable(page).getByRole("button", { name: "Declared routes without traffic 2 Your apps declared these, but none was called in the last 24 hours." });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const rows = endpointsTable(page).getByRole("rowgroup", { name: "2 declared routes without traffic" }).getByRole("row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0).getByRole("cell")).toHaveText(["GET", "/health", "No requests"]);
+  await expect(rows.nth(1).getByRole("cell")).toHaveText(["DELETE", "/orders/{id}", "No requests"]);
+  // The drill-down keeps the page's scope (D4 of #963).
+  await expect(health).toHaveAttribute("href", "/project/shop/explore?range=24h&method=GET&path=%2Fhealth");
 
-  const a11y = await new AxeBuilder({ page }).include(".tr-card--table").analyze();
+  const a11y = await new AxeBuilder({ page }).include(".tr-sec--table").analyze();
   expect(a11y.violations).toEqual([]);
 });
 
-test("searches the endpoints table by path, in the URL, keeping the scope and sort (#1003)", async ({ page }) => {
+test("finds an endpoint by path in the filter bar, keeping the scope and sort (#1003)", async ({ page }) => {
   const declared = { method: "GET", path: "/orders/export", requests: 0, client_errors: 0, server_errors: 0, error_rate: 0, p50_ms: 0, p95_ms: 0, apdex: null, discovered_only: true };
   const many = [...ENDPOINTS, { method: "GET", path: "/users", requests: 600, client_errors: 0, server_errors: 0, error_rate: 0, p50_ms: 12, p95_ms: 90, apdex: 0.99 }, declared];
   await seed({ "": { summary: SUMMARY, points: POINTS, endpoints: many } });
-  await signIn(page, `${PAGE}?range=6h&sort=p95&dir=desc`);
-  const paths = () => endpointsTable(page).locator("tbody .tr-ep code");
-  await expect(paths()).toHaveText(["/charge", "/orders/{id}", "/users"]);
+  await signIn(page, `${PAGE}?range=6h&sort=p95&dir=asc`);
+  const paths = () => endpointRows(page).locator(".tr-ep code");
+  await expect(paths()).toHaveText(["/users", "/orders/{id}", "/charge"]);
 
-  const search = page.getByRole("searchbox", { name: "Search endpoint paths" });
-  await search.fill("ORDERS");
-  await search.press("Enter");
-  await page.waitForURL((url) => url.searchParams.get("q") === "ORDERS" && url.searchParams.get("range") === "6h" && url.searchParams.get("sort") === "p95" && url.searchParams.get("env") === "all");
-  await expect(search).toHaveValue("ORDERS");
+  await drawn(page);
+  await page.getByRole("combobox", { name: "Filter traffic" }).click();
+  await page.getByRole("listbox", { name: "Fields" }).getByRole("option", { name: "Endpoint", exact: true }).click();
+  const value = page.getByRole("combobox", { name: "Value for Endpoint" });
+  const found = page.getByRole("listbox", { name: "Endpoint values" });
+  await value.fill("/nothing");
+  await expect(found).toContainText("Nothing matches “/nothing”.");
+  await expect(found.getByRole("option")).toHaveCount(0);
+  // Any case; the declared routes are searched too.
+  await value.fill("ORDERS");
+  await expect(found.locator(".exp-menu__text")).toHaveText(["/orders/{id}", "/orders/export"]);
+  await value.press("Enter");
+  const at = (path: string | null) => (url: URL) =>
+    url.searchParams.get("path") === path && url.searchParams.get("range") === "6h" && url.searchParams.get("env") === "all" && url.searchParams.get("sort") === "p95" && url.searchParams.get("dir") === "asc";
+  await page.waitForURL(at("/orders/{id}"));
   await expect(paths()).toHaveText(["/orders/{id}"]);
-  // The declared routes are searched too, and their group opens to show the matches.
-  const group = page.locator("details.tr-declared");
-  await expect(group.locator("summary")).toHaveText("1 declared route without traffic");
-  await expect(page.getByRole("list", { name: "Declared routes without traffic" }).getByRole("link")).toHaveText(["GET /orders/export"]);
 
-  // No match says so; Clear takes the search back out, keeping the rest.
-  await search.fill("/nothing");
-  const form = page.getByRole("search", { name: "Endpoints" });
-  await form.getByRole("button", { name: "Search" }).click();
-  await page.waitForURL((url) => url.searchParams.get("q") === "/nothing" && url.searchParams.get("env") === "all");
-  await expect(page.getByRole("status").filter({ hasText: "No endpoints with requests match “/nothing” in the last 6 hours." })).toBeVisible();
-  await expect(endpointsTable(page)).toHaveCount(0);
-  await expect(group).toHaveCount(0);
-  await form.getByRole("link", { name: "Clear" }).click();
-  await page.waitForURL((url) => !url.searchParams.has("q") && url.searchParams.get("sort") === "p95" && url.searchParams.get("env") === "all");
-  await expect(paths()).toHaveText(["/charge", "/orders/{id}", "/users"]);
+  // Removing the filter keeps the rest.
+  await page.getByRole("list", { name: "Active filters" }).getByRole("button", { name: "Remove filter: Endpoint is /orders/{id}" }).click();
+  await page.waitForURL(at(null));
+  await expect(paths()).toHaveText(["/users", "/orders/{id}", "/charge"]);
 
-  const a11y = await new AxeBuilder({ page }).include(".tr-card--table").analyze();
+  const a11y = await new AxeBuilder({ page }).include(".tr-sec--table").analyze();
   expect(a11y.violations).toEqual([]);
 });
 
 test("stays live with a pause", async ({ page }) => {
   await seed();
   await signIn(page);
-  await expect(page.locator(".tr-live__state")).toHaveText("Live");
-  const pause = page.getByRole("button", { name: "Pause" });
-  await expect(pause).toHaveAttribute("aria-pressed", "false");
-  await pause.click();
-  await expect(page.locator(".tr-live__state")).toHaveText("Paused");
-  await expect(page.getByRole("button", { name: "Resume" })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Resume" }).click();
-  await expect(page.locator(".tr-live__state")).toHaveText("Live");
+  await drawn(page);
+  const live = page.getByRole("toolbar", { name: "Traffic actions" }).getByRole("button", { name: "Live", exact: true });
+  await expect(live).toHaveText("Live");
+  await expect(live).toHaveAttribute("aria-pressed", "true");
+  await live.click();
+  await expect(live).toHaveText("Paused");
+  await expect(live).toHaveAttribute("aria-pressed", "false");
+  await live.click();
+  await expect(live).toHaveText("Live");
+  await expect(live).toHaveAttribute("aria-pressed", "true");
 });
 
 test("says so when there is no traffic in the scope", async ({ page }) => {
@@ -527,7 +580,7 @@ test("stacks at phone width without sideways scrolling", async ({ page }) => {
   await seed();
   await signIn(page);
   await expect(endpointsTable(page).locator("tbody tr")).toHaveCount(2);
-  await expect(page.getByRole("group", { name: /^Requests over time/ })).toHaveAttribute("data-measured", /^\d+$/);
+  await drawn(page);
   expect(await tooWide(page)).toEqual(FITS);
   await expectTicksInside(page);
 
@@ -732,47 +785,62 @@ test("the row menu picks the app when the project has several", async ({ page })
 
 // The app filter and App column (#976) -------------------------------------------------------
 
-test("filters by app, All apps by default, with an App column whose rows open scoped to their app", async ({ page }) => {
-  const shop = "7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b";
-  const billing = "8a2d3b4c-5e6f-4a71-9bac-1d2e3f4a5b6c";
+const SHOP = "7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b";
+const BILLING = "8a2d3b4c-5e6f-4a71-9bac-1d2e3f4a5b6c";
+
+/** Two apps with an endpoint each; Billing alone answers its own totals. */
+async function seedTwoApps() {
   const billingSummary = { ...SUMMARY, requests: 4200, client_errors: 20, server_errors: 60, p95_ms: 1820, apdex: 0.61 };
   await fetch(`${IDENTITY}/__fake/apps`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ apps: [{ id: shop, slug: "shop", name: "Shop" }, { id: billing, slug: "billing", name: "Billing", traffic: { summary: billingSummary, points: POINTS } }] }),
+    body: JSON.stringify({ apps: [{ id: SHOP, slug: "shop", name: "Shop" }, { id: BILLING, slug: "billing", name: "Billing", traffic: { summary: billingSummary, points: POINTS } }] }),
   });
   const endpoints = [
-    { ...ENDPOINTS[0], app_id: shop },
-    { ...ENDPOINTS[1], app_id: billing },
+    { ...ENDPOINTS[0], app_id: SHOP },
+    { ...ENDPOINTS[1], app_id: BILLING },
   ];
   await seed({ "": { summary: SUMMARY, points: POINTS, endpoints } });
+  await seedRequests([{ app_id: SHOP }, { app_id: SHOP }, { app_id: BILLING }]);
+}
+
+test("filters by app, All apps by default, with an App column whose rows open scoped to their app", async ({ page }) => {
+  await seedTwoApps();
   await signIn(page);
 
-  const app = page.getByRole("combobox", { name: "App" });
-  await expect(app).toHaveValue("");
-  await expect(app.getByRole("option")).toHaveText(["All apps", "Shop", "Billing"]);
-  await expect(tiles(page).first()).toHaveText("12,400");
-  await expect(endpointsTable(page).getByRole("columnheader")).toHaveText(["Endpoint", "App", "Requests", "4xx", "5xx", "p50", "p95", "Apdex", "Settings"]);
-  const rows = endpointsTable(page).locator("tbody tr");
-  await expect(rows.nth(0).getByRole("cell").nth(1)).toHaveText("Shop");
-  await expect(rows.nth(1).getByRole("cell").nth(1)).toHaveText("Billing");
-  // A row is one app's endpoint: its link and its settings menu are that app's.
-  await expect(endpointsTable(page).getByRole("link", { name: "POST /charge" })).toHaveAttribute("href", `/project/shop/endpoints/POST/%2Fcharge?range=24h&env=all&app=${billing}`);
-  await endpointsTable(page).getByRole("button", { name: "Settings for POST /charge" }).click();
-  await expect(rowMenu(page, "POST /charge").getByRole("menuitemradio", { name: "Billing" })).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("Escape");
+  await expect(scopeSelect(page, "App")).toHaveAccessibleName("App: All apps");
+  await expect(totals(page)).toHaveText(/^12,400 requests/);
+  await expect(endpointsTable(page).getByRole("columnheader")).toHaveText(["Method", "Endpoint", "App", "Requests", "4xx", "5xx", "p95", "Apdex"]);
+  const rows = endpointRows(page);
+  await expect(rows.nth(0).getByRole("cell").nth(2)).toHaveText("Shop");
+  await expect(rows.nth(1).getByRole("cell").nth(2)).toHaveText("Billing");
+  // A row is one app's endpoint: its link is that app's.
+  await expect(endpointsTable(page).getByRole("link", { name: "/charge", exact: true })).toHaveAttribute("href", `/project/shop/explore?range=24h&app=${BILLING}&method=POST&path=%2Fcharge`);
 
-  await app.selectOption({ label: "Billing" });
-  await page.waitForURL(new RegExp(`app=${billing}`));
-  await expect(tiles(page).first()).toHaveText("4,200");
-  await expect(page.getByRole("img", { name: /Requests by status/ })).toHaveAttribute("aria-label", /4,200 requests in the last 24 hours for Billing/);
+  await drawn(page);
+  await scopeSelect(page, "App").click();
+  const apps = page.getByRole("dialog", { name: "Apps" });
+  await expect(apps.locator(".exs-name")).toHaveText(["Shop", "Billing"]);
+  await apps.getByRole("link", { name: /^Billing/ }).click();
+  await page.waitForURL(new RegExp(`app=${BILLING}`));
+  await expect(scopeSelect(page, "App")).toHaveAccessibleName("App: Billing");
+  await expect(totals(page)).toHaveText(/^4,200 requests · 1\.4% errors · 1\.82 s p95/);
   // One app in scope: its rows only, and no App column to repeat it.
-  await expect(endpointsTable(page).getByRole("columnheader")).toHaveText(["Endpoint", "Requests", "4xx", "5xx", "p50", "p95", "Apdex", "Settings"]);
+  await expect(endpointsTable(page).getByRole("columnheader")).toHaveText(["Method", "Endpoint", "Requests", "4xx", "5xx", "p95", "Apdex"]);
   await expect(rows).toHaveCount(1);
-  await expect(rows.first().getByRole("cell").first()).toHaveText("POST /charge");
-  // The range links keep the app.
-  await expect(page.getByRole("navigation", { name: "Time range" }).getByRole("link", { name: "7d" })).toHaveAttribute("href", `/project/shop/traffic?range=7d&env=all&app=${billing}`);
+  await expect(rows.first().getByRole("cell").nth(1)).toHaveText("/charge");
 
   const a11y = await new AxeBuilder({ page }).include(".tr").analyze();
   expect(a11y.violations).toEqual([]);
+
+  // Another range keeps the app.
+  await pickRange(page, "Last 7 days");
+  await page.waitForURL((url) => `${url.pathname}${url.search}` === `/project/shop/traffic?range=7d&env=all&app=${BILLING}`);
+});
+
+test("the row menu opens on its row's app (#976)", async ({ page }) => {
+  await seedTwoApps();
+  await signIn(page);
+  await endpointsTable(page).getByRole("button", { name: "Settings for POST /charge" }).click();
+  await expect(rowMenu(page, "POST /charge").getByRole("menuitemradio", { name: "Billing" })).toHaveAttribute("aria-checked", "true");
 });
