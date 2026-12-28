@@ -56,7 +56,7 @@ test("signs up with the emailed code, counting wrong guesses", async ({ page }) 
   await expect(codeInput(page)).toHaveValue("");
 
   await codeInput(page).fill(code);
-  await expect(page).toHaveURL(/\/onboarding\/about$/);
+  await expect(page).toHaveURL(/\/onboarding\/welcome$/);
 });
 
 test("locks after five wrong codes, then resends after the server's cooldown", async ({ page }) => {
@@ -86,7 +86,7 @@ test("locks after five wrong codes, then resends after the server's cooldown", a
 
   const second = await codeFor(email, 2);
   await codeInput(page).fill(second);
-  await expect(page).toHaveURL(/\/onboarding\/about$/);
+  await expect(page).toHaveURL(/\/onboarding\/welcome$/);
 });
 
 test("without an email goes back to sign-in", async ({ page }) => {

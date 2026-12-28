@@ -550,25 +550,17 @@ jobs:
       - name: Install Playwright system dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm --filter ui exec playwright install-deps chromium
-      # The whole onboarding funnel in a browser (apps/ui/e2e/onboarding.spec.ts): sign-up codes
-      # and invitations are read from Mailpit, the first request goes to the edge.
-      - name: Run browser e2e (onboarding)
+      # Every spec in apps/ui/e2e, one file at a time because they share this stack: the
+      # onboarding funnel, the emailed code on /verify, passkey sign-in, and project access and
+      # settings. Sign-in codes and invitations are read from Mailpit.
+      - name: Run browser e2e
         env:
           APILENS_E2E_UI_URL: http://localhost:3000
           APILENS_E2E_EDGE_URL: http://127.0.0.1:8080
           APILENS_E2E_MAILPIT_URL: http://127.0.0.1:8025
         run: |
           timeout 120 sh -c 'until curl -fsS -o /dev/null "$APILENS_E2E_UI_URL/sign-in"; do sleep 2; done'
-          pnpm --filter ui exec playwright test onboarding.spec.ts
-      # Project access and settings (apps/ui/e2e/access-settings.spec.ts): restrict a project and
-      # grant it back as Viewer, rotate a key with an overlap, change an environment, delete and
-      # restore the project, and the Activity tab. Codes and the invitation come from Mailpit.
-      - name: Run browser e2e (access and project settings)
-        env:
-          APILENS_E2E_UI_URL: http://localhost:3000
-          APILENS_E2E_EDGE_URL: http://127.0.0.1:8080
-          APILENS_E2E_MAILPIT_URL: http://127.0.0.1:8025
-        run: pnpm --filter ui exec playwright test access-settings.spec.ts
+          pnpm --filter ui test:e2e --workers=1
       # playwright.config.ts keeps traces for failed tests (trace: retain-on-failure).
       - name: Upload Playwright traces
         if: failure()
