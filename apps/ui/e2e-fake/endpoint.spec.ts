@@ -61,7 +61,7 @@ test("the settings menu saves expected status codes, the threshold and exclusion
 
   await codes.fill("409 404");
   await threshold.fill("250");
-  await dialog.getByRole("checkbox", { name: "Exclude from dashboards" }).check();
+  await dialog.getByRole("checkbox", { name: "Exclude from metrics" }).check();
   await dialog.getByRole("button", { name: "Save settings" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("status").filter({ hasText: "Settings saved." })).toBeVisible();
@@ -74,7 +74,7 @@ test("the settings menu saves expected status codes, the threshold and exclusion
   await openSettings(page);
   await expect(codes).toHaveValue("404, 409");
   await expect(threshold).toHaveValue("250");
-  const excluded = dialog.getByRole("checkbox", { name: "Exclude from dashboards" });
+  const excluded = dialog.getByRole("checkbox", { name: "Exclude from metrics" });
   await expect(excluded).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -143,6 +143,12 @@ test("screenshots of the row menu, the dialog and the way back", async ({ page }
       await expect(menu.getByRole("menuitemcheckbox", { name: "Exclude from metrics" })).toBeEnabled();
       await expect(menu).toBeInViewport({ ratio: 1 });
       await shot("menu");
+      // On a phone the row is a card: its method has a line of its own above the path.
+      if (width === 390) {
+        const [method, path] = [await page.locator(".tr-row .tr-method").boundingBox(), await row(page).boundingBox()];
+        expect(method!.width).toBeGreaterThan(200);
+        expect(method!.y + method!.height).toBeLessThanOrEqual(path!.y);
+      }
       await menu.getByRole("menuitem", { name: "All settings" }).click();
       await expect(dialog).toBeInViewport({ ratio: 1 });
       const a11y = await new AxeBuilder({ page }).include(".ep-dialog").analyze();

@@ -156,9 +156,9 @@ export function EndpointSettingsDialog({
           </div>
           <div className="ep-field ep-field--check">
             <input id={ids.excluded} type="checkbox" checked={draft.excluded} aria-describedby={ids.excludedHint} onChange={(e) => setDraft({ ...draft, excluded: e.target.checked })} />
-            <label htmlFor={ids.excluded}>Exclude from dashboards</label>
+            <label htmlFor={ids.excluded}>Exclude from metrics</label>
             <p id={ids.excludedHint} className="ep-hint">
-              Leaves the endpoint out of traffic totals, the endpoints list and errors. Its requests stay in the request log.
+              Leaves the endpoint out of traffic totals, the endpoints list and errors. Its requests stay in Explore.
             </p>
           </div>
         </fieldset>

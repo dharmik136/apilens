@@ -468,6 +468,7 @@ a.exf-reset { display: inline-flex; align-items: center; text-decoration: none; 
 .tr .tr-table tbody .tr-row { transition: background-color .12s; }
 .tr .tr-table tbody .tr-row:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
 .tr .tr-table .tr-method { width: 56px; color: var(--ink); white-space: nowrap; }
+@media (max-width: 760px) { .tr .tr-table .tr-method { width: auto; } } /* a line of the row's card */
 .tr .tr-table td.tr-app { font: 400 13px/20px var(--font-sans); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tr .tr-table .tr-ep__link { color: var(--ink); text-decoration: none; }
 .tr .tr-table .tr-ep__link code { font: inherit; }
