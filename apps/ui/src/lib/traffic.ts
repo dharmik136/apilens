@@ -39,6 +39,8 @@ export interface TrafficState {
   status?: string;
   /** Conditions on the endpoints table's numbers (`?m=p95:gt:500`): rows that don't meet them are left out. */
   metrics?: MetricCond[];
+  /** The endpoints table's order (`?sort=&dir=`), when the URL names one; every link keeps it. */
+  sort?: EndpointSort;
   /** The saved view the page is on (`?view=`, a UUID); every link keeps it, as Explore's do. */
   view?: string;
 }
@@ -89,6 +91,7 @@ export function parseTrafficQuery(params: SearchParams): TrafficState {
       const v = (first(params.status) ?? "").trim().toLowerCase();
       return v.length <= 256 && STATUS_RE.test(v) ? v : "";
     })(),
+    ...(ENDPOINT_SORT_KEYS.includes(first(params.sort) as EndpointSortKey) ? { sort: parseEndpointSort(params) } : {}),
     // Only a page on a saved view says so (TrafficState.view is optional).
     ...(VIEW_RE.test(first(params.view) ?? "") ? { view: first(params.view) ?? "" } : {}),
   };
@@ -140,6 +143,10 @@ export function trafficHref(project: string, q: Partial<TrafficState>): string {
   if (q.consumer) p.set("consumer", q.consumer);
   if (q.status) p.set("status", q.status);
   for (const m of q.metrics ?? []) p.append("m", metricParam(m));
+  if (q.sort) {
+    p.set("sort", q.sort.key);
+    p.set("dir", q.sort.dir);
+  }
   if (q.view) p.set("view", q.view);
   const all = p.toString();
   return `${projectHref(project, "traffic")}${all ? `?${all}` : ""}`;
@@ -333,7 +340,7 @@ const round = (n: number) => Math.round(n * 10) / 10;
 // Endpoints table sort (#1001) ------------------------------------------------------------------
 
 /** The columns the endpoints table sorts by, as `?sort=` names them. */
-export const ENDPOINT_SORT_KEYS = ["endpoint", "app", "requests", "client_errors", "server_errors", "p50", "p95", "apdex"] as const;
+export const ENDPOINT_SORT_KEYS = ["endpoint", "app", "requests", "client_errors", "server_errors", "p50", "p95", "p99", "apdex"] as const;
 export type EndpointSortKey = (typeof ENDPOINT_SORT_KEYS)[number];
 export type SortDir = "asc" | "desc";
 export interface EndpointSort {
@@ -395,6 +402,8 @@ export function sortEndpoints(endpoints: readonly EndpointTraffic[], sort: Endpo
         return e.p50_ms;
       case "p95":
         return e.p95_ms;
+      case "p99":
+        return e.p99_ms;
       case "apdex":
         return e.apdex === null || e.apdex === undefined || !Number.isFinite(e.apdex) ? null : e.apdex;
     }
@@ -451,8 +460,8 @@ export const TIMESERIES_LOAD_FAILED = "We couldn’t load traffic over time just
 export const ENDPOINTS_LOAD_FAILED = "We couldn’t load endpoints just now.";
 
 /** Endpoints-table columns hidden until shown from the Columns menu: p95 is the table's latency,
- * p50 and time spent are opt-in. The page renders them hidden from the server. */
-export const TRAFFIC_HIDDEN_COLUMNS = ["p50", "spent"] as const;
+ * p50, p99 and time spent are opt-in. The page renders them hidden from the server. */
+export const TRAFFIC_HIDDEN_COLUMNS = ["p50", "p99", "spent"] as const;
 
 /** One endpoints-table row as exported (Traffic's Export, CSV and JSON alike). */
 export interface EndpointExportRow {
@@ -465,6 +474,7 @@ export interface EndpointExportRow {
   error_rate: number;
   p50_ms: number;
   p95_ms: number;
+  p99_ms: number;
   apdex: number | null;
   total_time_ms: number | null;
 }
@@ -481,6 +491,7 @@ export function endpointExportRows(endpoints: readonly EndpointTraffic[], appLab
     error_rate: ep.error_rate,
     p50_ms: ep.p50_ms,
     p95_ms: ep.p95_ms,
+    p99_ms: ep.p99_ms,
     apdex: ep.apdex ?? null,
     total_time_ms: ep.total_time_ms ?? null,
   }));
@@ -488,7 +499,7 @@ export function endpointExportRows(endpoints: readonly EndpointTraffic[], appLab
 
 /** Export rows as CSV: a header line, then one line per row; fields with commas, quotes or newlines are quoted. */
 export function endpointsCsv(rows: readonly EndpointExportRow[]): string {
-  const cols: (keyof EndpointExportRow)[] = ["app", "method", "path", "requests", "client_errors", "server_errors", "error_rate", "p50_ms", "p95_ms", "apdex", "total_time_ms"];
+  const cols: (keyof EndpointExportRow)[] = ["app", "method", "path", "requests", "client_errors", "server_errors", "error_rate", "p50_ms", "p95_ms", "p99_ms", "apdex", "total_time_ms"];
   const cell = (v: unknown) => {
     const s = v === null || v === undefined ? "" : String(v);
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;

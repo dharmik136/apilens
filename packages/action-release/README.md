@@ -27,9 +27,10 @@ jobs:
 
       # ... build and deploy ...
 
-      - uses: apilens/apilens/packages/action-release@main
+      - uses: dharmik136/apilens/packages/action-release@main-sandbox
         with:
           api-key: ${{ secrets.APILENS_API_KEY }}
+          ingest-url: https://ingest.example.com # your APILens ingest URL
           app-id: orders-api
           environment: production
 ```
@@ -49,7 +50,7 @@ not set. If you set `APILENS_RELEASE=1.4.0` on the service, pass
 | `version` | `${{ github.sha }}` | Release version, at most 128 characters. |
 | `environment` | `""` | Environment deployed to. When set, a deploy is recorded with the release. |
 | `url` | commit page | Link shown on the release, for example a GitHub release or changelog. |
-| `ingest-url` | `https://ingest.apilens.ai` | Ingest base URL. Set it for self-hosted APILens. A trailing `/v1` is accepted. |
+| `ingest-url` | none | Your ingest base URL. Without it the action sends nothing and warns. A trailing `/v1` is accepted. |
 | `commits` | `auto` | `auto` sends the commits since the previous release. `skip` sends none. |
 | `deployed-at` | now | Deploy time, RFC 3339. Only used with `environment`. |
 
@@ -87,7 +88,8 @@ the previous release only produces a warning.
 inputs as environment variables:
 
 ```bash
-INPUT_API_KEY=$APILENS_API_KEY INPUT_APP_ID=orders-api INPUT_VERSION=1.4.0 \
+INPUT_API_KEY=$APILENS_API_KEY INPUT_INGEST_URL=https://ingest.example.com \
+INPUT_APP_ID=orders-api INPUT_VERSION=1.4.0 \
 INPUT_ENVIRONMENT=production ./packages/action-release/release.sh
 ```
 

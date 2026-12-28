@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Changed: there is no default ingest address. Set `base_url` or
+  `APILENS_BASE_URL` (Django: the `APILENS_BASE_URL` setting) to your ingest
+  URL. Without one the SDK sends nothing, starts no thread and logs one
+  warning. Apps that set an address are not affected.
+- Added: `ApiLensConfig` and every adapter read `APILENS_BASE_URL` from the
+  environment when `base_url` is not set.
 - Fixed: with two instrumented apps in one process, each with its own client,
   the logs of every request were sent through the client configured last. A
   log written while an app handles a request now goes through that app's
@@ -22,6 +28,12 @@
 - Fixed: the `django.request` line Django logs for a 4xx or 5xx response, after
   the middleware has returned, went to the app configured last. It now goes to
   the Django app.
+- Fixed: `capture_ip=False` and `anonymize_ip=True` (`APILENS_CAPTURE_IP=false`,
+  `APILENS_ANONYMIZE_IP=true`) left the full client address in the captured
+  headers proxies repeat it in. They now cover `X-Forwarded-For`, `Forwarded`,
+  `X-Real-IP`, `CF-Connecting-IP` and similar headers, with the same results as
+  the JS and Java SDKs: `[redacted]` without the IP, each address truncated when
+  anonymised. With neither option, headers are sent as before.
 
 ## 0.5.0 (2026-12-24)
 

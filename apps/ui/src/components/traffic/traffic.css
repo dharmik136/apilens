@@ -165,6 +165,8 @@ th[aria-sort="descending"] .tr-sort::after { content: "↓" / ""; }
   .tr-tile__value { font-size: 20px; line-height: 28px; }
   .tr-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .tr-table, .tr-table tbody, .tr-table tr, .tr-table td { display: block; width: auto; }
+  /* Folded declared routes stay folded: the rule above beats the browser's own for `hidden`. */
+  .tr-table tbody[hidden] { display: none; }
   .tr-table tr.tr-row { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
   .tr-table tbody tr:first-child { border-top: 0; }
   .tr-table td, .tr-table td.tbl-num { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-3); padding: 2px 0; border: 0; text-align: left; }
@@ -430,11 +432,19 @@ a.exf-reset { display: inline-flex; align-items: center; text-decoration: none; 
 .tr[data-hide~="app"] [data-col="app"], .tr[data-hide~="requests"] [data-col="requests"],
 .tr[data-hide~="client_errors"] [data-col="client_errors"], .tr[data-hide~="server_errors"] [data-col="server_errors"],
 .tr[data-hide~="p50"] [data-col="p50"], .tr[data-hide~="p95"] [data-col="p95"],
-.tr[data-hide~="apdex"] [data-col="apdex"], .tr[data-hide~="spent"] [data-col="spent"] { display: none; }
+.tr[data-hide~="p99"] [data-col="p99"], .tr[data-hide~="apdex"] [data-col="apdex"], .tr[data-hide~="spent"] [data-col="spent"] { display: none; }
 
 /* The header (toolbar.tsx): Explore's two 48px rows, edge to edge at the top of the page. */
 .tr-head { margin: calc(-1 * var(--page-gutter)) calc(-1 * var(--page-gutter)) 0; }
 .tr-head .tr-tools__scope { height: 100%; overflow: visible; }
+/* Phones: the title row's buttons keep only their icons (and their names and tooltips), so the page's
+   name and Live fit beside them. The filter menu opens from the bar's left edge: from the end of the
+   filters already set it would reach past the screen and make the page scroll sideways. */
+@media (max-width: 760px) {
+  .tr-head .ex-tbtn { width: 26px; padding: 0; gap: 0; font-size: 0; }
+  .tr-head .exp-field { position: static; }
+  .tr-head .exp-menu.exp-menu--x { max-width: calc(100% + 18px); }
+}
 /* The bar chart is Explore's, edge to edge right under the header, with Explore's own padding
    (explore.css .exc), so switching pages doesn't move it. */
 .tr-over .exc { margin: 0 calc(-1 * var(--page-gutter)); }

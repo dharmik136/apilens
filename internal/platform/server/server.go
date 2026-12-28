@@ -2,11 +2,14 @@
 //
 // Roles register plain handlers on Mux() (the ingest hot path) or typed
 // operations on API() (Huma, which also produces the OpenAPI 3.1 spec).
-// Health endpoints and Prometheus metrics are always mounted:
+// Health endpoints are always mounted:
 //
 //	GET /livez    process is up
 //	GET /readyz   all registered readiness checks pass and we are not draining
-//	GET /metrics  Prometheus exposition
+//
+// With server.admin_addr set, a second listener serves Prometheus metrics at
+// /metrics and, with server.pprof, profiles at /debug/pprof/. The main listener
+// serves /metrics only with server.public_metrics.
 package server
 
 import (
@@ -85,7 +88,7 @@ type Server struct {
 }
 
 // New builds a Server. registry receives HTTP metrics and is exposed on
-// /metrics.
+// /metrics (see config.ServerConfig.PublicMetrics and AdminAddr).
 func New(cfg config.ServerConfig, logger *slog.Logger, registry *prometheus.Registry) *Server {
 	mux := http.NewServeMux()
 	s := &Server{
@@ -112,8 +115,14 @@ func New(cfg config.ServerConfig, logger *slog.Logger, registry *prometheus.Regi
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /readyz", s.handleReady)
-	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{Registry: registry}))
+	if cfg.PublicMetrics {
+		mux.Handle("GET /metrics", s.metricsHandler())
+	}
 	return s
+}
+
+func (s *Server) metricsHandler() http.Handler {
+	return promhttp.HandlerFor(s.registry, promhttp.HandlerOpts{Registry: s.registry})
 }
 
 // NewAPIConfig is the Huma configuration shared by the server and the
@@ -157,6 +166,8 @@ func (s *Server) AddReadinessCheck(name string, c Check) {
 	s.checks[name] = c
 }
 
+// handleReady is unauthenticated: the response names the failed checks, and
+// their errors (addresses, user and database names) go to the log only.
 func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 	if s.draining.Load() {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "draining"})
@@ -179,21 +190,23 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 	var (
 		wg     sync.WaitGroup
 		mu     sync.Mutex
-		failed = map[string]string{}
+		failed []string
 	)
 	for _, n := range names {
 		wg.Add(1)
 		go func(n string) {
 			defer wg.Done()
 			if err := checks[n](ctx); err != nil {
+				s.logger.Warn("readiness check failed", "check", n, "error", err)
 				mu.Lock()
-				failed[n] = err.Error()
+				failed = append(failed, n)
 				mu.Unlock()
 			}
 		}(n)
 	}
 	wg.Wait()
 	if len(failed) > 0 {
+		sort.Strings(failed)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "unavailable", "failed": failed})
 		return
 	}
@@ -233,7 +246,7 @@ func (s *Server) Run(ctx context.Context) error {
 
 	var admin *http.Server
 	if s.cfg.AdminAddr != "" {
-		admin = adminServer(s.cfg.AdminAddr)
+		admin = s.adminServer()
 		go func() {
 			if err := admin.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				s.logger.Error("admin server failed", "error", err)
@@ -266,14 +279,17 @@ func (s *Server) Run(ctx context.Context) error {
 	return nil
 }
 
-func adminServer(addr string) *http.Server {
+func (s *Server) adminServer() *http.Server {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/debug/pprof/", pprof.Index)
-	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
-	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
-	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
-	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
-	return &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	mux.Handle("GET /metrics", s.metricsHandler())
+	if s.cfg.Pprof {
+		mux.HandleFunc("/debug/pprof/", pprof.Index)
+		mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+		mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+		mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	}
+	return &http.Server{Addr: s.cfg.AdminAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 }
 
 type statusRecorder struct {

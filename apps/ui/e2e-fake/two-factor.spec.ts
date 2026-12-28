@@ -46,6 +46,8 @@ function wrongCode(key: Buffer): string {
   }
 }
 
+const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
+
 async function cookie(page: Page, name: string) {
   return (await page.context().cookies()).find((c) => c.name === name);
 }
@@ -61,7 +63,7 @@ async function toTwoFactor(page: Page, next: string, backupCodes: string[] = [])
   const { code } = (await res.json()) as { code: string };
   await page.goto(`/auth/callback?code=${code}`);
   await page.waitForURL((url) => url.pathname === "/auth/2fa");
-  await expect(page.getByRole("heading", { name: "Two-factor authentication" })).toBeVisible();
+  await expect(heading(page, "2-step verification")).toBeVisible();
   expect(await cookie(page, SESSION_COOKIE)).toBeUndefined();
   return secret.key;
 }
@@ -69,6 +71,18 @@ async function toTwoFactor(page: Page, next: string, backupCodes: string[] = [])
 const codeInput = (page: Page) => page.getByLabel("6-digit code");
 const backupInput = (page: Page) => page.getByLabel("Backup code");
 const problem = (page: Page) => page.locator("#tf-problem");
+const verifyButton = (page: Page) => page.getByRole("button", { name: "Verify", exact: true });
+
+/** Waits until the page knows where the pending sign-in stands: it is busy while it asks. */
+async function checked(page: Page) {
+  await expect(page.locator(".sx")).not.toHaveClass(/is-busy/);
+}
+
+/** "Try another way": the list of other ways to confirm it's you. */
+async function otherWays(page: Page) {
+  await page.getByRole("button", { name: "Try another way" }).click();
+  await expect(heading(page, "Choose how to sign in")).toBeVisible();
+}
 
 test("signs in with the authenticator code after a wrong one", async ({ page }) => {
   const key = await toTwoFactor(page, "/project/acme/requests");
@@ -79,9 +93,13 @@ test("signs in with the authenticator code after a wrong one", async ({ page }) 
   expect(pre?.path).toBe("/api/auth/2fa");
 
   await expect(codeInput(page)).toHaveAttribute("autocomplete", "one-time-code");
+  await expect(codeInput(page)).toBeFocused();
+  await expect(verifyButton(page)).toBeDisabled();
   await codeInput(page).fill(wrongCode(key));
   await expect(problem(page)).toHaveText("Wrong code. 4 attempts left.");
+  // The boxes shake, then clear for the next try.
   await expect(codeInput(page)).toHaveValue("");
+  await expect(codeInput(page)).toBeFocused();
 
   await codeInput(page).fill(totp(key));
   await page.waitForURL((url) => url.pathname === "/project/acme/requests");
@@ -91,9 +109,10 @@ test("signs in with the authenticator code after a wrong one", async ({ page }) 
 
 test("signs in with a backup code after a wrong one", async ({ page }) => {
   await toTwoFactor(page, "/project/acme/endpoints", ["abcd-2345"]);
+  await otherWays(page);
   await page.getByRole("button", { name: "Use a backup code" }).click();
   await expect(backupInput(page)).toBeFocused();
-  const verify = page.getByRole("button", { name: "Verify" });
+  const verify = verifyButton(page);
   await expect(verify).toBeDisabled();
 
   await backupInput(page).fill("WXYZ7777");
@@ -110,7 +129,10 @@ test("signs in with a backup code after a wrong one", async ({ page }) => {
 
 test("switches back to the authenticator code", async ({ page }) => {
   const key = await toTwoFactor(page, "/project/acme/requests");
+  await otherWays(page);
   await page.getByRole("button", { name: "Use a backup code" }).click();
+  await expect(backupInput(page)).toBeVisible();
+  await otherWays(page);
   await page.getByRole("button", { name: "Use your authenticator app" }).click();
   await expect(codeInput(page)).toBeFocused();
   await codeInput(page).fill(totp(key));
@@ -123,7 +145,10 @@ test("the fifth wrong code goes back to sign-in with a notice, keeping next", as
   for (let left = 4; left >= 1; left--) {
     await codeInput(page).fill(bad);
     await expect(problem(page)).toHaveText(`Wrong code. ${left} ${left === 1 ? "attempt" : "attempts"} left.`);
+    await expect(codeInput(page)).toHaveValue("");
   }
+  // The last attempt is announced before it is spent.
+  await expect(page.getByRole("status").filter({ hasText: "One more wrong code and you’ll need to sign in again." })).toBeVisible();
   await codeInput(page).fill(bad);
   await page.waitForURL(
     (url) =>
@@ -135,18 +160,48 @@ test("the fifth wrong code goes back to sign-in with a notice, keeping next", as
   expect(await cookie(page, SESSION_COOKIE)).toBeUndefined();
 });
 
-test("without a pending sign-in the step goes back to sign-in", async ({ page }) => {
-  await page.goto("/auth/2fa");
-  await codeInput(page).fill("123456");
-  await page.waitForURL((url) => url.pathname === "/sign-in" && url.searchParams.get("reason") === "2fa_expired");
-  await expect(page.getByText("Your two-factor step timed out.", { exact: false })).toBeVisible();
+test("reloading the page does not give the attempts back", async ({ page }) => {
+  const key = await toTwoFactor(page, "/project/acme/requests");
+  await codeInput(page).fill(wrongCode(key));
+  await expect(problem(page)).toHaveText("Wrong code. 4 attempts left.");
+
+  await page.reload();
+  await expect(heading(page, "2-step verification")).toBeVisible();
+  await checked(page);
+  await codeInput(page).fill(wrongCode(key));
+  await expect(problem(page)).toHaveText("Wrong code. 3 attempts left.");
 });
 
-test("'Lost your device?' opens account recovery", async ({ page }) => {
+test("without a pending sign-in the step says it timed out, and signs in again keeping next", async ({ page }) => {
+  await page.goto("/auth/2fa?next=%2Fproject%2Facme%2Frequests");
+  await expect(heading(page, "This sign-in timed out")).toBeVisible();
+  await expect(codeInput(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign in again" }).click();
+  await page.waitForURL((url) => url.pathname === "/sign-in" && url.searchParams.get("next") === "/project/acme/requests");
+  await expect(heading(page, "Sign in to APILens")).toBeVisible();
+});
+
+test("a pending sign-in that ends while the page is open goes back to sign-in with a notice, keeping next", async ({ page }) => {
+  const key = await toTwoFactor(page, "/project/acme/requests");
+  await checked(page);
+  await page.context().clearCookies({ name: PRE_AUTH_COOKIE });
+  await codeInput(page).fill(totp(key));
+  await page.waitForURL(
+    (url) =>
+      url.pathname === "/sign-in" &&
+      url.searchParams.get("reason") === "2fa_expired" &&
+      url.searchParams.get("next") === "/project/acme/requests",
+  );
+  await expect(page.getByText("Your two-factor step timed out.", { exact: false })).toBeVisible();
+  expect(await cookie(page, SESSION_COOKIE)).toBeUndefined();
+});
+
+test("losing every way in opens account recovery", async ({ page }) => {
   await toTwoFactor(page, "/");
-  await page.getByRole("link", { name: "Lost your device?" }).click();
+  await otherWays(page);
+  await page.getByRole("link", { name: "I lost access to everything" }).click();
   await page.waitForURL((url) => url.pathname === "/auth/recovery");
-  await expect(page.getByRole("heading", { name: "Lost your device?" })).toBeVisible();
+  await expect(heading(page, "Lost your device?")).toBeVisible();
 });
 
 // The sign-in hint through a real redirect-based click and a second factor: nothing is recorded
@@ -161,16 +216,16 @@ async function ssoToTwoFactor(page: Page, next: string): Promise<Buffer> {
   });
   const { code } = (await res.json()) as { code: string };
   await page.goto("/sign-in");
-  await expect(page.getByRole("heading", { level: 1, name: "Welcome back" })).toBeVisible();
+  await expect(heading(page, "Sign in to APILens")).toBeVisible();
   await page.evaluate(() => localStorage.setItem("apilens.last-signin", JSON.stringify({ method: "email", email: "zed@old.dev" })));
   const origin = new URL(page.url()).origin;
   await page.route("**/api/v1/auth/sso/**/start**", (route) =>
     route.fulfill({ status: 302, headers: { location: `${origin}/auth/callback?code=${code}` } }),
   );
   await page.getByLabel("Work email").fill("ada@acme.example.com");
-  await page.getByRole("link", { name: "Continue with Acme SSO" }).click();
+  await page.getByRole("button", { name: "Continue with SSO", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/auth/2fa");
-  await expect(page.getByRole("heading", { name: "Two-factor authentication" })).toBeVisible();
+  await expect(heading(page, "2-step verification")).toBeVisible();
   return secret.key;
 }
 
@@ -192,9 +247,10 @@ test("a completed second factor records the hint with the clicked method", async
 
 test("an abandoned second factor records nothing and leaves no pending mark", async ({ page }) => {
   await ssoToTwoFactor(page, "/project/acme/requests");
-  await page.getByRole("link", { name: "Back" }).click();
+  await otherWays(page);
+  await page.getByRole("link", { name: "Start over" }).click();
   await page.waitForURL((url) => url.pathname === "/sign-in");
-  await expect(page.getByRole("heading", { level: 1, name: "Welcome back" })).toBeVisible();
+  await expect(heading(page, "Sign in to APILens")).toBeVisible();
+  await expect.poll(() => pendingMark(page)).toBeNull();
   expect(await hintStore(page)).toBeNull();
-  expect(await pendingMark(page)).toBeNull();
 });

@@ -11,9 +11,16 @@
 nameOverride: ""
 fullnameOverride: ""
 
+# Registry and namespace of the project's images (`apilens` and `web`). None are
+# published yet: set it to the registry you pushed your own to. It replaces
+# ghcr.io/apilens, the upstream project's registry, in image.repository and
+# web.image.repository; a repository set to anything else is left alone.
+imageRegistry: ghcr.io/dharmik136
+
 image:
   repository: ghcr.io/apilens/apilens
-  # Defaults to the chart appVersion.
+  # Defaults to the chart appVersion. Required (or digest) while that is a -dev
+  # version, which has no published image.
   tag: ""
   # Optional "sha256:..." digest; takes precedence over tag when set.
   digest: ""
@@ -323,6 +330,7 @@ web:
   replicas: 1
   image:
     repository: ghcr.io/apilens/web
+    # As image.tag; use the same version for both images.
     tag: ""
     digest: ""
     pullPolicy: IfNotPresent
@@ -342,6 +350,10 @@ web:
   # APILENS_PUBLIC_URL: origin users open the dashboard at. Empty = derived
   # from `ingress.webHost` (https when `ingress.tls` is set).
   publicUrl: ""
+  # APILENS_PUBLIC_INGEST_URL: address SDKs send events to, shown in the
+  # dashboard's install snippets. Empty = derived from `ingress.ingestHost`;
+  # with neither, the dashboard asks for it.
+  publicIngestUrl: ""
   extraEnv: []
 
 service:
@@ -392,5 +404,15 @@ topologySpreadConstraints: []
 defaultTopologySpread: true
 
 metrics:
-  # Adds prometheus.io/* scrape annotations to role pods.
+  # Adds prometheus.io/* scrape annotations to role pods, for adminPort when it
+  # is on, else for port 8080. Not added when neither port serves /metrics.
   podAnnotations: true
+  # Container port `admin`: serves /metrics without authentication
+  # (server.admin_addr); 0 disables it. No Service or ingress exposes it, but
+  # other pods can reach it: restrict it with a NetworkPolicy.
+  adminPort: 9090
+  # Serve /metrics on port 8080 too, the port the Service and the ingress expose
+  # (server.public_metrics).
+  public: false
+  # Serve pprof on adminPort (server.pprof). Turn it on only to debug.
+  pprof: false

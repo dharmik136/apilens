@@ -18,7 +18,7 @@ const out = {
   ...spec,
   info: { ...spec.info, title: "apiLens Ingest API" },
   tags: (spec.tags ?? []).filter((tag) => tag.name === "Ingest"),
-  servers: [{ url: "https://ingest.apilens.ai", description: "apiLens Cloud" }],
+  servers: [{ url: "https://ingest.example.com", description: "Your ingest URL" }],
   paths,
 };
 

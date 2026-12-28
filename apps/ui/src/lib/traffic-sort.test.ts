@@ -13,6 +13,7 @@ const ep = (method: string, path: string, o: Partial<EndpointTraffic> = {}): End
   error_rate: 0,
   p50_ms: 10,
   p95_ms: 100,
+  p99_ms: 200,
   apdex: 1,
   ...o,
 });
@@ -69,6 +70,13 @@ describe("sortEndpoints", () => {
     expect(paths(sortEndpoints(list, { key: "client_errors", dir: "desc" }))[0]).toBe("/orders");
     // The input is left as it was.
     expect(paths(list)).toEqual(["/orders", "/charge", "/health", "/users"]);
+  });
+
+  it("orders by p99 apart from p95", () => {
+    const tail = [ep("GET", "/steady", { p95_ms: 300, p99_ms: 320 }), ep("GET", "/spiky", { p95_ms: 90, p99_ms: 4000 }), ep("GET", "/fast", { p95_ms: 20, p99_ms: 25 })];
+    expect(parseEndpointSort({ sort: "p99" })).toEqual({ key: "p99", dir: "desc" });
+    expect(paths(sortEndpoints(tail, { key: "p99", dir: "desc" }))).toEqual(["/spiky", "/steady", "/fast"]);
+    expect(paths(sortEndpoints(tail, { key: "p99", dir: "asc" }))).toEqual(["/fast", "/steady", "/spiky"]);
   });
 
   it("puts endpoints without an Apdex last, worst score first", () => {

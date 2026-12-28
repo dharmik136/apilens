@@ -56,7 +56,7 @@ func TestShellLayout(t *testing.T) {
 		`background:#eef1f5`,                     // the grey page
 		`opacity:0;mso-hide:all`, "The key fact", // hidden preheader
 		"You're getting this because of a test.",
-		"APILens · API observability for teams · apilens.ai",
+		"APILens · API observability for teams",
 		`name="color-scheme" content="light dark"`, "prefers-color-scheme: dark",
 		`>APILens</span>`, // text wordmark without a logo
 	)
@@ -66,7 +66,7 @@ func TestShellLayout(t *testing.T) {
 	if strings.Contains(msg.HTML, "ap-strip-") && strings.Contains(msg.HTML, `height="4"`) {
 		t.Error("a severity strip the page did not ask for")
 	}
-	assertContains(t, "text", msg.Text, "APILens\n\nBody\n\n--\nYou're getting this because of a test.\nAPILens · API observability for teams · apilens.ai")
+	assertContains(t, "text", msg.Text, "APILens\n\nBody\n\n--\nYou're getting this because of a test.\nAPILens · API observability for teams")
 }
 
 func TestShellLogo(t *testing.T) {

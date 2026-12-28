@@ -17,4 +17,4 @@ Restore project: https://app.example.com/project/payments-api/settings/danger
 
 --
 You're getting this because you're an admin of payments-api. Deletion emails are always sent.
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

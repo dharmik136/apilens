@@ -36,6 +36,8 @@ spec:
             # The SDK itself.
             - name: APILENS_API_KEY
               valueFrom: { secretKeyRef: { name: apilens-ingest, key: api-key } }
+            - name: APILENS_BASE_URL
+              value: https://ingest.example.com/v1 # your ingest URL
             - name: APILENS_APP_ID
               value: storefront
             - name: APILENS_ENVIRONMENT
@@ -78,6 +80,8 @@ env:
     valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
   - name: APILENS_API_KEY
     valueFrom: { secretKeyRef: { name: apilens-ingest, key: api-key } }
+  - name: APILENS_BASE_URL
+    value: https://ingest.example.com/v1 # your ingest URL
   - name: APILENS_APP_ID
     value: storefront
 resources:

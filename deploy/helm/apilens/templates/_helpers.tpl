@@ -49,12 +49,23 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 {{- end }}
 
-{{/* Image reference: repository@digest when a digest is set, else repository:tag. Call with (dict "image" .Values.image "root" $). */}}
+{{/* Image reference: repository@digest when a digest is set, else repository:tag. Call with (dict "image" .Values.image "root" $),
+plus "key" when the values key is not `image`. The tag defaults to the appVersion, which names published images only in a released chart:
+a -dev appVersion is refused for the project's own repositories instead of rendering a pod that cannot pull. */}}
 {{- define "apilens.imageRef" -}}
+{{- $repository := .image.repository }}
+{{- $ours := hasPrefix "ghcr.io/apilens/" $repository }}
+{{- if and $ours .root.Values.imageRegistry }}
+{{- $repository = printf "%s/%s" (trimSuffix "/" .root.Values.imageRegistry) (trimPrefix "ghcr.io/apilens/" $repository) }}
+{{- end }}
 {{- if .image.digest }}
-{{- printf "%s@%s" .image.repository .image.digest }}
+{{- printf "%s@%s" $repository .image.digest }}
 {{- else }}
-{{- printf "%s:%s" .image.repository (default .root.Chart.AppVersion .image.tag) }}
+{{- if and (not .image.tag) (hasSuffix "-dev" .root.Chart.AppVersion) $ours }}
+{{- $key := default "image" .key }}
+{{- fail (printf "set %s.tag or %s.digest: this chart is not a release, and no %s:%s image is published. Build and push your own images and set imageRegistry to their registry (see the chart README, Images)" $key $key $repository .root.Chart.AppVersion) }}
+{{- end }}
+{{- printf "%s:%s" $repository (default .root.Chart.AppVersion .image.tag) }}
 {{- end }}
 {{- end }}
 
@@ -94,6 +105,15 @@ app.kubernetes.io/component: {{ .component }}
 {{- .Values.web.publicUrl }}
 {{- else if .Values.ingress.webHost }}
 {{- printf "%s://%s" (ternary "https" "http" (not (empty .Values.ingress.tls))) .Values.ingress.webHost }}
+{{- end }}
+{{- end }}
+
+{{/* Public ingest URL shown in install snippets: web.publicIngestUrl, else derived from ingress.ingestHost. Empty when neither is set. */}}
+{{- define "apilens.webPublicIngestUrl" -}}
+{{- if .Values.web.publicIngestUrl }}
+{{- .Values.web.publicIngestUrl }}
+{{- else if .Values.ingress.ingestHost }}
+{{- printf "%s://%s" (ternary "https" "http" (not (empty .Values.ingress.tls))) .Values.ingress.ingestHost }}
 {{- end }}
 {{- end }}
 
@@ -177,11 +197,21 @@ Keys whose value is empty are left out so the binary defaults apply. */}}
 {{- end }}
 {{- end }}
 
+{{/* Admin listener port, 0 when it is off. The metrics.* defaults in the templates repeat values.yaml:
+`helm upgrade --reuse-values` from an older chart leaves new keys unset. */}}
+{{- define "apilens.adminPort" -}}
+{{- int (dig "adminPort" 9090 .Values.metrics) }}
+{{- end }}
+
 {{/* Non-secret APILENS_* configuration shared by every role and the migrate job.
 Chart-managed keys first; entries in .Values.config override them. */}}
 {{- define "apilens.configData" -}}
+{{- $adminPort := include "apilens.adminPort" . | int }}
 {{- $base := dict
   "APILENS_SERVER__ADDR" ":8080"
+  "APILENS_SERVER__ADMIN_ADDR" (ternary (printf ":%d" $adminPort) "" (gt $adminPort 0))
+  "APILENS_SERVER__PUBLIC_METRICS" (toString (dig "public" false .Values.metrics))
+  "APILENS_SERVER__PPROF" (toString (dig "pprof" false .Values.metrics))
   "APILENS_POSTGRES__MAX_CONNS" (toString .Values.externalPostgres.maxConns)
   "APILENS_CLICKHOUSE__ADDR" (join "," .Values.externalClickHouse.addr)
   "APILENS_CLICKHOUSE__DATABASE" .Values.externalClickHouse.database

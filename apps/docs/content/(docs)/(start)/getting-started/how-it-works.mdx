@@ -18,7 +18,7 @@ apiLens integrates through a lightweight middleware provided by our SDKs. There 
     When a handler raises or a response is 5xx, the SDK records the full exception (qualified type, message, every frame and every chained cause, up to 64 KiB with head and tail kept) as a log on the request's trace. A failing request is never sampled out, and its exception is sent even with span capture off. Logged exceptions (`logger.exception`, Logback / Log4j2 at ERROR) are shipped the same way. See [Exception capture](/sdk-reference/exceptions).
   </Step>
   <Step title="Batch and ship">
-    A background worker drains three queues (requests, spans and logs) and POSTs them as gzipped JSON batches to `ingest.apilens.ai`. Batches flush every **3 seconds**, or immediately once **200 records** accumulate.
+    A background worker drains three queues (requests, spans and logs) and POSTs them as gzipped JSON batches to the ingest URL you set. Batches flush every **3 seconds**, or immediately once **200 records** accumulate.
   </Step>
 </Steps>
 

@@ -51,8 +51,12 @@ async function addAndRemove(page: Page) {
   await expect(links.getByRole("link", { name: "Fix the cart" })).toBeVisible();
 }
 
+/** The Links block is folded until the Incident has one. */
+const unfold = (page: Page) => page.locator("summary", { hasText: "Links" }).click();
+
 test("an editor links and unlinks on an Incident and the Timeline records it", async ({ page }) => {
   await signIn(page, INCIDENT, "member");
+  await unfold(page);
   await addAndRemove(page);
   const timeline = page.getByRole("list", { name: "Timeline" }).getByRole("listitem");
   await expect(timeline.filter({ hasText: "Linked Fix the cart" })).toHaveCount(1);
@@ -66,6 +70,7 @@ test("an editor links and unlinks on an Issue", async ({ page }) => {
 
 test("a viewer reads the links but cannot change them", async ({ page }) => {
   await signIn(page, INCIDENT, "member");
+  await unfold(page);
   const links = page.getByRole("region", { name: "External links" });
   await links.getByLabel("Link URL").fill(GITHUB);
   await links.getByRole("button", { name: "Add link" }).click();

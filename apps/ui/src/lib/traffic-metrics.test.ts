@@ -3,7 +3,7 @@ import type { EndpointTraffic } from "./identity";
 import { meetsMetrics, metricParam, metricText, parseMetricInput, parseMetricParams } from "./traffic-metrics";
 
 const ep = (o: Partial<EndpointTraffic>): EndpointTraffic =>
-  ({ app_id: "", method: "GET", path: "/x", requests: 1000, client_errors: 30, server_errors: 5, error_rate: 0.035, p50_ms: 40, p95_ms: 520, apdex: 0.9, ...o }) as EndpointTraffic;
+  ({ app_id: "", method: "GET", path: "/x", requests: 1000, client_errors: 30, server_errors: 5, error_rate: 0.035, p50_ms: 40, p95_ms: 520, p99_ms: 1800, apdex: 0.9, ...o }) as EndpointTraffic;
 
 describe("parseMetricInput", () => {
   it("reads an operator (> when left out) and a number", () => {
@@ -40,7 +40,7 @@ describe("URL form", () => {
     expect(parseMetricParams(conds.map(metricParam))).toEqual([conds[1], conds[2], conds[0]]);
   });
   it("drops unknown or malformed values, and keeps the last per field", () => {
-    expect(parseMetricParams(["p99:gt:5", "p95:ge:5", "p95:gt:", "p95:gt:abc", "p95:gt:100", "p95:lt:900"])).toEqual([{ field: "p95", op: "lt", value: 900, pct: false }]);
+    expect(parseMetricParams(["p90:gt:5", "p95:ge:5", "p95:gt:", "p95:gt:abc", "p95:gt:100", "p95:lt:900"])).toEqual([{ field: "p95", op: "lt", value: 900, pct: false }]);
     expect(parseMetricParams(undefined)).toEqual([]);
     expect(parseMetricParams("server_errors:eq:0")).toEqual([{ field: "server_errors", op: "eq", value: 0, pct: false }]);
   });
@@ -64,6 +64,15 @@ describe("meetsMetrics", () => {
     expect(meetsMetrics(e, [{ field: "requests", op: "gt", value: 999, pct: false }])).toBe(true);
     expect(meetsMetrics(e, [{ field: "requests", op: "lt", value: 1000, pct: false }])).toBe(false);
     expect(meetsMetrics(e, [{ field: "requests", op: "eq", value: 1000, pct: false }])).toBe(true);
+  });
+  it("filters by p99, from what is typed to the URL and the rows", () => {
+    const c = parseMetricInput("p99", "> 1.5s");
+    expect(c).toEqual({ field: "p99", op: "gt", value: 1500, pct: false });
+    expect(parseMetricInput("p99", "> 5%")).toBeNull();
+    expect(parseMetricParams("p99:gt:1500")).toEqual([c]);
+    expect(metricText({ field: "p99", op: "gt", value: 1500, pct: false })).toBe("p99 > 1.5 s");
+    expect(meetsMetrics(ep({}), c ? [c] : [])).toBe(true);
+    expect(meetsMetrics(ep({ p99_ms: 900 }), c ? [c] : [])).toBe(false);
   });
   it("needs every condition, and reads an endpoint without requests as a 0% share", () => {
     const e = ep({});

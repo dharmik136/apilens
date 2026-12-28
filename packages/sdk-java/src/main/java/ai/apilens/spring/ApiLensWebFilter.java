@@ -374,8 +374,8 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
         .consumer(consumer)
         .requestPayload(requestPayload)
         .responsePayload(responsePayload)
-        .requestHeaders(captureHeaders ? redactor.serializeHeaders(headerMap(request.getHeaders())) : "")
-        .responseHeaders(captureHeaders ? redactor.serializeHeaders(headerMap(response.getHeaders())) : "")
+        .requestHeaders(captureHeaders ? headersJson(headerMap(request.getHeaders())) : "")
+        .responseHeaders(captureHeaders ? headersJson(headerMap(response.getHeaders())) : "")
         .baseUrl(baseUrl(request))
         .traceId(trace.traceId())
         .spanId(trace.spanId())
@@ -519,6 +519,11 @@ public class ApiLensWebFilter implements WebFilter, Ordered {
   private static long size(HttpHeaders headers, BodyRecorder recorder) {
     long declared = headers.getContentLength();
     return declared >= 0 ? declared : recorder.total();
+  }
+
+  /** Captured headers as they are sent: secrets masked, client addresses under the IP options. */
+  private String headersJson(Map<String, Object> headers) {
+    return redactor.serializeHeaders(headers, options.captureIp(), options.anonymizeIp());
   }
 
   private static Map<String, Object> headerMap(HttpHeaders headers) {

@@ -10,13 +10,25 @@ const INVITE = "/invite/inv_globex";
 
 /** Signs up through the redirect the page offers: the SSO domain's own button. */
 async function ssoUp(page: Page) {
+  await page.getByLabel("First name").fill("Ada");
   await page.getByLabel("Work email").fill("ada@acme.example.com");
-  await page.getByRole("button", { name: "Continue with SSO" }).click();
+  await page.getByRole("button", { name: "Continue with SSO", exact: true }).click();
   await page.getByRole("link", { name: "Sign in" }).click();
 }
 
 const accept = (page: Page) => page.getByRole("link", { name: "Accept invitation" });
 const acceptButton = (page: Page) => page.getByRole("button", { name: "Accept invitation" });
+
+/** `inv_other` opened by you@example.com: said on load, with nothing to accept with this account. */
+async function expectAddressedToSomeoneElse(page: Page) {
+  await expect(page.getByTestId("invite-email")).toHaveText("s***@example.com");
+  await expect(page.getByText("This invitation is for a different address.")).toBeVisible();
+  await expect(page.locator('[data-code="invite_email_mismatch"]')).toContainText(
+    "It was sent to s***@example.com, but you’re signed in as you@example.com.",
+  );
+  await expect(acceptButton(page)).toHaveCount(0);
+  await expect(accept(page)).toHaveCount(0);
+}
 
 /** Signs in through the fake handoff, asking to go to `next`. */
 async function handoff(page: Page, next: string) {
@@ -39,9 +51,9 @@ async function signIn(page: Page, next: string) {
 async function finishAsInvited(page: Page) {
   await page.waitForURL((url) => url.pathname.startsWith("/project/storefront/"));
 
-  // Onboarding is finished: its pages send the user to their project now.
+  // Onboarding is finished: its pages send the user to their organizations now.
   await page.goto("/onboarding/welcome");
-  await page.waitForURL((url) => !url.pathname.startsWith("/onboarding/"));
+  await page.waitForURL((url) => url.pathname === "/organizations");
 }
 
 test("new account: invitation → sign up → accept → the organization's project", async ({ page }) => {
@@ -73,11 +85,10 @@ test("remembered account: invitation → sign in → accept → the organization
   await finishAsInvited(page);
 });
 
-test("signed in as someone else: asks to sign in with the invited address", async ({ page }) => {
+test("signed in as someone else: says so, and asks to sign in with the invited address", async ({ page }) => {
   await signIn(page, "/invite/inv_other");
-  await expect(page.getByTestId("invite-email")).toHaveText("s***@example.com");
-  await acceptButton(page).click();
-  await expect(page.getByRole("alert").filter({ hasText: "This invitation is for" })).toContainText("This invitation is for s***@example.com, but you’re signed in as you@example.com.");
+  await expectAddressedToSomeoneElse(page);
+  await expect(page.getByRole("link", { name: "Stay signed in as you@example.com" })).toHaveAttribute("href", "/");
 
   await page.getByRole("button", { name: "Sign in with s***@example.com" }).click();
   await page.waitForURL((url) => url.pathname === "/sign-in" && url.searchParams.get("next") === "/invite/inv_other");
@@ -85,7 +96,7 @@ test("signed in as someone else: asks to sign in with the invited address", asyn
 
 test("expired and unknown invitations explain themselves", async ({ page }) => {
   await page.goto("/invite/inv_expired");
-  await expect(page.getByRole("heading", { name: "Invitation expired" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This invitation expired" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Accept invitation" })).toHaveCount(0);
 
   await page.goto("/invite/nope");
@@ -100,11 +111,13 @@ const OTP = process.env.FAKE_IDENTITY_OTP || "211226";
 
 async function codeIn(page: Page, address: string, next: string) {
   await page.goto(`/sign-up?${new URLSearchParams({ next })}`);
-  // Sign-up asks only for the work email; a name comes after the code, and the fake's user has one.
+  await page.getByLabel("First name").fill("Ada");
   await page.getByLabel("Work email").fill(address);
-  await page.getByRole("button", { name: "Continue with email" }).click();
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/verify");
   await page.getByRole("textbox", { name: "6-digit code" }).fill(OTP);
+  // A browser with passkeys is offered one, once; it can wait.
+  await page.getByRole("button", { name: "Not now" }).click();
 }
 
 test("the code accepts the invitation: no second landing", async ({ page }) => {
@@ -122,17 +135,14 @@ test("the code cannot accept an invitation addressed to someone else", async ({ 
   // inv_other invites a different @example.com address; the fake signs us in as you@example.com.
   await codeIn(page, "you@example.com", "/invite/inv_other");
 
-  // Refused: the landing renders instead of the organization, and pressing Accept says why.
+  // Refused: the landing renders instead of the organization, and says why.
   await page.waitForURL((url) => url.pathname === "/invite/inv_other");
-  await expect(page.getByText("Signed in as you@example.com")).toBeVisible();
-  await acceptButton(page).click();
-  await expect(page.getByRole("alert").filter({ hasText: "This invitation is for" })).toContainText(
-    "This invitation is for s***@example.com, but you’re signed in as you@example.com.",
-  );
+  await expectAddressedToSomeoneElse(page);
 
-  // And nothing was joined on the way through: Welcome offers it as an invitation, not a membership.
+  // And nothing was joined on the way through: the account still has Acme alone.
   await page.goto("/onboarding/welcome");
-  await expect(page.getByTestId("welcome-org").filter({ hasText: "You’re already a member" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Welcome to Acme" })).toBeVisible();
+  await expect(page.getByText("Globex")).toHaveCount(0);
 });
 
 test("the sign-up screen names the invited address, resolved from the token", async ({ page }) => {

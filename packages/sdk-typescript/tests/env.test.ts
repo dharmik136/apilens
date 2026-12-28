@@ -63,6 +63,8 @@ describe("loadEnvConfig", () => {
       "APILENS_EXCLUDE_USER_AGENTS",
       "APILENS_DEFAULT_EXCLUSIONS",
       "APILENS_SAMPLE_RATE",
+      "APILENS_CAPTURE_IP",
+      "APILENS_ANONYMIZE_IP",
       "APILENS_CAPTURE_SPANS",
       "APILENS_CAPTURE_LOGS",
       "APILENS_BATCH_SIZE",
@@ -259,6 +261,7 @@ function ingestApp(config: ApiLensExpressConfig): { app: express.Express; calls:
   useApiLens(app, {
     apiKey: "test-api-key",
     appId: "test-app",
+    baseUrl: "https://ingest.example.com/v1",
     compress: false,
     // beforeEach clears every APILENS_* var, including the setup.ts
     // heartbeat/metadata/spans kill switches, so turn them off explicitly here.

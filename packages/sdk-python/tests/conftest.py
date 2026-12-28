@@ -10,12 +10,12 @@ import pytest
 from apilens.client.middleware import ApiLensASGIMiddleware, ApiLensWSGIMiddleware
 
 # Middlewares built by the test suite would otherwise register an atexit flush
-# for their (fake or real) clients and try to deliver leftovers to the default
-# ingest URL when pytest exits. Tests that exercise the hooks unset this.
+# for their (fake or real) clients and try to deliver leftovers to the ingest
+# URL when pytest exits. Tests that exercise the hooks unset this.
 os.environ.setdefault("APILENS_FLUSH_ON_SHUTDOWN", "false")
 
 # Likewise every middleware would start an app metadata report (POST
-# /v1/metadata) to the default ingest URL. test_metadata.py re-enables it.
+# /v1/metadata) to the ingest URL. test_metadata.py re-enables it.
 os.environ.setdefault("APILENS_SEND_METADATA", "false")
 
 # And every client with a registered app would send heartbeats (POST
@@ -26,6 +26,10 @@ os.environ.setdefault("APILENS_SEND_HEARTBEAT", "false")
 # shipping unrelated ERROR records to whichever stub client was built last.
 # test_log_handler.py turns it on explicitly.
 os.environ.setdefault("APILENS_CAPTURE_LOGS", "off")
+
+# There is no default ingest URL: a client without one is off. Give the clients
+# built here a closed local port. test_no_base_url.py unsets it.
+os.environ["APILENS_BASE_URL"] = "http://127.0.0.1:9/v1"
 
 # OTEL_SERVICE_NAME is an app_id fallback; a value from the developer's shell
 # would leak into every middleware built here. test_app_id.py sets it itself.
@@ -93,6 +97,7 @@ class Harness:
         status: int = 200,
         response_body: bytes = b'{"ok":true}',
         response_content_type: str = "application/json",
+        response_headers: dict[str, str] | None = None,
         client_ip: str = "203.0.113.42",
         **options,
     ) -> tuple[StubClient, bytes]:
@@ -108,6 +113,7 @@ class Harness:
             status=status,
             response_body=response_body,
             content_type=response_content_type,
+            response_headers=response_headers or {},
             client_ip=client_ip,
         )
         run = self._asgi if self.kind == "asgi" else self._wsgi
@@ -121,7 +127,10 @@ class Harness:
                 {
                     "type": "http.response.start",
                     "status": req.status,
-                    "headers": [(b"content-type", req.content_type.encode())],
+                    "headers": [
+                        (b"content-type", req.content_type.encode()),
+                        *((k.encode(), v.encode()) for k, v in req.response_headers.items()),
+                    ],
                 }
             )
             await send({"type": "http.response.body", "body": req.response_body})
@@ -151,7 +160,8 @@ class Harness:
         def app(environ, start_response):
             self.app_calls += 1
             environ["wsgi.input"].read()
-            start_response(f"{req.status} {_REASONS.get(req.status, 'Status')}", [("Content-Type", req.content_type)])
+            headers = [("Content-Type", req.content_type), *req.response_headers.items()]
+            start_response(f"{req.status} {_REASONS.get(req.status, 'Status')}", headers)
             return [req.response_body]
 
         mw = ApiLensWSGIMiddleware(app, client, **options)

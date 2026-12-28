@@ -570,19 +570,41 @@ func TestAlertsPrivateNetworks(t *testing.T) {
 	}
 }
 
+func TestServerMetrics(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.PublicMetrics || cfg.Server.Pprof || cfg.Server.AdminAddr != "" {
+		t.Errorf("server = %+v, want no public metrics, no pprof and no admin listener by default", cfg.Server)
+	}
+	cfg, err = Load("", []string{
+		kekEnv,
+		"APILENS_SERVER__ADMIN_ADDR=:9090",
+		"APILENS_SERVER__PUBLIC_METRICS=true",
+		"APILENS_SERVER__PPROF=true",
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Server.PublicMetrics || !cfg.Server.Pprof || cfg.Server.AdminAddr != ":9090" {
+		t.Errorf("server = %+v, want public metrics, pprof and the admin listener on :9090", cfg.Server)
+	}
+}
+
 func TestSections(t *testing.T) {
 	cfg, err := Load("", []string{kekEnv}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Sections != (SectionsConfig{}) {
-		t.Errorf("sections = %+v, want every section off by default", cfg.Sections)
+	if want := (SectionsConfig{Incidents: true, NotificationChannels: true}); cfg.Sections != want {
+		t.Errorf("default sections = %+v, want %+v", cfg.Sections, want)
 	}
-	env := []string{kekEnv, "APILENS_SECTIONS__INCIDENTS=true", "APILENS_SECTIONS__NOTIFICATION_CHANNELS=true"}
+	env := []string{kekEnv, "APILENS_SECTIONS__INCIDENTS=false", "APILENS_SECTIONS__DETECTORS=true"}
 	if cfg, err = Load("", env, nil); err != nil {
 		t.Fatal(err)
 	}
-	want := SectionsConfig{Incidents: true, NotificationChannels: true}
+	want := SectionsConfig{NotificationChannels: true, Detectors: true}
 	if cfg.Sections != want {
 		t.Errorf("sections = %+v, want %+v", cfg.Sections, want)
 	}

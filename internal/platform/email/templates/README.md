@@ -18,8 +18,8 @@ each template's first line names its frame.
 
 `layout.html.tmpl` draws every email the same way: a grey page, the lockup
 (`email.logo_url`, or the text wordmark), a 600 px white card, and a footer
-with the reason, optional links and "APILens · API observability for teams ·
-apilens.ai". A page defines these blocks:
+with the reason, optional links and "APILens · API observability for teams".
+A page defines these blocks:
 
 | Block | Required | What |
 |---|---|---|

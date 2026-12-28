@@ -5,11 +5,15 @@ import { expect, test } from "@playwright/test";
 
 const SSO_PAGE = "/sign-in-sso";
 
-test("sign-in and sign-up both offer Continue with SSO, which keeps where you were going", async ({ page }) => {
-  await page.goto("/sign-in?next=%2Fproject%2Fshop%2Ftraffic");
-  await expect(page.getByRole("link", { name: "Continue with SSO" })).toHaveAttribute("href", `${SSO_PAGE}?next=%2Fproject%2Fshop%2Ftraffic`);
-  await page.goto("/sign-up");
-  await expect(page.getByRole("link", { name: "Continue with SSO" })).toHaveAttribute("href", SSO_PAGE);
+// The sign-in page finds SSO from the typed email and links here no more; a company can still give
+// its people this address, with the page to open afterwards.
+test("the SSO page keeps where you were going, through the provider and on the way to another method", async ({ page }) => {
+  await page.goto(`${SSO_PAGE}?next=%2Fproject%2Fshop%2Ftraffic`);
+  await expect(page.getByRole("link", { name: "Use another way to sign in" })).toHaveAttribute("href", "/sign-in?next=%2Fproject%2Fshop%2Ftraffic");
+  await page.getByLabel("Work email").fill("ada@acme.example.com");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.waitForURL((url) => url.pathname === "/project/shop/traffic");
 });
 
 test("the SSO page takes a work email to the organization's identity provider and signs in", async ({ page }) => {
@@ -19,7 +23,7 @@ test("the SSO page takes a work email to the organization's identity provider an
   await page.getByRole("button", { name: "Continue" }).click();
   // The fake IdP's own page, then back into the app with a session.
   await page.getByRole("link", { name: "Sign in" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/auth/") && url.pathname !== SSO_PAGE && url.pathname !== "/sign-in");
+  await page.waitForURL((url) => url.pathname === "/organizations");
 });
 
 test("a domain without SSO says so, and an empty field asks for an email", async ({ page }) => {

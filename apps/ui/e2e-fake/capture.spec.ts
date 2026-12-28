@@ -29,7 +29,7 @@ const policy = (page: Page) => page.locator("form").filter({ has: page.getByRole
 const sdk = (page: Page) => page.getByRole("region", { name: "What the SDKs run with" });
 const toggle = (page: Page, name: string) => policy(page).getByRole("switch", { name });
 const rate = (page: Page) => policy(page).getByRole("textbox", { name: /Sample rate/ });
-const cap = (page: Page) => policy(page).getByRole("textbox", { name: /Body size cap/ });
+const cap = (page: Page) => policy(page).getByRole("textbox", { name: "Custom body size cap in bytes" });
 const save = (page: Page) => policy(page).getByRole("button", { name: "Save" });
 const status = (page: Page) => policy(page).getByRole("status");
 
@@ -104,7 +104,7 @@ test("a viewer sees the policy read-only", async ({ page }) => {
   await expect(rate(page)).toBeDisabled();
   await expect(cap(page)).toHaveValue("8192");
   await expect(cap(page)).toBeDisabled();
-  for (const name of ["Capture requests", "Headers", "Request bodies", "Response bodies"]) await expect(toggle(page, name)).toBeDisabled();
+  for (const name of ["Capture requests", "Headers", "Request bodies", "Response bodies", "Keep slow traces"]) await expect(toggle(page, name)).toBeDisabled();
   await expect(toggle(page, "Headers")).toHaveAttribute("aria-checked", "false");
   await expect(save(page)).toHaveCount(0);
   await expect(policy(page)).toContainText("by a project admin");

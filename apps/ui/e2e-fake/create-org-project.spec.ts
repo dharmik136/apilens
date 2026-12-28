@@ -54,8 +54,9 @@ test("the project menu leads to the create page, which creates one and opens it"
   const create = page.getByRole("button", { name: "Create project" });
   await expect(create).toBeEnabled();
   await create.click();
-  // A project with no data opens its SDK setup, not an empty dashboard.
-  await page.waitForURL((url) => url.pathname === "/project/payments-service/settings/sdk");
+  // A project with no data opens Connect an app, not an empty dashboard.
+  await page.waitForURL((url) => url.pathname === "/project/payments-service/connect");
+  await expect(page.getByRole("heading", { level: 1, name: "Name your app" })).toBeVisible();
 });
 
 test("an address another project holds is reported on the field", async ({ page }) => {

@@ -12,6 +12,9 @@ describe("PROJECT_SECTIONS", () => {
       "Data: Retention",
       "Data: Ingest health",
       "Data: Usage",
+      "Alerting: Notification channels",
+    "Alerting: Detectors",
+      "Alerting: Health checks",
       "More: Integrations",
       "More: Danger zone",
     ]);
@@ -36,7 +39,8 @@ describe("projectSection", () => {
 
   it("resolves sections by slug", () => {
     expect(projectSection(["ingest"])?.label).toBe("Ingest health");
-    expect(projectSection(["privacy"])?.label).toBe("Privacy");
+    expect(projectSection(["alerts"])?.label).toBe("Notification channels");
+    expect(projectSection(["health-checks"])?.label).toBe("Health checks");
   });
 
   it("is undefined (404) for unknown or nested sections", () => {

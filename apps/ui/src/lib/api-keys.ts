@@ -3,6 +3,7 @@
 // for the server's error codes. The server stays the authority; these checks only spare a round
 // trip. Pure; safe in Client Components and Server Actions alike.
 import type { ApiKey, ApiKeyScope, Environment, KeyApp, RotateOverlap } from "./identity";
+import { sdkBaseUrl } from "./install";
 import type { PageOptions } from "./pagination";
 import { zoned, zonedParts, zoneLabel, zoneOffsetMinutes } from "./time-zone";
 import { projectHref } from "./routes";
@@ -428,12 +429,14 @@ export const KEYS_READ_ONLY = "You can see this project’s keys but not change 
 export const APP_NAME_PLACEHOLDER = "your-service-name";
 
 /**
- * The lines to copy after creating a key: the key and an app name. A key limited to apps names
- * its first allowed app (any other name is rejected); otherwise a placeholder to replace.
+ * The lines to copy after creating a key: the key, this install's address and an app name. The
+ * address is always there: without one our SDKs send nothing, and the `apilenss` releases on PyPI
+ * up to 0.5.0 send the key to an address built into them. A key limited to apps names its first
+ * allowed app (any other name is rejected); otherwise a placeholder to replace.
  */
-export function revealSnippet(raw: string, access: KeyAccess, slugs: ReadonlyMap<string, string>): string {
+export function revealSnippet(raw: string, access: KeyAccess, slugs: ReadonlyMap<string, string>, ingestUrl: string): string {
   const first = access.appIds?.map((id) => slugs.get(id)).find(Boolean);
-  return [`export APILENS_API_KEY=${raw}`, `export APILENS_APP_ID=${first ?? APP_NAME_PLACEHOLDER}`].join("\n");
+  return [`export APILENS_API_KEY=${raw}`, `export APILENS_BASE_URL=${sdkBaseUrl(ingestUrl)}`, `export APILENS_APP_ID=${first ?? APP_NAME_PLACEHOLDER}`].join("\n");
 }
 
 /** The sentence under that snippet: what the app name does for this key. */

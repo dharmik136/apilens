@@ -65,11 +65,12 @@ test("a viewer sees Members and API keys read-only and no Activity tab", async (
   await expect(page.getByRole("heading", { name: "You can’t see this project’s activity log" })).toBeVisible();
 });
 
-test("unknown and nested tabs are 404", async ({ page }) => {
+test("unknown and nested tabs are 404, and so is a project the user cannot see", async ({ page }) => {
   await signIn(page, "/project/shop/access");
-  for (const path of ["/project/shop/access/members", "/project/shop/access/keys/x"]) {
+  for (const path of ["/project/shop/access/members", "/project/shop/access/keys/x", "/project/nope/access"]) {
     const res = await page.goto(path);
-    expect(res?.status()).toBe(404);
+    expect(res?.status(), path).toBe(404);
+    await expect(page.getByRole("heading", { level: 1, name: "That page doesn’t exist." })).toBeVisible();
   }
 });
 

@@ -15,7 +15,7 @@ Prerequisites: Git, Docker (with Compose v2), and either
 the project commands.
 
 ```sh
-git clone https://github.com/apilens/apilens.git
+git clone -b main-sandbox https://github.com/dharmik136/apilens.git
 cd apilens
 task bootstrap   # install tools, start dev datastores, migrate, seed a dev project
 task dev         # run the Go binary and web dashboard together
@@ -78,7 +78,7 @@ result — CI fails if generated code is stale.
 1. For anything beyond a small fix, open an issue (or comment on an existing
    one) first so we can agree on the approach. Architectural changes need an
    ADR in `docs/adr/` — see [GOVERNANCE.md](GOVERNANCE.md).
-2. Create a branch from `main` (during the v2 rebuild, from `v2`).
+2. Create a branch from `main-sandbox`.
 3. Keep changes focused, add or update tests, and run `task lint test` (plus
    `task test:integration` if you touched storage or ingest code).
 4. Open a pull request using the template.
@@ -113,7 +113,7 @@ git commit -s -m "fix(ingest): reject empty batches"
 ```
 
 This adds a `Signed-off-by: Your Name <you@example.com>` trailer. To sign off
-commits you already made: `git rebase --signoff main`.
+commits you already made: `git rebase --signoff main-sandbox`.
 
 ### Review and merge
 

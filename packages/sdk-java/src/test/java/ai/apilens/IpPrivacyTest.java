@@ -2,6 +2,7 @@ package ai.apilens;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
@@ -75,6 +76,25 @@ class IpPrivacyTest {
     UnaryOperator<String> env = Map.of("APILENS_CAPTURE_IP", "true", "APILENS_ANONYMIZE_IP", "false")::get;
     assertEquals("", IpPrivacy.apply("203.0.113.42", false, false, env));
     assertEquals("203.0.113.0", IpPrivacy.apply("203.0.113.42", true, true, env));
+  }
+
+  @Test
+  void envWinsOverCodeForCapturedHeaders() {
+    Map<String, String> headers = Map.of("X-Real-IP", "203.0.113.42");
+    assertEquals(
+        "{\"x-real-ip\":\"203.0.113.0\"}",
+        new Redactor().serializeHeaders(headers, true, false, env("APILENS_ANONYMIZE_IP", "true")));
+    assertEquals(
+        "{\"x-real-ip\":\"[redacted]\"}",
+        new Redactor().serializeHeaders(headers, true, true, env("APILENS_CAPTURE_IP", "false")));
+  }
+
+  @Test
+  void anExtraHeaderPatternStillRedactsTheWholeValue() {
+    Redactor redactor = new Redactor(List.of(), List.of("^x-forwarded-for$"), List.of());
+    assertEquals(
+        "{\"x-forwarded-for\":\"[redacted]\"}",
+        redactor.serializeHeaders(Map.of("X-Forwarded-For", "203.0.113.42, 198.51.100.7"), true, true));
   }
 
   private static UnaryOperator<String> env(String name, String value) {

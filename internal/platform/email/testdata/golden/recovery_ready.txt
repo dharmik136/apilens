@@ -16,4 +16,4 @@ This link works until you finish or cancel. A newer request replaces it.
 
 --
 You're getting this because of an account recovery request for your APILens account.
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

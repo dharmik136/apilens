@@ -12,6 +12,7 @@ import { PausedBanner } from "./paused-banner";
 import { homeView } from "@/lib/landing";
 import { ScopeSwitcher } from "./scope-switcher";
 import { Rail, type RailMode, useRailMode } from "./shell/rail";
+import { OpenIncidentsContext, useOpenIncidents } from "./shell/shell-context";
 import { hadPanel, notePanel, panelWidth } from "./shell/side-panel";
 import { type Crumb, TopBar } from "./shell/top-bar";
 import "./shell/shell.css";
@@ -76,6 +77,9 @@ export function AppShell({
   const [mode, setMode] = useRailMode(rail);
   const [drawer, setDrawer] = useState(false);
   const [switcher, setSwitcher] = useState(false);
+  // Asked again on every page, as when each page had its own shell; never while Incidents is
+  // "Coming soon", so the rail and the top bar show no badge then.
+  const openIncidents = useOpenIncidents(released(context, "incidents") ? project?.slug : undefined, path || view);
   // Leaving a section with a menu for a page without one: the menu's width folds to 0 once (120ms).
   const [exit, setExit] = useState(() => (!menu && hadPanel() === true ? panelWidth() : 0));
 
@@ -98,6 +102,7 @@ export function AppShell({
 
   return (
     <TimeZoneProvider timeZone={resolveTimeZone(context.user.preferences)}>
+      <OpenIncidentsContext.Provider value={openIncidents}>
         <div className={`ah shell${drawer ? " is-open" : ""}`}>
           <TopBar
             user={context.user}
@@ -109,6 +114,7 @@ export function AppShell({
             account={account}
             accountLabel={view === "organizations" ? "Organizations" : undefined}
             label={viewLabel(view, { orgScope, account })}
+            openIncidents={openIncidents}
             onMenu={sideless ? undefined : () => setDrawer(true)}
             trail={trail}
           />
@@ -118,7 +124,7 @@ export function AppShell({
                 {account ? null : (
                   <div className="shell-rail">
                     {/* The mode the user picked holds on every page, beside a section menu too. */}
-                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} data={{ rum: released(context, "rum"), logs: released(context, "logs") }} mode={mode} onMode={setMode} drawer={drawer} />
+                    <Rail project={project} org={org} view={project ? view : ""} orgSection={orgScope ? view : null} openIncidents={openIncidents} data={{ rum: released(context, "rum"), logs: released(context, "logs") }} mode={mode} onMode={setMode} drawer={drawer} />
                   </div>
                 )}
                 {menu ? <div className="shell-menu">{menu}</div> : null}
@@ -140,6 +146,7 @@ export function AppShell({
 
           <ScopeSwitcher orgs={context.orgs} open={switcher} onClose={() => setSwitcher(false)} orgSlug={org?.slug ?? ""} projectSlug={capsProject?.slug} view={homeView(context)} />
         </div>
+      </OpenIncidentsContext.Provider>
     </TimeZoneProvider>
   );
 }

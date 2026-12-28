@@ -15,7 +15,8 @@
  *   `Error` naming the variable, when the client / middleware is created.
  *
  * `APILENS_EXCLUDE_PATHS` / `APILENS_EXCLUDE_USER_AGENTS` add to the patterns
- * passed in code instead of being a fallback.
+ * passed in code instead of being a fallback. `APILENS_CAPTURE_IP=false` and
+ * `APILENS_ANONYMIZE_IP=true` also win over code (see `resolveIpPolicy`).
  */
 
 import { splitPatterns } from "./exclusions.js";
@@ -135,6 +136,8 @@ export type EnvConfig = {
   excludeUserAgents?: string[];
   defaultExclusions?: boolean;
   sampleRate?: number;
+  captureIp?: boolean;
+  anonymizeIp?: boolean;
   captureSpans?: boolean;
   captureLogs?: CaptureLogs;
   batchSize?: number;
@@ -178,6 +181,8 @@ export const ENV_OPTIONS: readonly EnvOption[] = Object.freeze([
   { option: "exclude_user_agents", key: "excludeUserAgents", parse: parseList },
   { option: "default_exclusions", key: "defaultExclusions", parse: parseBool },
   { option: "sample_rate", key: "sampleRate", parse: parseNumber },
+  { option: "capture_ip", key: "captureIp", parse: parseBool },
+  { option: "anonymize_ip", key: "anonymizeIp", parse: parseBool },
   { option: "capture_spans", key: "captureSpans", parse: parseBool },
   { option: "capture_logs", key: "captureLogs", parse: parseCaptureLogs },
   { option: "batch_size", key: "batchSize", parse: parseInteger },

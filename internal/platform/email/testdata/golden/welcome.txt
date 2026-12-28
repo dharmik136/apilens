@@ -19,4 +19,4 @@ Create your first project: https://app.example.com/org/acme/projects/new
 
 --
 You're getting this because you created an APILens account. We send this once.
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

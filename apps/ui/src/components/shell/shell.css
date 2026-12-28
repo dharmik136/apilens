@@ -22,13 +22,15 @@
 .tb-crumbs { display: flex; align-items: center; min-width: 0; gap: 0; padding-left: 8px; }
 .tb-crumb { display: flex; align-items: center; min-width: 0; }
 /* The page crumb and the open-incident count belong to the phone bar (#998); the rail has them on desktop. */
-.tb-crumb--view { display: none; }
+.tb-crumb--view, .tb-incidents { display: none; }
 /* A detail page's trail (Traffic / GET /orders): parents muted links, the page itself in ink. */
 .tb-trail { overflow: hidden; max-width: 320px; padding: 0 4px; border-radius: var(--radius-control); color: var(--ink-muted); font: 400 14px/20px var(--font-sans); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 a.tb-trail:hover { color: var(--ink); }
 a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .tb-trail.tb-here { color: var(--ink); }
 .tb-trail--mono { font: 400 13px/20px var(--font-mono); }
+.tb-incidents { flex: none; align-items: center; height: 22px; padding: 0 8px; margin-left: 4px; border-radius: var(--radius-label); background: var(--warn-soft); color: var(--warn); font: 500 12px/1 var(--font-mono); text-decoration: none; }
+.tb-incidents:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-ink); }
 /* LayoutHeaderDivider.tsx:5-18: pr-2, a 16px svg, stroke 1, text-border-stronger. */
 .tb-slash { width: 16px; height: 16px; flex: none; margin-right: 8px; fill: none; stroke: var(--border-strong); stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
 /* A crumb is two targets, as in Supabase (AppLayoutDropdown.tsx:59-63): the name links to the
@@ -208,7 +210,7 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
   .tb { padding: 0 12px 0 8px; }
   .tb-menu { display: grid; border-color: transparent; border-radius: var(--radius-card); }
   .tb-crumbs { padding-left: 4px; }
-  .tb-crumb--view { display: flex; }
+  .tb-crumb--view, .tb-incidents { display: flex; }
   .tb-crumb--trail { display: none; }
   /* Room for project / page: the project crumb stands for its organization, as v2's mobile bar did. */
   .tb-crumbs:has(.tb-crumb--project) .tb-crumb--org, .tb-crumb--project > .tb-slash { display: none; }
@@ -217,9 +219,10 @@ a.tb-trail:focus-visible { outline: 2px solid var(--accent-ink); outline-offset:
   /* Account scope has no organization crumb (#1051): home / Organizations or Account settings. */
   .tb:not(:has(.tb-crumb--org)) .tb-home { display: grid; }
   .tb-name { max-width: 120px; }
-  /* The drawer: the rail's links, then the section menu's groups under them (#1051), one scroll. */
-  .shell-side { position: fixed; z-index: 45; inset: var(--tb-h) auto 0 0; width: 288px; flex-direction: column; overflow-y: auto; background: var(--bg); box-shadow: inset -1px 0 0 var(--border), var(--shadow-frame); transform: translateX(-100%); transition: transform .15s ease-out; }
-  .shell.is-open .shell-side { transform: none; }
+  /* The drawer: the rail's links, then the section menu's groups under them (#1051), one scroll. Closed,
+     it is hidden once it has slid out, so its links are out of the tab order and unread. */
+  .shell-side { position: fixed; z-index: 45; inset: var(--tb-h) auto 0 0; width: 288px; flex-direction: column; overflow-y: auto; background: var(--bg); box-shadow: inset -1px 0 0 var(--border), var(--shadow-frame); transform: translateX(-100%); visibility: hidden; transition: transform .15s ease-out, visibility 0s .15s; }
+  .shell.is-open .shell-side { transform: none; visibility: visible; transition-delay: 0s; }
   .shell-rail, .shell-side .rl { width: auto; height: auto; }
   .shell-rail .rl-panel, .rl--hover .rl-panel:hover, .rl--hover .rl-panel:has(:focus-visible) { position: static; width: auto; box-shadow: none; }
   .shell-rail .rl-nav { overflow: visible; }

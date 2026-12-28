@@ -40,3 +40,10 @@ secrets:
   smtpPassword: ci
   spicedbPresharedKey: ci
   spicedbDatastoreUri: postgres://apilens:ci@pg:5432/spicedb?sslmode=disable
+
+# The chart's -dev appVersion has no published image, so the tags are required.
+image:
+  tag: ci
+web:
+  image:
+    tag: ci

@@ -51,6 +51,12 @@ export function visibleEnvironments<T extends Pick<Environment, "name" | "positi
   return inOrder(envs).filter((e) => !e.hidden);
 }
 
+/** Request counts per environment as a picker lists them: hidden ones left out, except the one `picked`. */
+export function pickerCounts<T extends { value: string }>(counts: readonly T[], envs: readonly Pick<Environment, "name" | "hidden">[], picked: string): T[] {
+  const hidden = new Set(envs.filter((e) => e.hidden).map((e) => e.name));
+  return counts.filter((c) => c.value === picked || !hidden.has(c.value));
+}
+
 /**
  * The names in their new order after moving `name` to index `to` (clamped), the body of
  * `PUT /projects/{slug}/environments/order`. An unknown name leaves the order as it is.

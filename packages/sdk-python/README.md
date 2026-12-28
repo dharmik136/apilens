@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from apilens.fastapi import ApiLensMiddleware
 
 app = FastAPI()
-app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="orders-api")
+app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", base_url="https://ingest.example.com/v1", app_id="orders-api")
 ```
 
 That is the whole setup. No agent, no sidecar, no code changes to your handlers.
@@ -24,7 +24,7 @@ That is the whole setup. No agent, no sidecar, no code changes to your handlers.
 ## Table of contents
 
 - [Install](#install)
-- [The two values you need](#the-two-values-you-need)
+- [The values you need](#the-values-you-need)
 - [Quick start](#quick-start)
 - [How it works](#how-it-works)
 - [Framework integrations](#framework-integrations)
@@ -57,6 +57,11 @@ The distribution is `apilenss`; the import package is `apilens`.
 pip install apilenss
 ```
 
+The releases on PyPI so far (up to 0.5.0) have a built-in ingest address and
+send to it when you set none. With them, always set `base_url` in code, or the
+environment variable `APILENS_BASE_URL`, which 0.5.0 reads and earlier releases
+ignore.
+
 Framework extras pull in the matching web framework if you don't already depend on it:
 
 ```bash
@@ -82,12 +87,12 @@ Requires Python 3.10+. The only hard dependencies are `opentelemetry-api` and
 
 | Value | What it is | Where to find it |
 |-------|-----------|------------------|
-| `api_key` | **Project-level** key. One key works for every app in the project — the server derives the project from the key. | Project → API keys, in the [dashboard](https://app.apilens.ai). |
+| `api_key` | **Project-level** key. One key works for every app in the project — the server derives the project from the key. | Project → API keys, in your dashboard. |
+| `base_url` | **Your ingest URL**, e.g. `https://ingest.example.com/v1`. There is no default: without it the SDK sends nothing and logs one warning. Falls back to env `APILENS_BASE_URL`. | Project settings → SDK setup, in your dashboard. |
 | `app_id` | *Optional.* Name of the app (service) you're instrumenting, e.g. `"orders-api"` or `"Orders API"` — the server normalizes it to a slug and creates apps it hasn't seen. Falls back to env `APILENS_APP_ID`, then `OTEL_SERVICE_NAME`; with none set, data goes to the project's default app. | Any name you choose, or the app's page in the dashboard. |
 
 `project_slug` is **optional** — you only pass it if you want the SDK to assert
-the key belongs to a specific project. `base_url` defaults to
-`https://ingest.apilens.ai/v1`.
+the key belongs to a specific project.
 
 > Keep the API key out of source. Read it from the environment (`APILENS_API_KEY`)
 > or your secrets manager.
@@ -106,6 +111,7 @@ app = FastAPI()
 app.add_middleware(
     ApiLensMiddleware,
     api_key=os.environ["APILENS_API_KEY"],
+    base_url="https://ingest.example.com/v1",
     app_id="orders-api",
     capture_profile="metadata",  # metadata | redacted | full
 )
@@ -205,7 +211,7 @@ from fastapi import FastAPI
 from apilens.fastapi import ApiLensMiddleware
 
 app = FastAPI()
-app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="orders-api")
+app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", base_url="https://ingest.example.com/v1", app_id="orders-api")
 ```
 
 The middleware constructs and owns the client. To tune it, pass extra keywords
@@ -224,6 +230,7 @@ MIDDLEWARE = [
 ]
 
 APILENS_API_KEY = os.environ["APILENS_API_KEY"]
+APILENS_BASE_URL = "https://ingest.example.com/v1"   # your ingest URL
 APILENS_APP_ID  = "orders-api"
 ```
 
@@ -238,7 +245,7 @@ from apilens import ApiLensClient, ApiLensConfig
 from apilens.flask import instrument_flask
 
 app = Flask(__name__)
-client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
+client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx", base_url="https://ingest.example.com/v1"))
 instrument_flask(app, client, app_id="orders-api")
 ```
 
@@ -250,7 +257,7 @@ from apilens import ApiLensClient, ApiLensConfig
 from apilens.starlette import instrument_app
 
 app = Starlette()
-client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
+client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx", base_url="https://ingest.example.com/v1"))
 instrument_app(app, client, app_id="orders-api")
 ```
 
@@ -262,7 +269,7 @@ instrument_app(app, client, app_id="orders-api")
 from litestar import Litestar
 from apilens import ApiLensClient, ApiLensConfig, ApiLensPlugin
 
-client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
+client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx", base_url="https://ingest.example.com/v1"))
 app = Litestar(
     route_handlers=[...],
     plugins=[ApiLensPlugin(client=client, app_id="orders-api")],
@@ -276,7 +283,7 @@ from blacksheep import Application
 from apilens import ApiLensClient, ApiLensConfig
 from apilens.blacksheep import instrument_app
 
-client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
+client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx", base_url="https://ingest.example.com/v1"))
 app = Application()
 instrument_app(app, client, app_id="orders-api")
 ```
@@ -287,7 +294,7 @@ instrument_app(app, client, app_id="orders-api")
 from apilens import ApiLensClient, ApiLensConfig
 from apilens.client.middleware import ApiLensASGIMiddleware
 
-client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
+client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx", base_url="https://ingest.example.com/v1"))
 app = ApiLensASGIMiddleware(app, client=client, app_id="orders-api")
 ```
 
@@ -317,7 +324,7 @@ from fastapi import Depends, FastAPI, Request
 from apilens.fastapi import ApiLensMiddleware, set_consumer
 
 app = FastAPI()
-app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="orders-api")
+app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", base_url="https://ingest.example.com/v1", app_id="orders-api")
 
 async def identify(request: Request):
     user = getattr(request.state, "user", None)   # set by YOUR auth
@@ -498,7 +505,7 @@ sends its exception log, carrying the trace id but no span id.
 
 ```python
 # FastAPI
-app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="orders-api", capture_spans=False)
+app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", base_url="https://ingest.example.com/v1", app_id="orders-api", capture_spans=False)
 
 # Flask / Starlette / Litestar / BlackSheep helpers all take capture_spans too
 instrument_flask(app, client, app_id="orders-api", capture_spans=False)
@@ -549,7 +556,10 @@ Set the release in code, or leave it empty and let the SDK find it:
 ```python
 from apilens.client import ApiLensConfig
 
-ApiLensConfig(api_key="...", release="2026.12.14", commit="4f2a9c1")
+ApiLensConfig(
+    api_key="...", base_url="https://ingest.example.com/v1",
+    release="2026.12.14", commit="4f2a9c1",
+)
 ```
 
 ### Release detection
@@ -599,7 +609,7 @@ Passed to `ApiLensClient(ApiLensConfig(...))`, or expressed as keyword arguments
 |-------|---------|-------------|
 | `api_key` | — (required) | Project-level API key. |
 | `project_slug` | `""` | Optional. If set, the server validates the key belongs to it. |
-| `base_url` | `https://ingest.apilens.ai/v1` | Ingest endpoint. |
+| `base_url` | — | Your ingest URL. No default: nothing is sent without it. Also `APILENS_BASE_URL`. |
 | `environment` | `"production"` | Environment label (e.g. `production`, `staging`, `dev`). |
 | `batch_size` | `200` | Records per POST (also the flush trigger). Backend max is 1000. |
 | `max_batch_bytes` | `4 * 1024 * 1024` | Byte cap on one POST's JSON body (uncompressed). A batch is cut at `batch_size` records or `max_batch_bytes`, whichever comes first. Minimum 16 KB; keep it under the ingest edge's 16 MB limit. See [batch sizing](#reliability--performance). |
@@ -658,6 +668,7 @@ contain.
 app.add_middleware(
     ApiLensMiddleware,
     api_key=os.environ["APILENS_API_KEY"],
+    base_url="https://ingest.example.com/v1",
     app_id="orders-api",
     capture_profile="metadata",   # metadata | redacted | full
     log_response_body=True,       # an explicit flag wins over the preset
@@ -760,7 +771,7 @@ def sample(info):
         return False         # never keep detail
     return None              # use sample_rate
 
-app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="orders-api",
+app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", base_url="https://ingest.example.com/v1", app_id="orders-api",
                    sample_rate=0.1, sample_on_request=sample)
 ```
 
@@ -797,7 +808,7 @@ Keep the detail of failed requests only:
 def sample(info):
     return info.status_code >= 400
 
-app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="orders-api",
+app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", base_url="https://ingest.example.com/v1", app_id="orders-api",
                    sample_on_response=sample)
 ```
 
@@ -812,7 +823,7 @@ def sample(info):
         return 0.1           # keep 10%
     return None              # keep the request-stage decision
 
-app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="orders-api",
+app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", base_url="https://ingest.example.com/v1", app_id="orders-api",
                    sample_on_response=sample)
 ```
 
@@ -869,7 +880,7 @@ parsed values as a dict.
 | `APILENS_API_KEY` | `api_key` | string | — (required) |
 | `APILENS_APP_ID` | `app_id` | string | `""` |
 | `APILENS_ENVIRONMENT` | `environment` | string | `"production"` |
-| `APILENS_BASE_URL` | `base_url` | string | `https://ingest.apilens.ai/v1` |
+| `APILENS_BASE_URL` | `base_url` | string | — (nothing is sent without it) |
 | `APILENS_ENABLED` | `enabled` | bool | `true` |
 | `APILENS_CAPTURE_PROFILE` | `capture_profile` | `metadata`, `redacted` or `full` | none (= `full`) |
 | `APILENS_CAPTURE_HEADERS` | `capture_headers` | bool | `true` |
@@ -917,7 +928,7 @@ the setting wins when both are set.
 | `APILENS_API_KEY` | — (required) | Project-level API key. |
 | `APILENS_APP_ID` | `""` | App name (optional; falls back to `OTEL_SERVICE_NAME`, then the default app). |
 | `APILENS_PROJECT_SLUG` | `""` | Optional project assertion. |
-| `APILENS_BASE_URL` | `https://ingest.apilens.ai/v1` | Ingest endpoint. |
+| `APILENS_BASE_URL` | — | Your ingest URL. Falls back to the environment variable; nothing is sent without it. |
 | `APILENS_ENVIRONMENT` | `"production"` | Environment label. |
 | `APILENS_BATCH_SIZE` | `200` | Records per POST. |
 | `APILENS_FLUSH_INTERVAL` | `3.0` | Seconds between flushes. |
@@ -963,7 +974,7 @@ directly. It is safe to share one client across threads.
 ```python
 from apilens import ApiLensClient, ApiLensConfig
 
-with ApiLensClient(ApiLensConfig(api_key="apilens_xxx")) as client:
+with ApiLensClient(ApiLensConfig(api_key="apilens_xxx", base_url="https://ingest.example.com/v1")) as client:
     client.capture(
         app_id="orders-api",
         method="POST",
@@ -1094,7 +1105,9 @@ def export(stats: ClientStats) -> None:
     for reason, count in stats.drop_counts.items():
         dropped.labels(reason).set(count)
 
-client = ApiLensClient(ApiLensConfig(api_key="...", on_stats=export))
+client = ApiLensClient(
+    ApiLensConfig(api_key="...", base_url="https://ingest.example.com/v1", on_stats=export)
+)
 ```
 
 With StatsD the callback is the same shape (`statsd.gauge("apilens.queued_records",
@@ -1349,6 +1362,7 @@ app = FastAPI()
 app.add_middleware(
     ApiLensMiddleware,
     api_key="apilens_xxx",
+    base_url="https://ingest.example.com/v1",
     app_id="orders-api",
     mode="inline",          # or APILENS_MODE=inline in the function's env
 )
@@ -1398,6 +1412,20 @@ exit. In Kubernetes, `terminationGracePeriodSeconds` (default 30 s) must exceed
   `redact_headers` and `redact_body_fields` (Django: `APILENS_REDACT_*`) add
   your own patterns on top — they extend the defaults, never replace them.
   Patterns are compiled once per middleware, never per request.
+- **Client IP.** `capture_ip=False` sends no client IP; `anonymize_ip=True`
+  truncates IPv4 to /24 and IPv6 to /48 (`203.0.113.42` is sent as
+  `203.0.113.0`). `APILENS_CAPTURE_IP=false` and `APILENS_ANONYMIZE_IP=true` win
+  over code. Both options also cover captured headers that carry an address:
+  `X-Forwarded-For`, `Forwarded`, and headers named like `X-Real-IP`,
+  `CF-Connecting-IP`, `True-Client-IP` or `CloudFront-Viewer-Address`. With
+  `capture_ip=False` their value is `[redacted]`; with `anonymize_ip=True` each
+  address in the list is truncated and anything else in it, such as a
+  `Forwarded` element, is `[redacted]`. Add a proxy header with another name to
+  `redact_headers`. Not covered: an address your app itself puts in a URL, a
+  body, a consumer id, a log or an error message, and the span attributes sent
+  through the [OpenTelemetry exporter](#opentelemetry-interoperability).
+  `sample_on_request` and the mask callbacks run in your process and still see
+  the full address.
 - **Body mask callbacks** handle what field patterns can't (form-encoded, XML,
   free text). `mask_request_body(info, body)` gets an `apilens.RequestInfo`
   (`method`, `path`, `raw_path`, `headers`, `content_type`) and
@@ -1415,6 +1443,7 @@ exit. In Kubernetes, `terminationGracePeriodSeconds` (default 30 s) must exceed
       return body
 
   app.add_middleware(ApiLensMiddleware, api_key="...", app_id="...",
+                     base_url="https://ingest.example.com/v1",
                      mask_request_body=mask_request_body)
   # Django: APILENS_MASK_REQUEST_BODY = "myapp.apilens.mask_request_body"
   ```
@@ -1437,7 +1466,7 @@ The SDK makes **outbound HTTPS calls only**; it never listens on a port.
 
 | | |
 |---|---|
-| Egress host | `ingest.apilens.ai` (or the host in your `base_url`) |
+| Egress host | the host in your `base_url` |
 | Port / protocol | `443/tcp`, HTTPS (TLS 1.2+) |
 | Requests | `POST /v1/requests`, `/v1/traces`, `/v1/logs` (gzip JSON batches) from a background thread |
 
@@ -1465,6 +1494,7 @@ Do not reach for `verify_tls=False` in production.
 ```python
 ApiLensConfig(
     api_key="apilens_xxx",
+    base_url="https://ingest.example.com/v1",
     proxy_url="http://proxy.corp:3128",
     ca_bundle_path="/etc/ssl/certs/corp-root.pem",
 )
@@ -1486,7 +1516,7 @@ and a full trace waterfall — no double instrumentation.
 ```python
 from apilens import ApiLensClient, ApiLensConfig, install_apilens_exporter
 
-client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx"))
+client = ApiLensClient(ApiLensConfig(api_key="apilens_xxx", base_url="https://ingest.example.com/v1"))
 install_apilens_exporter(
     client,
     app_id="orders-api",
@@ -1514,7 +1544,7 @@ of its own are not exported.
 **Nothing appears in the dashboard.**
 1. Confirm the `api_key` is valid and belongs to the expected project.
 2. Confirm `app_id` matches an app slug in that project.
-3. Confirm `base_url` is correct (default `https://ingest.apilens.ai/v1`).
+3. Confirm `base_url` is set and correct (there is no default).
 4. Enable SDK logging: `logging.getLogger("apilens").setLevel(logging.DEBUG)`.
 5. Allow a few seconds for the batching interval before data shows up.
 
@@ -1533,6 +1563,6 @@ automatically for the request and for outbound `requests`/`httpx` calls.
 
 - 📖 Documentation — https://apilens.ai/docs
 - 📧 Email — hello@apilens.ai
-- 🐛 Issues — https://github.com/apilens/apilens/issues
+- 🐛 Issues — https://github.com/dharmik136/apilens/issues
 
 MIT licensed.

@@ -111,7 +111,7 @@ export function TrafficView({
   // The routes an app declared without traffic (`discovered_only`) are not rows but one collapsed
   // group under the table. Paths are narrowed by the Endpoint filter (sidebar, filter bar).
   const sort = parseEndpointSort(params);
-  // The metric conditions (`?m=`, 4xx/5xx/p50/p95) keep the rows that meet them; declared routes
+  // The metric conditions (`?m=`, 4xx/5xx/p50/p95/p99) keep the rows that meet them; declared routes
   // without traffic only show while none is set.
   const metrics = q.metrics ?? [];
   const split = splitDeclared(endpoints ?? []);
@@ -164,11 +164,11 @@ export function TrafficView({
           {points === null ? (
             <ErrorState text={TIMESERIES_LOAD_FAILED} href={trafficHref(project, q)} />
           ) : (
-            <section className="tr-over" aria-label="Requests over time">
+            <div className="tr-over">
               {/* Under the header, edge to edge, as in Explore: the chart doesn't move between pages, and
                   the totals sit over the bars where Explore's do. */}
               <TrafficTimeline points={points} page={select.page} summary={trafficTotals(summary, audience?.consumers ?? null)} />
-            </section>
+            </div>
           )}
 
 
@@ -210,8 +210,8 @@ export function TrafficView({
  * endpoint and app with their ⋯ menus), each marked "No requests". Folded at first.
  */
 function DeclaredRoutes({ project, q, routes, apps, scope }: { project: string; q: TrafficState; routes: EndpointTraffic[]; apps: NamedApp[] | null; scope: string }) {
-  // Method, Endpoint, App (when shown) and the seven number columns.
-  const span = (apps ? 3 : 2) + 7;
+  // Method, Endpoint, App (when shown) and the eight number columns.
+  const span = (apps ? 3 : 2) + 8;
   const target = "tr-declared-rows";
   return (
     <>
@@ -243,7 +243,7 @@ function DeclaredRoutes({ project, q, routes, apps, scope }: { project: string; 
                   <span title={appName(apps, ep.app_id)}>{appName(apps, ep.app_id)}</span>
                 </td>
               ) : null}
-              <td colSpan={7} className="tr-declared__none">
+              <td colSpan={8} className="tr-declared__none">
                 No requests
               </td>
             </tr>
@@ -312,6 +312,7 @@ function EndpointsTable({
           {header("server_errors", "5xx")}
           {header("p50", "p50")}
           {header("p95", "p95")}
+          {header("p99", "p99")}
           {header("apdex", "Apdex")}
           <th scope="col" className="tbl-num" data-col="spent">
             Time spent
@@ -323,7 +324,9 @@ function EndpointsTable({
           // The row's requests in Explore (#977): this endpoint of the row's app, in the page's scope.
           const method = ep.method.toUpperCase();
           const drill = (s: { status?: string; latency_min?: number }) =>
-            exploreHrefFor(project, { range: q.range, env: q.env, app: ep.app_id || q.app, method: ep.method, path: ep.path, ...s });
+            exploreHrefFor(project, { range: q.range, env: q.env, app: ep.app_id || q.app, method: ep.method, path: ep.path, status: q.status, consumer_id: q.consumer, from: q.from, to: q.to, ...s });
+          // An error count under a status filter counts only the codes the filter holds.
+          const errors = (cls: "4xx" | "5xx") => drill({ status: q.status?.split(",").filter((t) => t[0] === cls[0]).join(",") || cls });
           return (
             <tr key={`${ep.app_id} ${ep.method} ${ep.path}`} className="tr-row">
               <td className="tr-method has-menu" data-label="Method">
@@ -353,10 +356,10 @@ function EndpointsTable({
                 {formatCount(ep.requests)}
               </td>
               <td className="tbl-num" data-label="4xx" data-col="client_errors">
-                <Errors n={ep.client_errors} requests={ep.requests} href={drill({ status: "4xx" })} label="4xx responses" />
+                <Errors n={ep.client_errors} requests={ep.requests} href={errors("4xx")} label="4xx responses" />
               </td>
               <td className="tbl-num" data-label="5xx" data-col="server_errors">
-                <Errors n={ep.server_errors} requests={ep.requests} href={drill({ status: "5xx" })} label="5xx responses" />
+                <Errors n={ep.server_errors} requests={ep.requests} href={errors("5xx")} label="5xx responses" />
               </td>
               <td className="tbl-num" data-label="p50" data-col="p50">
                 {formatLatency(ep.p50_ms)}
@@ -373,6 +376,20 @@ function EndpointsTable({
                   </a>
                 ) : (
                   formatLatency(ep.p95_ms)
+                )}
+              </td>
+              <td className="tbl-num" data-label="p99" data-col="p99">
+                {ep.requests > 0 && ep.p99_ms > 0 ? (
+                  <a
+                    className="tr-drill"
+                    href={drill({ latency_min: ep.p99_ms })}
+                    title="See the requests at p99 or slower in Explore"
+                    aria-label={`p99 ${formatLatency(ep.p99_ms)}: requests at p99 or slower in Explore`}
+                  >
+                    {formatLatency(ep.p99_ms)}
+                  </a>
+                ) : (
+                  formatLatency(ep.p99_ms)
                 )}
               </td>
               <td className="tbl-num" data-label="Apdex" data-col="apdex">

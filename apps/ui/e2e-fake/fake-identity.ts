@@ -15,6 +15,8 @@
 //   DELETE /api/v1/users/me/identities/{id}        204, or 410 oauth_identity_gone
 //   POST /api/v1/auth/handoff                      redeems a one-time code (session bundle or 2fa_required)
 //   POST /api/v1/auth/2fa/exchange                 spends a pre-auth token with a TOTP or backup code
+//   POST /api/v1/auth/2fa/pending                  whether a pre-auth token can still be spent, and the
+//                                                  attempts left; never offers to trust the browser
 //   POST /api/v1/auth/logout                       204
 //   GET  /api/v1/users/me/context                  one org (acme) with one project (shop); the
 //                                                  role and capabilities follow the fake user's role,
@@ -70,14 +72,16 @@
 //   GET  /api/v1/auth/sso/{org}/callback           302 to {ui}/auth/callback?code=… or /sign-in?error=…
 //   POST /api/v1/auth/email/start                  403 sso_required (+ start_url) on an enforced
 //                                                  domain, else {sent: true} (never sends mail) and keeps
-//                                                  an outstanding code for the address (with `next`)
+//                                                  an outstanding code for the address (with `next`, and the
+//                                                  names a sign-up typed; its resend, without any, keeps them)
 //   POST /api/v1/auth/email/verify                 {email, code, remember?} as internal/controlplane/identity/email_verify.go:
 //                                                  the code is 211226 (FAKE_IDENTITY_OTP overrides it; six
 //                                                  digits), spaces and hyphens ignored, for an address that
 //                                                  called email/start in the last 15 minutes. Answers the
 //                                                  session bundle (next: the start's `next`, else
 //                                                  /onboarding/welcome); the Next.js Route Handler sets the
-//                                                  cookie. Single use; invalid_code (400) for a wrong code or
+//                                                  cookie. A sign-up's names name the fake user when it has no
+//                                                  name. Single use; invalid_code (400) for a wrong code or
 //                                                  no outstanding code, code_expired (400), and the fifth
 //                                                  wrong code answers too_many_attempts (429) until a new
 //                                                  start. No 2FA or rate limit here
@@ -327,7 +331,8 @@
 //   GET  /api/v1/auth/invitations/{token}          invitation landing (#337): inv_globex (for
 //                                                  you@example.com), inv_other (another address),
 //                                                  inv_expired (invite_expired), inv_checkout (you@example.com,
-//                                                  carrying a Viewer role on Globex's Checkout, #809); else invalid_token
+//                                                  carrying a Viewer role on Globex's Checkout, #809); else invalid_token.
+//                                                  With a session, `viewer` says whether it is for that user
 //   POST /api/v1/auth/invitations/{token}/accept   joins globex (project storefront) as a member, plus
 //                                                  checkout as a viewer for inv_checkout;
 //                                                  invite_email_mismatch for inv_other
@@ -438,6 +443,8 @@ const token = () => randomBytes(24).toString("base64url");
 
 /** Mirrors identity.PreAuthMaxAttempts. */
 const PRE_AUTH_MAX_ATTEMPTS = 5;
+/** How long a pending second factor lasts, in seconds; the fake never expires one by itself. */
+const PRE_AUTH_TTL_S = 300;
 
 /** The one-time code every fake sign-in email "carries" (identity.dev_email_code in the real stack). */
 const EMAIL_OTP = process.env.FAKE_IDENTITY_OTP || "211226";
@@ -451,6 +458,9 @@ interface EmailCode {
   next: string;
   expiresAt: number;
   attempts: number;
+  intent: "signin" | "signup";
+  /** The names a sign-up typed, for the account its code creates. */
+  names: string[];
 }
 const emailCodes = new Map<string, EmailCode>();
 
@@ -2192,7 +2202,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return send(res, 200, { sso: true, enforced: org.enforce, org_name: org.name, start_url: ssoStartUrl(org.slug) });
   }
   if (req.method === "POST" && path === "/api/v1/auth/email/start") {
-    const { email, next: rawNext } = await readBody(req);
+    const { email, next: rawNext, intent: rawIntent, first_name: first, last_name: last } = await readBody(req);
     const org = ssoOrgFor(String(email ?? ""));
     if (org?.enforce) {
       return send(res, 403, { status: 403, title: "Forbidden", code: "sso_required", start_url: ssoStartUrl(org.slug) }, "application/problem+json");
@@ -2200,8 +2210,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const addr = normalizeEmail(email);
     const next = typeof rawNext === "string" && rawNext !== "" ? safeNext(rawNext) : "";
     if (addr === null || next === null) return problem(res, 400, "invalid_request");
+    const intent = rawIntent === "signup" ? "signup" : "signin";
+    const typed = intent === "signup" ? [first, last].flatMap((n) => (typeof n === "string" && n.trim() !== "" ? [n.trim()] : [])) : [];
+    // Only the sign-up form knows the names: "Resend code" asks without them, and the new email
+    // keeps those of the one it replaces (email_start.go).
+    const latest = emailCodes.get(addr);
+    const names = typed.length === 0 && latest?.intent === intent ? latest.names : typed;
     // A new email replaces the address's outstanding one, as in emailauth.Issue.
-    emailCodes.set(addr, { next, expiresAt: Date.now() + EMAIL_CODE_TTL_MS, attempts: 0 });
+    emailCodes.set(addr, { next, expiresAt: Date.now() + EMAIL_CODE_TTL_MS, attempts: 0, intent, names });
     return send(res, 200, { sent: true, retry_after: 30 });
   }
   if (req.method === "POST" && path === "/api/v1/auth/email/verify") {
@@ -2219,6 +2235,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       return problem(res, locked ? 429 : 400, locked ? "too_many_attempts" : "invalid_code");
     }
     emailCodes.delete(addr);
+    // users.SetNameIfEmpty: a name the account already has stays.
+    if (profile.name === "") profile.name = pending.names.join(" ");
     // Every fake sign-in is a new user: with no `next`, onboarding, as identity does for a first sign-in.
     const b = bundle(pending.next || "/onboarding/welcome");
     totps.set(b.access_token, { pending: null, secret: null, confirmedAt: null, backupCodes: new Set(), stale: false });
@@ -2358,6 +2376,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     preAuths.delete(raw as string);
     return send(res, 200, bundle(pre.next));
   }
+  if (req.method === "POST" && path === "/api/v1/auth/2fa/pending") {
+    const { pre_auth_token: raw } = await readBody(req);
+    const pre = typeof raw === "string" ? preAuths.get(raw) : undefined;
+    if (!pre) return send(res, 200, { status: "expired" });
+    return send(res, 200, { status: "active", expires_in: PRE_AUTH_TTL_S, attempts_left: PRE_AUTH_MAX_ATTEMPTS - pre.attempts });
+  }
   if (req.method === "POST" && path === "/api/v1/auth/logout") return send(res, 204);
   if (req.method === "GET" && path === "/api/v1/users/me/context") {
     if (!req.headers.authorization?.startsWith("Bearer at_")) return problem(res, 401, "unauthenticated");
@@ -2383,6 +2407,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (!inv) return problem(res, 401, "invalid_token");
       if (inv.expired) return problem(res, 410, "invite_expired");
       return send(res, 200, {
+        ...(signedInUser(req) ? { viewer: inv.email === profile.email ? "invitee" : "other" } : {}),
         org: { name: GLOBEX.name, slug: GLOBEX.slug },
         inviter_name: "Olive Owner",
         email_masked: inv.masked,
@@ -4711,6 +4736,8 @@ const ALERT_METRICS = new Set([
   "dependency_p95",
   "dependency_error_rate",
   "db_time_per_request",
+  "log_errors",
+  "log_warnings",
 ]);
 const ALERT_CONDITIONS = new Set(["gt", "gte", "lt", "lte"]);
 
@@ -4816,6 +4843,7 @@ function checkRule(b: Record<string, unknown>, create: boolean): { ok: true; rul
       notify_after_s: Number(b.notify_after_s ?? 0),
       resolve_after_s: Number(b.resolve_after_s ?? 0),
       filters: (b.filters as Record<string, unknown>) ?? {},
+      aggregation: b.aggregation ?? "max",
       channel_ids: channels,
       enabled: b.enabled !== false,
     },

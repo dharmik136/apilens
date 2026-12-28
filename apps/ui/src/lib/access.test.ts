@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCESS_TABS, accessHref, accessTab, accessTitle, movedKeysHref, visibleAccessTabs } from "./access";
+import { ACCESS_TABS, accessHref, accessTab, accessTitle, visibleAccessTabs } from "./access";
 
 describe("ACCESS_TABS", () => {
   it("lists Members, API keys and Activity in order", () => {
@@ -44,13 +44,5 @@ describe("accessTab", () => {
 describe("accessTitle", () => {
   it("names the page and the project", () => {
     expect(accessTitle("Shop")).toBe("Access · Shop");
-  });
-});
-
-describe("movedKeysHref", () => {
-  it("keeps the query of the old keys path", () => {
-    expect(movedKeysHref("/project/shop/access/keys", {})).toBe("/project/shop/access/keys");
-    expect(movedKeysHref("/project/shop/access/keys", { page: "2", per: "50", x: undefined })).toBe("/project/shop/access/keys?page=2&per=50");
-    expect(movedKeysHref("/project/shop/access/keys", { a: ["1", "2"] })).toBe("/project/shop/access/keys?a=1&a=2");
   });
 });

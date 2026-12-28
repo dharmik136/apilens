@@ -16,4 +16,4 @@ Not expecting this? Ignore it. The account stays on its current address.
 
 --
 You're getting this because someone asked to use this address for an APILens account.
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

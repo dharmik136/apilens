@@ -16,4 +16,4 @@ Open Team: https://app.example.com/org/acme/team
 --
 You're getting this because you invited Neel Bhatt. Turn these off in your email preferences.
 Email preferences: https://app.example.com/settings/preferences
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

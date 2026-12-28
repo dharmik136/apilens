@@ -18,6 +18,7 @@ import (
 
 	authzed "github.com/authzed/authzed-go/v1"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/valkey-io/valkey-go"
@@ -313,27 +314,36 @@ func runSeed(ctx context.Context, args []string, stdout, stderr io.Writer, envir
 		return err
 	}
 	defer pool.Close()
-	res, err := bootstrap.Seed(ctx, pool, o)
-	if err != nil {
-		return fmt.Errorf("seed: %w", err)
-	}
-	out := seedOutput{Result: res}
-	if *userEmail != "" {
-		m, err := bootstrap.EnsureMember(ctx, pool, bootstrap.MemberOptions{
+	var out seedOutput
+	// One transaction: a seed that fails prints no keys, so it must not leave
+	// any behind.
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var err error
+		if out.Result, err = bootstrap.Seed(ctx, tx, o); err != nil {
+			return err
+		}
+		if *userEmail == "" {
+			return nil
+		}
+		m, err := bootstrap.EnsureMember(ctx, tx, bootstrap.MemberOptions{
 			Email: *userEmail, OrgSlug: o.OrgSlug, Role: orgs.RoleOwner, Create: true,
 		})
 		if err != nil {
-			return fmt.Errorf("seed: dev user: %w", err)
+			return fmt.Errorf("dev user: %w", err)
 		}
-		link, err := bootstrap.MagicLink(ctx, pool, cfg.Identity.PublicUIURL, m.Email)
+		link, err := bootstrap.MagicLink(ctx, tx, cfg.Identity.PublicUIURL, m.Email)
 		if err != nil {
-			return fmt.Errorf("seed: magic link: %w", err)
+			return fmt.Errorf("magic link: %w", err)
 		}
 		out.UserID, out.UserEmail, out.MagicLink = &m.UserID, m.Email, link.MagicLink
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("seed: %w", err)
 	}
 	if *withTeam {
 		team, err := bootstrap.SeedTeam(ctx, pool, bootstrap.TeamOptions{
-			OrgSlug: o.OrgSlug, ProjectID: res.ProjectID, OwnerEmail: *userEmail, Logger: logger,
+			OrgSlug: o.OrgSlug, ProjectID: out.ProjectID, OwnerEmail: *userEmail, Logger: logger,
 		})
 		if err != nil {
 			return fmt.Errorf("seed: team: %w", err)

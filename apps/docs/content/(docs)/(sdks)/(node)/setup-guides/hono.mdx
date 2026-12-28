@@ -22,7 +22,7 @@ The JavaScript SDK (`apilens-js-sdk` 0.1.1) is in beta. The Hono middleware capt
 Build the package once, from the `main-sandbox` branch:
 
 ```bash
-git clone -b main-sandbox https://github.com/apilens/apilens.git
+git clone -b main-sandbox https://github.com/dharmik136/apilens.git
 cd apilens
 pnpm install
 pnpm --filter apilens-js-sdk build
@@ -57,6 +57,7 @@ const app = new Hono();
 
 instrumentHono(app, {
   apiKey: "<your API key>",   // e.g. from a Workers secret or process.env.APILENS_API_KEY
+  baseUrl: "https://ingest.example.com/v1",
   appId: "storefront-api",    // your service's name; the app appears on first data
   environment: "production",
 });
@@ -111,6 +112,7 @@ The middleware takes the same options as the [Express middleware](/setup-guides/
 ```typescript
 instrumentHono(app, {
   apiKey,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "storefront-api",
   captureProfile: "metadata",   // metadata | redacted | full
 });
@@ -144,7 +146,7 @@ On runtimes that expose `waitUntil` elsewhere, pass it in:
 ```typescript
 import { waitUntil } from "@vercel/functions";
 
-instrumentHono(app, { apiKey, appId: "storefront-api", waitUntil });
+instrumentHono(app, { apiKey, baseUrl, appId: "storefront-api", waitUntil });
 ```
 
 Without any `waitUntil`, inline mode finishes the work before the response is returned. On Node (`@hono/node-server`), Bun and Deno, the middleware batches records from timers, like the other Node adapters. Set `flushMode: "inline"` or `"background"` to choose yourself.
@@ -155,6 +157,7 @@ Where the runtime has `process.env` (Node, Bun, Deno), some options can be set f
 
 ```bash
 APILENS_API_KEY=apilens_...          # project key, from your secret store
+APILENS_BASE_URL=https://ingest.example.com/v1   # your ingest URL
 APILENS_APP_ID=storefront-api
 APILENS_ENVIRONMENT=production
 APILENS_CAPTURE_PROFILE=metadata     # metadata | redacted | full

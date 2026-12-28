@@ -23,8 +23,7 @@ export function baseOptions(): BaseLayoutProps {
     githubUrl: links.github,
     links: [
       { text: "Website", url: links.website, external: true },
-      { text: "Discord", url: links.discord, external: true },
-      { type: "button", text: "Open app", url: links.app, external: true },
+      { type: "button", text: "Install", url: links.install },
     ],
   };
 }

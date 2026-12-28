@@ -18,8 +18,8 @@ public class ApiLensProperties {
    * blank falls back to APILENS_APP_ID, then OTEL_SERVICE_NAME, then the project's default app.
    */
   private String appId = "";
-  /** Ingest base URL. */
-  private String baseUrl = "https://ingest.apilens.ai/v1";
+  /** Your ingest URL. There is no default: without one nothing is sent. */
+  private String baseUrl = "";
   /** Request batch path, relative to the base URL. */
   private String ingestPath = "requests";
   /** Span batch path, relative to the base URL. */

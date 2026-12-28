@@ -60,6 +60,7 @@
 
 /* One-time reveal */
 .ob-notice.ak-warn { margin: var(--space-4) 0 0; }
+.ob-notice.ak-ingest { margin: 0 0 var(--space-2); }
 .ak-key.ob-in { padding-right: 10px; background: var(--surface-2); }
 .ak-key input { font: 400 13px/1 var(--font-mono); }
 .ak-copied { min-height: 18px; margin: 6px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }

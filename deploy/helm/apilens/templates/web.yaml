@@ -41,7 +41,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: web
-          image: {{ include "apilens.imageRef" (dict "image" .Values.web.image "root" .) }}
+          image: {{ include "apilens.imageRef" (dict "image" .Values.web.image "root" . "key" "web.image") }}
           imagePullPolicy: {{ .Values.web.image.pullPolicy }}
           ports:
             - name: http
@@ -56,6 +56,10 @@ spec:
             {{- with include "apilens.identityIssuer" . }}
             # Public API URL: the Google and GitHub sign-in buttons link here.
             - name: APILENS_PUBLIC_API_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with include "apilens.webPublicIngestUrl" . }}
+            - name: APILENS_PUBLIC_INGEST_URL
               value: {{ . | quote }}
             {{- end }}
             - name: SESSION_SECRET

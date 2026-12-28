@@ -10,11 +10,17 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/apilens/apilens/internal/controlplane/apikeys"
 	"github.com/apilens/apilens/internal/controlplane/store/db"
 )
+
+// TxBeginner starts transactions; *pgxpool.Pool satisfies it. So does a
+// pgx.Tx, which lets `apilens seed` run several commands as one transaction.
+type TxBeginner interface {
+	db.DBTX
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
 
 // Options names the resources to create or reuse.
 type Options struct {
@@ -42,7 +48,7 @@ type Result struct {
 
 // Seed is idempotent for the org/project/app/environment and always issues a
 // new key, all in one transaction.
-func Seed(ctx context.Context, pool *pgxpool.Pool, o Options) (Result, error) {
+func Seed(ctx context.Context, pool TxBeginner, o Options) (Result, error) {
 	if o.KeyName == "" {
 		o.KeyName = "seed"
 	}

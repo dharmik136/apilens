@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://docs.apilens.ai">Docs</a> ·
-  <a href="https://docs.apilens.ai/getting-started/quickstart">Quickstart</a> ·
+  <a href="apps/docs/content/(docs)">Docs</a> ·
+  <a href="apps/docs/content/(docs)/(start)/getting-started/quickstart.mdx">Quickstart</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="LICENSE">MIT</a>
 </p>
@@ -26,7 +26,7 @@
 ## Get started
 
 ```sh
-pip install "apilenss[fastapi]"
+pip install "apilenss[fastapi] @ git+https://github.com/dharmik136/apilens.git@main-sandbox#subdirectory=packages/sdk-python"
 ```
 
 ```python
@@ -39,6 +39,7 @@ app = FastAPI()
 app.add_middleware(
     ApiLensMiddleware,
     api_key=os.environ["APILENS_API_KEY"],  # project API key
+    base_url="https://ingest.example.com/v1",
     app_id="orders-api",                    # your service's name
     env="production",                       # environment (default "production")
 )
@@ -51,7 +52,7 @@ SDKs for Python, Node.js and Java, plus any OpenTelemetry exporter.
 One command installs and starts apiLens with Docker Compose:
 
 ```sh
-curl -fsSL https://docs.apilens.ai/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/dharmik136/apilens/main-sandbox/deploy/install.sh | sh
 ```
 
 It asks for your email, builds or pulls the images and starts everything. When it finishes it
@@ -59,7 +60,7 @@ prints the dashboard URL (http://localhost:3000), a one-time sign-in link and an
 There is no account password: you sign in with an email code, a link or a passkey. The
 database and service passwords it generated are in `apilens/deploy/compose/.env`.
 
-- [Install guide](https://docs.apilens.ai/self-host/install): options, upgrades, your own domain
+- [Install guide](<apps/docs/content/(docs)/(self-host)/self-host/install.mdx>): options, upgrades, your own domain
 - [`deploy/install.sh`](deploy/install.sh): the script, to read before you run it
 - [`deploy/README.md`](deploy/README.md): manual Docker Compose setup, every setting, Helm
 

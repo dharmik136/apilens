@@ -608,7 +608,8 @@ case:
   open reloads the list, and with nothing left the page falls back to creating one (W1
   [105:1447](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=105-1447)); a refused
   join says why (W4
-  [105:1590](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=105-1590)).
+  [105:1590](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=105-1590)), and one
+  accepted somewhere else says they are already in, with the way on.
   Joining lands on the project the invitation named, else the organization.
 - **Already a member of one, nothing pending**: "Welcome to Acme", continue into it.
 - **Neither: Name your organization** (O1–O21,
@@ -686,7 +687,7 @@ so the gate decides again.
 
 | State | Treatment |
 |---|---|
-| Route loading | `(auth)/loading.tsx`: logo, title bar, two field bars (skeleton pulse, still with reduced motion). |
+| Route loading | `(auth)/loading.tsx`: logo, title bar, two field bars (skeleton pulse, still with reduced motion). Without JavaScript, `ob.css` shows the page itself in its place. |
 | Request in flight | Indeterminate bar on the column's top edge + busy button with `aria-busy`, label kept. |
 | Success hand-off | Button keeps loading until the next page replaces this one (no flash of the old form). |
 | Invalid input | Inline under the field, `aria-invalid` + `aria-describedby`. |

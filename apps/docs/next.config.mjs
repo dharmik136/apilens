@@ -11,11 +11,11 @@ const config = {
   // Old Mintlify URLs, kept so existing links still land.
   async redirects() {
     return [
-      // The self-host installer: `curl -fsSL https://docs.apilens.ai/install.sh | sh`.
+      // The self-host installer, for `curl -fsSL <this site>/install.sh | sh`.
       // Temporary (307), so the target can move; curl -L follows it.
       {
         source: "/install.sh",
-        destination: "https://raw.githubusercontent.com/apilens/apilens/main-sandbox/deploy/install.sh",
+        destination: "https://raw.githubusercontent.com/dharmik136/apilens/main-sandbox/deploy/install.sh",
         permanent: false,
       },
       { source: "/customer/troubleshooting", destination: "/support/troubleshooting", permanent: true },

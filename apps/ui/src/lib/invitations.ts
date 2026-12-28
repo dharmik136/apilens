@@ -310,7 +310,7 @@ export function inviteBrokenView(problem: "invite_malformed" | "invalid_token" |
       return {
         title: "This link is incomplete",
         lead: "Part of it got lost on the way. Open the invitation email again and click the button, or copy the whole link.",
-        quiet: { lead: "Still stuck?", label: "Ask for a new invitation", href: LINKS.help },
+        quiet: LINKS.help ? { lead: "Still stuck?", label: "Ask for a new invitation", href: LINKS.help } : undefined,
       };
     case "invalid_token":
       return {

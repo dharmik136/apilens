@@ -185,7 +185,7 @@ var supportedClaims = []string{
 // identity.RegisterJWKS.
 func (p *Provider) Mount(mux *http.ServeMux) {
 	mux.Handle(DiscoveryPath, p.op)
-	mux.Handle(oauthPrefix, noStore(callbackErrorsHandler(p, p.op)))
+	mux.Handle(oauthPrefix, noStore(limitBody(callbackErrorsHandler(p, p.op))))
 }
 
 // Handler returns the provider's endpoints for tests.
@@ -230,6 +230,18 @@ var corsOptions = cors.Options{
 	AllowedOrigins: []string{"*"},
 	AllowedMethods: []string{http.MethodGet, http.MethodHead, http.MethodPost},
 	AllowedHeaders: []string{"Accept", "Authorization", "Content-Type"},
+}
+
+// maxBodyBytes bounds a request to the provider; its forms are a few KiB.
+const maxBodyBytes = 1 << 20
+
+// limitBody caps the request body. net/http caps urlencoded forms itself but
+// not multipart ones, which op also parses.
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		next.ServeHTTP(w, r)
+	})
 }
 
 // noStore keeps every provider response out of shared caches; responses

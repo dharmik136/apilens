@@ -7342,6 +7342,11 @@
             "format": "double",
             "type": "number"
           },
+          "p99_ms": {
+            "description": "99th percentile response time, in milliseconds.",
+            "format": "double",
+            "type": "number"
+          },
           "path": {
             "description": "Route template of the endpoint, e.g. /orders/{id}.",
             "type": "string"
@@ -7374,6 +7379,7 @@
           "error_rate",
           "p50_ms",
           "p95_ms",
+          "p99_ms",
           "total_time_ms",
           "apdex",
           "discovered_only"

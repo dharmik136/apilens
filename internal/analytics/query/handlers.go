@@ -563,6 +563,7 @@ type endpoint struct {
 	ErrorRate    float64  `json:"error_rate" doc:"(client_errors + server_errors) / requests; 0 without requests."`
 	P50Ms        float64  `json:"p50_ms" doc:"Median response time, in milliseconds."`
 	P95Ms        float64  `json:"p95_ms" doc:"95th percentile response time, in milliseconds."`
+	P99Ms        float64  `json:"p99_ms" doc:"99th percentile response time, in milliseconds."`
 	TotalTimeMs  float64  `json:"total_time_ms" doc:"Sum of the response times of the range's requests, in milliseconds (requests × average): where the API spends its time."`
 	Apdex        *float64 `json:"apdex" required:"true" nullable:"true" doc:"Apdex score from 0 to 1 against the endpoint's latency threshold (else its app's, else 500 ms), unexpected 5xx responses counted as frustrated; null without requests."`
 	// DiscoveredOnly marks a route an app declared in its metadata that had
@@ -638,7 +639,7 @@ func (s *Service) endpoints(ctx context.Context, in *endpointsInput) (*endpoints
 		if e.Requests > 0 {
 			e.ErrorRate = float64(e.ClientErrors+e.ServerErrors) / float64(e.Requests)
 		}
-		e.P50Ms, e.P95Ms = quantile(q, 0), quantile(q, 3)
+		e.P50Ms, e.P95Ms, e.P99Ms = quantile(q, 0), quantile(q, 3), quantile(q, 4)
 		e.Apdex = apdex[key].score()
 		out.Body.Endpoints = append(out.Body.Endpoints, e)
 	}
