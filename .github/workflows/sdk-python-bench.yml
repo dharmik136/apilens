@@ -10,9 +10,8 @@
 # on vs off. That one is a hard gate: a median sample over 1 ms, or more than
 # 0.1 % of one core at the 15 s interval, fails the job.
 #
-# Threshold: p50 added latency < 0.5 ms at 1 KB. For the first month (until
-# 2026-12-05) a breach is a ::warning:: annotation, not a red build; after that,
-# add --fail-on-threshold to the run step to make it blocking.
+# Threshold: p50 added latency < 0.5 ms at 1 KB for every capture profile. A
+# breach fails the job.
 name: Python SDK overhead benchmark
 
 on:
@@ -59,13 +58,18 @@ jobs:
         env:
           ITERATIONS: ${{ inputs.iterations || 5000 }}
         run: |
+          status=0
           uv run --frozen --extra fastapi python benchmarks/overhead.py \
             --iterations "$ITERATIONS" \
             --threshold-ms 0.5 \
+            --fail-on-threshold \
             --output overhead.md \
-            --json overhead.json
+            --json overhead.json || status=$?
+          # The table matters most when the gate fails.
           cat overhead.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
       - name: Resources sampler overhead (gate)
+        if: ${{ !cancelled() }}
         run: |
           uv run --frozen --extra fastapi --extra resources python benchmarks/resources_overhead.py \
             --max-sample-ms 1 --max-core-pct 0.1 \
