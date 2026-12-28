@@ -12,7 +12,7 @@ This page is the contract the Python, TypeScript and Java SDKs implement.
 
 ## Request
 
-`POST https://ingest.apilens.ai/v1/heartbeat` with the project API key in `X-API-Key` (scope `ingest`). The body is JSON and may be gzip or zstd encoded, like every ingest endpoint. It must not hold an `api_key` field at any depth; such a body is refused with `422`.
+`POST https://ingest.example.com/v1/heartbeat` with the project API key in `X-API-Key` (scope `ingest`). The body is JSON and may be gzip or zstd encoded, like every ingest endpoint. It must not hold an `api_key` field at any depth; such a body is refused with `422`.
 
 ```json
 {
@@ -168,7 +168,7 @@ The SDK samples every 15 seconds and sends the aggregate. Older SDKs send neithe
 }
 ```
 
-The complete examples are [`testdata/resources/heartbeat_v1.json`](https://github.com/apilens/apilens/blob/v2/testdata/resources/heartbeat_v1.json), from a Kubernetes pod, and [`heartbeat_v1_minimal.json`](https://github.com/apilens/apilens/blob/v2/testdata/resources/heartbeat_v1_minimal.json), from a laptop with no container.
+The complete examples are [`testdata/resources/heartbeat_v1.json`](https://github.com/dharmik136/apilens/blob/main-sandbox/testdata/resources/heartbeat_v1.json), from a Kubernetes pod, and [`heartbeat_v1_minimal.json`](https://github.com/dharmik136/apilens/blob/main-sandbox/testdata/resources/heartbeat_v1_minimal.json), from a laptop with no container.
 
 ### Values and units
 

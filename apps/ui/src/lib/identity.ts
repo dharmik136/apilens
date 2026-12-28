@@ -2228,6 +2228,7 @@ export interface EndpointTraffic {
   error_rate: number;
   p50_ms: number;
   p95_ms: number;
+  p99_ms: number;
   /** Sum of the range's response times in ms (requests × average, #1001): where the API spends its time. */
   total_time_ms?: number;
   /** Apdex from 0 to 1 against the endpoint's latency threshold; null without requests. */
@@ -2680,6 +2681,9 @@ export interface AlertRuleState {
   breached: boolean;
 }
 
+/** How a resource gauge combines over an app's instances: the worst instance, or their average. */
+export type AlertAggregation = "max" | "avg";
+
 /** An alert rule as `GET /projects/{slug}/alerts/rules` lists it. */
 export interface AlertRule {
   id: string;
@@ -2698,6 +2702,8 @@ export interface AlertRule {
   notify_after_s: number;
   resolve_after_s: number;
   filters: AlertFilters;
+  /** How a resource gauge combines over the app's instances; absent means max. */
+  aggregation?: AlertAggregation;
   channel_ids: string[] | null;
   enabled: boolean;
   /** Omitted before the first evaluation. */
@@ -2721,6 +2727,8 @@ export interface AlertRuleBody {
   notify_after_s?: number;
   resolve_after_s?: number;
   filters?: AlertFilters;
+  /** Omitted means max; the API refuses avg for anything but a resource gauge. */
+  aggregation?: AlertAggregation;
   channel_ids?: string[];
   enabled?: boolean;
 }

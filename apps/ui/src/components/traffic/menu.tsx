@@ -20,7 +20,7 @@ type Field = "env" | "app" | "method" | "path" | "consumer" | "status";
  * the title row's select),
  * as Explore lists them, then Level (success 2xx–3xx, warning 4xx, error 5xx) and Status (the
  * codes, with Explore's facet search), each value with its requests under the other filters.
- * Endpoints, consumers and the table's metric conditions (4xx, 5xx, p95, p50 with > < =) are
+ * Endpoints, consumers and the table's metric conditions (4xx, 5xx, p95, p50, p99 with > < =) are
  * filtered from the filter bar and the table's ⋯ menus. A value is a link. Environment, app and
  * method take one value (as the traffic reads do): picking one narrows to it, again lets it go.
  * Level and Status tick like Explore's (lib/traffic-status): any mix of levels and codes, a level

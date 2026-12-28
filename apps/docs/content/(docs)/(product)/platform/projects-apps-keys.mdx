@@ -25,14 +25,15 @@ Project  (your product, e.g. "Store")
 You don't register apps before you instrument a service. Configure the SDK with the service's name and deploy. The app is created with its first request:
 
 ```python tab="Python"
-app.add_middleware(ApiLensMiddleware, api_key=os.environ["APILENS_API_KEY"], app_id="Orders API")
+app.add_middleware(ApiLensMiddleware, api_key=os.environ["APILENS_API_KEY"], base_url="https://ingest.example.com/v1", app_id="Orders API")
 ```
 ```ts tab="TypeScript"
-useApiLens(app, { apiKey: process.env.APILENS_API_KEY, appId: "orders-api" });
+useApiLens(app, { apiKey: process.env.APILENS_API_KEY, baseUrl: "https://ingest.example.com/v1", appId: "orders-api" });
 ```
 ```yaml tab="Spring Boot"
 apilens:
   api-key: ${APILENS_API_KEY}
+  base-url: https://ingest.example.com/v1
   app-id: orders-api
 ```
 

@@ -26,9 +26,9 @@ inputs:
     required: false
     default: ""
   ingest-url:
-    description: Base URL of the APILens ingest endpoint.
+    description: Base URL of your APILens ingest endpoint. There is no default; without it nothing is sent and the step warns.
     required: false
-    default: https://ingest.apilens.ai
+    default: ""
   commits:
     description: "`auto` sends the commits since the previous release from `git log`; `skip` sends none."
     required: false

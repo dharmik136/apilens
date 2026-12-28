@@ -24,9 +24,9 @@ describe("parseEnv: APILENS_PUBLIC_API_URL", () => {
 });
 
 describe("parseEnv: APILENS_PUBLIC_INGEST_URL", () => {
-  it("defaults to the local edge", () => {
-    expect(parseEnv(BASE).publicIngestUrl).toBe("http://localhost:8080");
-    expect(parseEnv({ ...BASE, APILENS_PUBLIC_INGEST_URL: " " }).publicIngestUrl).toBe("http://localhost:8080");
+  it("is empty when unset, never a guessed address", () => {
+    expect(parseEnv(BASE).publicIngestUrl).toBe("");
+    expect(parseEnv({ ...BASE, APILENS_PUBLIC_INGEST_URL: " " }).publicIngestUrl).toBe("");
   });
 
   it("is read without its trailing slash", () => {

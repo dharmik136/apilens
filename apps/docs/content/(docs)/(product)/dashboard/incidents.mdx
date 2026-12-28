@@ -1,0 +1,34 @@
+---
+title: "Incidents"
+description: "Alert rules, the incidents they open, and working an incident until it is resolved."
+---
+
+An **Incident** opens when an alert rule breaches or a health check keeps failing, and groups the alerts that fire together. Open **Incidents** in the sidebar, or `/project/<project>/incidents`. The number beside it is how many are open.
+
+## The list
+
+The menu beside the sidebar picks the view: **Unresolved** (the default), **Acknowledged**, **Resolved** or **All**. Each row shows the incident's severity, when it began and ended on a shared time axis, how long it lasted, what it hit and who has it.
+
+## One incident
+
+The page reads from top to bottom:
+
+- **Failures over time**: requests and failures around the incident, with the time its alerts fired shaded.
+- **What the failures have in common**: the endpoint, status, response message, consumer or release the failures share. It fills in a few minutes after the incident opens.
+- **A failing request**: the worst, first and latest failing request with their masked bodies and trace. It is kept with the incident after the raw request expires. The links under it open the same requests in [Explore](/dashboard/explore).
+- **Cause**, **Alerts** and **Activity** at the side: what is behind it, which rules fired, and what people and apiLens did.
+
+Editors and admins can **Acknowledge**, **Resolve** and **Reopen** an incident, set its severity, assign it, edit its title, comment and add links. Viewers can read all of it. An incident resolves by itself once all its alerts have been clear for ten minutes.
+
+## Alert rules
+
+**Incidents → Alert rules** lists the project's rules. A rule watches one app in one environment:
+
+| Setting | What it does |
+|---|---|
+| **What to watch** | The app and environment, narrowed to an endpoint, a consumer or a consumer group if you want. Runtime resource metrics take no such filter. |
+| **Condition** | A metric (requests, errors, response time, Apdex, runtime resources, dependencies or logs), a threshold and the window it is measured over. A preview shows how often it would have breached in the last 24 hours. |
+| **Timing** | How often the rule is checked, how long a breach must hold before it notifies, and how long it must be clear before the alert resolves. |
+| **Notify** | Which [notification channels](/platform/project-settings#notification-channels) are told. A rule without a channel still opens incidents. |
+
+Project admins create, change, disable and delete rules. Everyone else in the project can read them.

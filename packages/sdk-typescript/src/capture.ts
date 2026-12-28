@@ -623,7 +623,8 @@ export class CaptureCore {
     this.environment = environment;
     const requestLogging = config.requestLogging || {};
 
-    this.enabled = config.enabled !== false;
+    // Without an ingest address nothing can be sent, so nothing is captured or patched.
+    this.enabled = config.enabled !== false && client.config.baseUrl !== "";
     this.logRequestBody = requestLogging.logRequestBody !== false;
     this.logResponseBody = requestLogging.logResponseBody !== false;
     this.capturePayloads = requestLogging.capturePayloads !== false;

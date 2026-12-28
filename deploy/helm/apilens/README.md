@@ -64,7 +64,7 @@ helm install apilens oci://ghcr.io/apilens/charts/apilens --version <x.y.z>
 | `config.APILENS_INGEST__MAX_PAYLOAD_BYTES_LIMIT` | `1048576` | Largest body cap an app's capture policy may set (64 KiB up to `ingest.max_body_bytes`) |
 | `config.APILENS_INGEST__RECORD_KEY_IP` | `true` | Record the client IP of an API key's last ingest request |
 | `config.APILENS_AUDIT__RETENTION` | `400` | Days audit events are kept (at least 30, or 0 = forever) |
-| `config.APILENS_SECTIONS__INCIDENTS` / `__ERRORS` / `__NOTIFICATION_CHANNELS` / `__DETECTORS` / `__RUM` / `__LOGS` | `false` | Release a console section still being built; off shows "Coming soon". `DETECTORS` also lets the built-in detectors run |
+| `config.APILENS_SECTIONS__INCIDENTS` / `__ERRORS` / `__NOTIFICATION_CHANNELS` / `__DETECTORS` / `__RUM` / `__LOGS` | `INCIDENTS` and `NOTIFICATION_CHANNELS` `true`, the rest `false` | Release a console section; off shows "Coming soon". `DETECTORS` also lets the built-in detectors run |
 | `config.APILENS_RETENTION__*` | requests `90`, logs `90`, spans `90`, rollups_1m `30`, rollups_1h `400`, resources `30`, resources_1h `400`, rum_events `30` (browser events), rum_replays `30` (session replay recordings), bodies `0` (as long as requests) | Telemetry retention in days, applied to the ClickHouse TTLs by the migrations Job; shortening one needs `apilens migrate -confirm-retention-change` once. See `deploy/README.md` |
 | `config.APILENS_REPLAY__STORAGE__BACKEND` | `clickhouse` | Where session replay payloads are kept: `clickhouse`, or `s3` for a bucket on any S3-compatible store. For `s3` set `config.APILENS_REPLAY__STORAGE__S3__ENDPOINT`, `__REGION`, `__BUCKET` (and `__PREFIX`, `__PATH_STYLE`, `__INSECURE` when needed); the access key comes from the secret keys `replay-s3-access-key-id` and `replay-s3-secret-access-key`, or from the pod's own identity when both are left out. See `deploy/README.md` |
 | `config.APILENS_REPLAY__SCRUB__ENABLED` | `true` | The ingest role replaces card numbers, JWTs, bearer tokens and AWS access key ids with asterisks in session replay segments before storing them. `config.APILENS_REPLAY__SCRUB__PATTERNS` adds your own RE2 patterns, separated by white space. See `deploy/README.md` |
@@ -89,9 +89,14 @@ helm install apilens oci://ghcr.io/apilens/charts/apilens --version <x.y.z>
 | `web.*` | enabled | Web UI (`apps/ui`) |
 | `web.apiUrl` | `identity` Service if enabled, else `ingress.ingestRole` Service | `APILENS_API_URL`: backend base URL the UI server calls |
 | `web.publicUrl` | from `ingress.webHost` | `APILENS_PUBLIC_URL`: origin users open the dashboard at; set it when not using the chart's ingress |
+| `web.publicIngestUrl` | from `ingress.ingestHost` | `APILENS_PUBLIC_INGEST_URL`: address SDKs send events to, shown in the install snippets |
 | `ingress.*` | disabled | `ingestHost` routes to the `ingress.ingestRole` Service (and `/api/v1/auth` to the `identity` Service when that role is enabled); `webHost` routes to the dashboard |
 | `podDisruptionBudget` | `maxUnavailable: 1` | Created for roles with more than 1 replica, or with an HPA |
 | `defaultTopologySpread` | `true` | Best-effort spread of pods across zones and nodes |
+| `metrics.adminPort` | `9090` | Container port `admin`, serving `/metrics`; `0` turns it off. On no Service or ingress. See [Metrics and profiling](#metrics-and-profiling) |
+| `metrics.podAnnotations` | `true` | `prometheus.io/*` scrape annotations, for `metrics.adminPort` when it is on, else for port 8080 when `metrics.public` is `true` |
+| `metrics.public` | `false` | Also serve `/metrics` on port 8080, which the Service and the ingress expose |
+| `metrics.pprof` | `false` | Serve pprof on `metrics.adminPort`. Turn it on only to debug |
 
 `values.schema.json` validates role names and value shapes. Settings without a dedicated value (token TTLs, rate limits) go through `config`, e.g. `APILENS_IDENTITY__ACCESS_TOKEN_TTL: 15m`.
 
@@ -114,6 +119,42 @@ The web UI then calls the `identity` Service, and the ingress sends `/api/v1/aut
 
 > **Keep one `all` replica in a split install.** The background jobs that read or write ClickHouse run only in the `all` role until the `worker` role ships: alert evaluation, request log exports, the deleted-project purge and the trace attribution job (`trace.attribution`, which links spans that arrived without a request to their request every minute). Without an `all` replica, alerts never fire, exports never finish, deleted projects are never purged, and OpenTelemetry spans are never attributed to their requests. One `all` replica is enough: the jobs take turns through Postgres.
 
+
+## Metrics and profiling
+
+Every role pod serves Prometheus metrics at `/metrics` on its container port `admin` (9090, `metrics.adminPort`). No Service or ingress has that port, and port 8080 does not serve `/metrics`. The port has no authentication and other pods can reach it: use a NetworkPolicy to let only your Prometheus connect to it.
+
+To scrape it:
+
+- **Prometheus that discovers pods by annotation:** nothing to set up. The pods have `prometheus.io/scrape`, `port` and `path`.
+- **Prometheus Operator:** add a PodMonitor. A ServiceMonitor cannot work, because no Service has the port.
+
+  ```yaml
+  apiVersion: monitoring.coreos.com/v1
+  kind: PodMonitor
+  metadata:
+    name: apilens   # add the labels your Prometheus selects monitors by
+  spec:
+    selector:
+      matchLabels:
+        app.kubernetes.io/name: apilens
+        app.kubernetes.io/instance: apilens   # the release name
+    podMetricsEndpoints:
+      - port: admin
+  ```
+
+- **By hand:** `kubectl port-forward deploy/apilens-all 9090:9090` (or another role's Deployment), then `curl http://localhost:9090/metrics`.
+
+pprof is off, because it shows stack traces and the command line, and profiling costs CPU. To turn it on for a debugging session:
+
+```bash
+helm upgrade apilens ./deploy/helm/apilens --reuse-values --set metrics.pprof=true    # replaces the pods
+kubectl port-forward deploy/apilens-all 9090:9090                                     # in another terminal
+go tool pprof http://localhost:9090/debug/pprof/heap                                  # or goroutine, profile?seconds=30, ...
+helm upgrade apilens ./deploy/helm/apilens --reuse-values --set metrics.pprof=false
+```
+
+The new pods start with empty memory, so reproduce the problem before you take a profile.
 
 ## Running the datastores
 

@@ -22,7 +22,7 @@ class ApiLensGatewayMiddleware(ApiLensASGIMiddleware):
             api_key="your_app_api_key",
             project_slug="your-project-slug",
             app_id="your_app_id",
-            base_url="https://ingest.apilens.ai/v1",
+            base_url="https://ingest.example.com/v1",  # your ingest URL
             env="production",
         )
 
@@ -51,7 +51,7 @@ class ApiLensGatewayMiddleware(ApiLensASGIMiddleware):
         client_id: str | None = None,
         project_slug: str = "",
         app_id: str = "",
-        base_url: str = "https://ingest.apilens.ai/v1",
+        base_url: str = "",
         env: str = "production",
         capture_profile: CaptureProfile | None = None,
         capture_locals: bool = False,

@@ -128,10 +128,12 @@ jobs:
               - .github/workflows/ci.yml
             helm:
               - 'deploy/helm/**'
+              - 'deploy/test/**'
               - .github/workflows/ci.yml
             compose:
               - 'deploy/compose/**'
               - 'deploy/install.sh'
+              - 'deploy/test/**'
               - 'deploy/docker/**'
               - 'apps/ui/Dockerfile'
               - .github/workflows/ci.yml
@@ -479,6 +481,62 @@ jobs:
       - name: Test against a fake ingest
         run: packages/action-release/test/release_test.sh
 
+  no-default-ingest:
+    name: No built-in ingest address
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # An SDK, page or doc that names a hosted ingest sends an install's API key and
+      # telemetry there. The address always comes from the install's own settings.
+      - name: No file names the upstream ingest host
+        run: |
+          status=0
+          git grep -nIiE 'ingest[.]apilens[.]ai' || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "::error::These lines name the upstream ingest host. Use ingest.example.com in examples and no default in code."
+            exit 1
+          fi
+          # git grep exits 1 for "no match"; anything else means the check itself failed.
+          [ "$status" -eq 1 ]
+      # There is no hosted dashboard or API either: a reader who follows one hands over a key.
+      - name: No doc sends readers to an upstream dashboard or API
+        run: |
+          status=0
+          git grep -nIiE '(ingest|api|app)[.]apilens[.]ai' -- \
+            apps/docs 'packages/*/README.md' packages/action-release \
+            ':!apps/docs/content/(blog)/releases/alpha-1-launch.mdx' || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "::error::These lines name an upstream host. Use example.com hosts, and link to /self-host/install for the dashboard."
+            exit 1
+          fi
+          [ "$status" -eq 1 ]
+
+  sdk-install-commands:
+    name: Printed SDK install commands
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.sdk-ts == 'true' || needs.changes.outputs.sdk-java == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      # Runs what the dashboard shows, in containers with nothing else installed.
+      - name: Node.js
+        run: apps/ui/scripts/check-install-commands.sh node
+      - name: Java
+        run: apps/ui/scripts/check-install-commands.sh java
+
   helm:
     name: Helm chart (lint, template)
     needs: changes
@@ -504,6 +562,8 @@ jobs:
           version: ${{ env.CT_VERSION }}
       - name: ct lint
         run: ct lint --charts deploy/helm/apilens --validate-maintainers=false --check-version-increment=false
+      - name: Metrics port and pprof
+        run: deploy/test/helm_metrics_test.sh
 
   installer:
     name: One-step installer (deploy/install.sh)
@@ -521,6 +581,13 @@ jobs:
         run: shellcheck -s sh deploy/install.sh
       - name: Install from the checkout
         run: ./deploy/install.sh --build --email owner@example.com --org acme | tee install.log
+      - name: Published ports, metrics and pprof settings
+        run: deploy/test/compose_metrics_test.sh
+      - name: Metrics are served on the compose network only
+        working-directory: deploy/compose
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/metrics)" = 404
+          docker compose exec -T web wget -qO- http://apilens:9090/metrics | grep -q '^apilens_http_requests_total'
       - name: The stack serves and the first owner can sign in
         run: |
           curl -fsS http://localhost:8080/readyz
@@ -559,6 +626,21 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      # For the webhook receiver of test/e2e/alerts_e2e_test.go: channels only take https URLs.
+      # The key stays outside the directory the stack mounts.
+      - name: Create a certificate for the webhook receiver
+        run: |
+          dir="$RUNNER_TEMP/e2e-webhook"
+          mkdir -p "$dir/trusted"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 \
+            -subj /CN=host.docker.internal -addext subjectAltName=DNS:host.docker.internal \
+            -keyout "$dir/key.pem" -out "$dir/trusted/cert.pem"
+          chmod 644 "$dir/trusted/cert.pem"
+          {
+            echo "APILENS_E2E_CERT_DIR=$dir/trusted"
+            echo "APILENS_E2E_WEBHOOK_CERT=$dir/trusted/cert.pem"
+            echo "APILENS_E2E_WEBHOOK_KEY=$dir/key.pem"
+          } >> "$GITHUB_ENV"
       - name: Start stack
         run: $COMPOSE up -d --build --wait --wait-timeout 300 apilens web
       - name: Seed a project and API key
@@ -585,7 +667,7 @@ jobs:
           APILENS_E2E_CLICKHOUSE_USER: apilens
           APILENS_E2E_CLICKHOUSE_PASSWORD: ci-clickhouse
           APILENS_E2E_MAILPIT_URL: http://127.0.0.1:8025
-        run: go test -count=1 -tags=e2e ./test/e2e/...
+        run: go test -count=1 -timeout 15m -tags=e2e ./test/e2e/...
       - name: Install UI dependencies
         id: playwright
         run: |
@@ -690,6 +772,15 @@ jobs:
           path: apps/ui/test-results/
           retention-days: 7
           if-no-files-found: ignore
+      # Written by e2e-fake/alerts-screens.spec.ts, on whichever shard runs it.
+      - name: Upload Alerts screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alerts-screens-${{ matrix.shard }}
+          path: apps/ui/test-results/**/alerts-*.png
+          retention-days: 7
+          if-no-files-found: ignore
 
   security:
     name: Security (zizmor, actionlint, osv-scanner)
@@ -741,6 +832,8 @@ jobs:
       - sdk-browser
       - sdk-java
       - action-release
+      - no-default-ingest
+      - sdk-install-commands
       - helm
       - installer
       - e2e

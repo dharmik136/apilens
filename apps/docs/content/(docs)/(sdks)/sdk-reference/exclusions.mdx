@@ -85,6 +85,7 @@ Exclusions are decided when the request arrives, before routing, so they match t
 app.add_middleware(
     ApiLensMiddleware,
     api_key="apilens_xxx",
+    base_url="https://ingest.example.com/v1",
     app_id="orders-api",
     exclude_paths=[r"^/internal/", r"^/orders/[^/]+/export$"],
     exclude_user_agents=[r"^uptimerobot"],
@@ -94,6 +95,7 @@ app.add_middleware(
 ```ts tab="TypeScript"
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: process.env.APILENS_APP_ID,
   excludePaths: ["^/internal/", /^\/orders\/[^/]+\/export$/],
   excludeUserAgents: ["^uptimerobot"],
@@ -124,6 +126,7 @@ app.add_middleware(ApiLensMiddleware, ..., default_exclusions=False)
 ```ts tab="TypeScript"
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: process.env.APILENS_APP_ID,
   defaultExclusions: false,
 });

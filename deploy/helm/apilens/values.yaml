@@ -342,6 +342,10 @@ web:
   # APILENS_PUBLIC_URL: origin users open the dashboard at. Empty = derived
   # from `ingress.webHost` (https when `ingress.tls` is set).
   publicUrl: ""
+  # APILENS_PUBLIC_INGEST_URL: address SDKs send events to, shown in the
+  # dashboard's install snippets. Empty = derived from `ingress.ingestHost`;
+  # with neither, the dashboard asks for it.
+  publicIngestUrl: ""
   extraEnv: []
 
 service:
@@ -392,5 +396,15 @@ topologySpreadConstraints: []
 defaultTopologySpread: true
 
 metrics:
-  # Adds prometheus.io/* scrape annotations to role pods.
+  # Adds prometheus.io/* scrape annotations to role pods, for adminPort when it
+  # is on, else for port 8080. Not added when neither port serves /metrics.
   podAnnotations: true
+  # Container port `admin`: serves /metrics without authentication
+  # (server.admin_addr); 0 disables it. No Service or ingress exposes it, but
+  # other pods can reach it: restrict it with a NetworkPolicy.
+  adminPort: 9090
+  # Serve /metrics on port 8080 too, the port the Service and the ingress expose
+  # (server.public_metrics).
+  public: false
+  # Serve pprof on adminPort (server.pprof). Turn it on only to debug.
+  pprof: false

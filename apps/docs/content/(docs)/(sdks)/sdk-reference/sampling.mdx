@@ -98,6 +98,7 @@ Each stored span records the rate its request was kept at (`sample_rate`; 1 for 
 app.add_middleware(
     ApiLensMiddleware,
     api_key="apilens_xxx",
+    base_url="https://ingest.example.com/v1",
     app_id="orders-api",
     sample_rate=0.1,  # detail for 10% of requests; 100% still counted
 )
@@ -106,6 +107,7 @@ app.add_middleware(
 ```ts tab="TypeScript"
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: process.env.APILENS_APP_ID,
   sampleRate: 0.1, // detail for 10% of requests; 100% still counted
 });
@@ -130,6 +132,7 @@ app.add_middleware(
 ```ts tab="TypeScript"
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: process.env.APILENS_APP_ID,
   sampleOnResponse: (info) => info.statusCode >= 400,
 });
@@ -157,6 +160,7 @@ app.add_middleware(
 ```ts tab="TypeScript"
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: process.env.APILENS_APP_ID,
   sampleOnResponse: (info) => (info.statusCode >= 400 ? true : 0.1),
 });
@@ -186,6 +190,7 @@ app.add_middleware(
 ```ts tab="TypeScript"
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: process.env.APILENS_APP_ID,
   sampleRate: 0.05,
   sampleOnRequest: (info) => (info.path.startsWith("/billing") ? true : undefined),

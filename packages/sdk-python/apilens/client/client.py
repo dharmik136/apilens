@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import gzip
 import json
 import logging
@@ -109,6 +110,27 @@ def _resolve_mode(value: str) -> str:
     if not raw.strip():
         return MODE_THREAD
     return parse_mode(raw, name=ENV_MODE)
+
+
+# Env fallback for ``ApiLensConfig.base_url``.
+ENV_BASE_URL = "APILENS_BASE_URL"
+_no_base_url_warned = False
+_no_base_url_lock = threading.Lock()
+
+
+def _warn_no_base_url() -> None:
+    """Say once per process that nothing is sent because no address is set."""
+    global _no_base_url_warned
+    with _no_base_url_lock:
+        if _no_base_url_warned:
+            return
+        _no_base_url_warned = True
+    logger.warning(
+        "API Lens has no ingest address, so it sends nothing. Set base_url (or the "
+        "%s environment variable) to your ingest URL, e.g. https://ingest.example.com/v1.",
+        ENV_BASE_URL,
+    )
+
 
 # Fixed per-record overhead added to the variable-length string fields when
 # estimating a queued record's size (object headers, scalars, short fields).
@@ -395,7 +417,9 @@ class ApiLensConfig:
     # Required: pass it or set APILENS_API_KEY (the client raises without one).
     api_key: str = ""
     project_slug: str = ""
-    base_url: str = "https://ingest.apilens.ai/v1"
+    # Your ingest URL, e.g. https://ingest.example.com/v1 (env APILENS_BASE_URL).
+    # There is no default: without one the client sends nothing and warns once.
+    base_url: str = ""
     environment: str = "production"
     ingest_path: str = "/requests"
     spans_path: str = "/traces"
@@ -512,6 +536,7 @@ class ApiLensConfig:
     user_agent: str = f"apilenss/{__version__}"
 
     def __post_init__(self) -> None:
+        self.base_url = (self.base_url or "").strip() or (os.getenv(ENV_BASE_URL) or "").strip()
         if not self.release:
             self.release = detect_release()
         if not self.commit:
@@ -568,6 +593,13 @@ class ApiLensClient:
             raise ValueError(
                 f"resources_interval must be >= {RESOURCES_MIN_INTERVAL_SECONDS:g} seconds"
             )
+
+        if config.enabled and not config.base_url:
+            # No address: never guess one. The client is off, on its own copy of
+            # the config, and the host app runs as if capture were disabled.
+            config = copy.copy(config)
+            config.enabled = False
+            _warn_no_base_url()
 
         self.config = config
         self._queue: deque[RequestRecord] = deque()
@@ -664,6 +696,8 @@ class ApiLensClient:
         return self._resources
 
     def start(self) -> None:
+        if not self.config.base_url:
+            return
         if self._resources is not None:
             # Inline mode starts no thread: ``flush()`` samples when one is due.
             self._resources.start()
@@ -769,6 +803,8 @@ class ApiLensClient:
         network errors are retried up to ``METADATA_MAX_RETRIES`` times (after
         ``Retry-After`` when the server sends one); any other 4xx is final.
         """
+        if not self.config.base_url:
+            return False
         body = _strip_api_key_fields(dict(payload))
         body["routes"] = cap_routes(body.get("routes"))
         encoded = _dumps(body)
@@ -853,7 +889,11 @@ class ApiLensClient:
         return self._policies.get(app_id or self.config.app_id, ALLOW_ALL)
 
     def _heartbeats_enabled(self) -> bool:
-        return self.config.send_heartbeat and env_send_heartbeat_enabled()
+        return (
+            bool(self.config.base_url)
+            and self.config.send_heartbeat
+            and env_send_heartbeat_enabled()
+        )
 
     def register_app(self, app_id: str, environment: str = "") -> None:
         """Send heartbeats for ``app_id`` in ``environment`` (default: the

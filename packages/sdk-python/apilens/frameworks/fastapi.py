@@ -52,7 +52,10 @@ def instrument_fastapi(
         from apilens.fastapi import ApiLensMiddleware
 
         app = FastAPI()
-        app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="my-app")
+        app.add_middleware(
+            ApiLensMiddleware, api_key="apilens_xxx",
+            base_url="https://ingest.example.com/v1", app_id="my-app",
+        )
 
     **Identifying consumers** — inject via a FastAPI Dependency so it runs
     automatically on every request that calls your auth::
@@ -61,7 +64,10 @@ def instrument_fastapi(
         from apilens.fastapi import ApiLensMiddleware, set_consumer
 
         app = FastAPI()
-        app.add_middleware(ApiLensMiddleware, api_key="apilens_xxx", app_id="my-app")
+        app.add_middleware(
+            ApiLensMiddleware, api_key="apilens_xxx",
+            base_url="https://ingest.example.com/v1", app_id="my-app",
+        )
 
         async def consumer_dep(request: Request):
             user = getattr(request.state, "user", None)   # set by your auth middleware
@@ -80,7 +86,8 @@ def instrument_fastapi(
     **Centralized resolver** — alternative if you prefer a single callback::
 
         app.add_middleware(
-            ApiLensMiddleware, api_key="apilens_xxx", app_id="my-app",
+            ApiLensMiddleware, api_key="apilens_xxx",
+            base_url="https://ingest.example.com/v1", app_id="my-app",
             get_consumer=lambda scope, headers: headers.get("x-user-id"),
         )
     """

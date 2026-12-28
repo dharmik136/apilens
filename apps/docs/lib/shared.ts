@@ -5,7 +5,7 @@ export const siteUrl = "https://docs.apilens.ai";
 export const docsRoute = "/";
 
 export const gitConfig = {
-  user: "apilens",
+  user: "dharmik136",
   repo: "apilens",
   branch: "main-sandbox",
   contentDir: "apps/docs/content",
@@ -13,7 +13,6 @@ export const gitConfig = {
 
 export const links = {
   website: "https://apilens.ai",
-  app: "https://app.apilens.ai",
-  github: "https://github.com/apilens/apilens",
-  discord: "https://discord.com/invite/GucYGFRh",
+  install: "/self-host/install",
+  github: `https://github.com/${gitConfig.user}/${gitConfig.repo}/tree/${gitConfig.branch}`,
 };

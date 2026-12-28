@@ -207,6 +207,7 @@ export type ApiLensClientConfig = {
    */
   appId?: string;
   app_id?: string;
+  /** Your ingest URL (env `APILENS_BASE_URL`). No default: without one nothing is sent. */
   baseUrl?: string;
   base_url?: string;
   ingestPath?: string;

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { FRAMEWORKS, STILL_WAITING_MS, appSlug, connectQuery, connectSnippet, connectState, connectStateText, frameworksOf, isEnvironmentName, parseConnectParams } from "./connect";
+import { INGEST_URL_PLACEHOLDER } from "./install";
+import { JAVA_DEPENDENCY, JAVA_INSTALL, NODE_INSTALL } from "./sdk-source";
 
-const cloud = "https://ingest.apilens.ai";
-const base = { apiKey: "apl_live_x", appName: "payments-api", environment: "production", ingestUrl: cloud };
+const ingest = "https://ingest.example.com";
+const base = { apiKey: "apl_live_x", appName: "payments-api", environment: "production", ingestUrl: ingest };
 
 describe("appSlug", () => {
   it("follows the edge's normalisation", () => {
@@ -45,18 +47,37 @@ describe("connectSnippet", () => {
       expect(s.code, f.id).toContain("production");
     }
   });
+  it.each(FRAMEWORKS.map((f) => [f.id, f.language] as const))("%s installs from a place that has the package", (framework, language) => {
+    const s = connectSnippet({ ...base, framework });
+    if (language === "python") {
+      expect(s.install).toBe(`pip install "apilenss[${framework}]"`);
+      expect(s.installNote).toBeUndefined();
+      return;
+    }
+    // Neither npm nor Maven Central has the SDK: build it from source.
+    expect(s.install).toBe(language === "node" ? NODE_INSTALL : JAVA_INSTALL);
+    expect(s.install).not.toMatch(/npm install apilens-js-sdk/);
+    expect(s.installNote).toMatch(/needs git/i);
+    expect(s.dependency).toBe(language === "java" ? JAVA_DEPENDENCY : undefined);
+  });
   it("uses the FastAPI middleware's env option", () => {
     const s = connectSnippet({ ...base, framework: "fastapi" });
     expect(s.install).toBe('pip install "apilenss[fastapi]"');
     expect(s.code).toContain('env="production"');
     expect(s.code).toContain('api_key="apl_live_x"');
   });
-  it("names the base URL only for another ingest", () => {
-    expect(connectSnippet({ ...base, framework: "fastapi" }).code).not.toContain("base_url");
-    const local = connectSnippet({ ...base, framework: "fastapi", ingestUrl: "http://localhost:8080" });
-    expect(local.code).toContain('base_url="http://localhost:8080/v1"');
-    expect(connectSnippet({ ...base, framework: "express", ingestUrl: "http://localhost:8080" }).code).toContain('baseUrl: "http://localhost:8080/v1"');
-    expect(connectSnippet({ ...base, framework: "spring", ingestUrl: "http://localhost:8080" }).code).toContain("apilens.base-url=http://localhost:8080/v1");
+  it("always names the install's own ingest URL, for every framework", () => {
+    const line: Record<string, string> = { python: 'base_url="https://ingest.example.com/v1"', node: 'baseUrl: "https://ingest.example.com/v1"', java: "apilens.base-url=https://ingest.example.com/v1" };
+    for (const f of FRAMEWORKS) {
+      const want = f.id === "django" ? 'APILENS_BASE_URL = "https://ingest.example.com/v1"' : line[f.language];
+      expect(connectSnippet({ ...base, framework: f.id }).code, f.id).toContain(want);
+    }
+  });
+  it("shows the placeholder when the ingest URL is unknown, never another address", () => {
+    for (const f of FRAMEWORKS) {
+      const { code } = connectSnippet({ ...base, framework: f.id, ingestUrl: "" });
+      expect(code.match(/https?:\/\/[^\s"]+/g), f.id).toEqual([`${INGEST_URL_PLACEHOLDER}/v1`]);
+    }
   });
   it("quotes values safely", () => {
     expect(connectSnippet({ ...base, framework: "express", appName: 'a"b' }).code).toContain('appId: "a\\"b"');
