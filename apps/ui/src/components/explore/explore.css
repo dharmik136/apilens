@@ -280,7 +280,7 @@
 button.exc-legend__item { height: 20px; margin: -2px 0; padding: 2px 6px; box-sizing: border-box; border: 0; border-radius: var(--radius-control); background: none; cursor: pointer; transition: background-color .12s, opacity .12s; }
 button.exc-legend__item:hover { background: var(--surface-2); }
 button.exc-legend__item[aria-pressed="true"] { background: var(--accent-soft); }
-button.exc-legend__item.is-off { opacity: .45; }
+button.exc-legend__item.is-off { opacity: .75; }
 button.exc-legend__item.is-off:hover { opacity: 1; }
 button.exc-legend__item:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .exc-legend__n { font-family: var(--font-mono); color: var(--ink); }

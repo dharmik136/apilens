@@ -284,7 +284,7 @@ test("opens with Enter, moves between tabs with arrows, and says so for a sample
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(drawer(page).getByRole("heading", { level: 2 })).toHaveText("200GET/health");
-  await expect(mainTabs(page)).toHaveText(["Request", "Response", "Timeline0", "Services", "Raw"]);
+  await expect(mainTabs(page)).toHaveText(["Request", "Response", "Timeline", "Services", "Raw"]);
   const notKept = panel(page).getByText("Not kept: this request was sampled out, so the SDK stored a base record");
   await expect(tab(page, "Request")).toHaveAttribute("aria-selected", "true");
   await expect(notKept).toBeVisible();

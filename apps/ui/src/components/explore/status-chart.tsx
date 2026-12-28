@@ -128,6 +128,8 @@ export function StatusChart({
   const lo = sel ? Math.min(sel.a, sel.b) : 0;
   const hi = sel ? Math.max(sel.a, sel.b) : 0;
   const selWindow = sel?.done ? selectionWindow(timeline, lo, hi) : null;
+  // A selection growing from the keyboard is read out too (a drag has no focused bar and stays silent).
+  const saidWindow = selWindow ?? (sel && focus !== null ? selectionWindow(timeline, lo, hi) : null);
   const apply = () => {
     setSel(null);
     if (selWindow) onRange(selWindow.from, selWindow.to);
@@ -326,7 +328,7 @@ export function StatusChart({
         arrows selects several, Enter opens the menu, and Escape cancels.
       </p>
       <p className="ex-sr" aria-live="polite">
-        {selWindow ? `Selected ${windowText(selWindow.from, selWindow.to, tz)}.` : focus !== null && buckets[focus] ? bucketWords(timeline, focus, tz) : ""}
+        {saidWindow ? `Selected ${windowText(saidWindow.from, saidWindow.to, tz)}.` : focus !== null && buckets[focus] ? bucketWords(timeline, focus, tz) : ""}
       </p>
     </section>
   );
