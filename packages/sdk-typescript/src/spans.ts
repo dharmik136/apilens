@@ -28,6 +28,7 @@ import type * as nodeModule from "node:module";
 import type { ApiLensClient } from "./client.js";
 import { builtin, processEnv } from "./runtime.js";
 import { buildTracestate } from "./sampling.js";
+import { shared } from "./shared.js";
 import {
   currentTraceContext,
   formatTraceparent,
@@ -568,6 +569,8 @@ function subscribe(name: string, handler: (message: unknown) => void): void {
 }
 
 let outboundInstrumented = false;
+// Shared by every entry point and build: a second subscription would record each `fetch` twice.
+const undici = shared("undici", () => ({ subscribed: false }));
 
 /**
  * Trace outbound HTTP made while handling a request: `http`/`https`
@@ -593,9 +596,12 @@ export function instrumentOutboundHttp(): void {
     // Leave http untraced rather than fail.
   }
   try {
-    subscribe("undici:request:create", onUndiciCreate);
-    subscribe("undici:request:headers", onUndiciHeaders);
-    subscribe("undici:request:error", onUndiciError);
+    if (!undici.subscribed) {
+      subscribe("undici:request:create", onUndiciCreate);
+      subscribe("undici:request:headers", onUndiciHeaders);
+      subscribe("undici:request:error", onUndiciError);
+      undici.subscribed = true;
+    }
   } catch {
     // diagnostics_channel unavailable: fetch stays untraced.
   }
