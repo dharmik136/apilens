@@ -121,6 +121,8 @@ tasks:
     desc: Go unit tests
     cmds:
       - go test -race -count=1 ./...
+      # Timing budgets do not hold under the race detector.
+      - go test -count=1 -run '^TestRedactRequest16KBUnderOneMillisecond$' ./internal/ingest/
 
   test:integration:
     desc: Go integration tests against real Postgres/ClickHouse/Valkey (needs Docker)

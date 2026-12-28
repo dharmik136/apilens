@@ -158,6 +158,9 @@ jobs:
         run: go vet ./...
       - name: Unit tests
         run: go test -race -count=1 ./...
+      # Timing budgets do not hold under the race detector.
+      - name: Timing tests
+        run: go test -count=1 -run '^TestRedactRequest16KBUnderOneMillisecond$' ./internal/ingest/
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
