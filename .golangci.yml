@@ -5,6 +5,7 @@ run:
   build-tags:
     - integration
     - e2e
+    - querybench
 
 linters:
   default: standard # errcheck, govet, ineffassign, staticcheck, unused
