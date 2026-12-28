@@ -190,7 +190,12 @@
 - Added `apilens.capture-ip` / `apilens.anonymize-ip` (`captureIp` /
   `anonymizeIp` on `ApiLensSpringOptions`) and `IpPrivacy`: IPv4 truncated to
   /24, IPv6 to /48. `APILENS_CAPTURE_IP=false` / `APILENS_ANONYMIZE_IP=true`
-  can only tighten the configured policy.
+  can only tighten the configured policy. Both also cover captured headers that
+  carry an address (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`,
+  `CF-Connecting-IP`, ...), with the same results as the Python and JS SDKs:
+  `[redacted]` without the IP, each address truncated when anonymised. Outside
+  Spring, `Redactor.serializeHeaders(headers, captureIp, anonymizeIp)` does the
+  same.
 - Added sampling: `sampleRate` (`apilens.sample-rate`) plus `sampleOnRequest` /
   `sampleOnResponse` callbacks returning `SampleDecision` (`KEEP`, `DROP`,
   `probability(p)`, `UNDECIDED`). A sampled-out request still sends its base

@@ -1161,6 +1161,19 @@ variables tighten this per deployment and cannot loosen what is configured.
 Outside Spring, `IpPrivacy.apply(ip, captureIp, anonymizeIp)` applies the same
 policy.
 
+The options also cover captured **headers that carry an address**:
+`X-Forwarded-For`, `Forwarded`, and headers named like `X-Real-IP`,
+`CF-Connecting-IP`, `True-Client-IP` or `CloudFront-Viewer-Address`. With
+`capture-ip=false` their value is `[redacted]`; with `anonymize-ip=true` each
+address in the list is truncated and anything else in it, such as a `Forwarded`
+element, is `[redacted]`. Add a proxy header with another name to
+`redact-headers`. Outside Spring,
+`Redactor.serializeHeaders(headers, captureIp, anonymizeIp)` does the same.
+
+Not covered: an address your app itself puts in a URL, a body, a consumer id, a
+log or an error message. `sampleOnRequest`, the consumer resolver and the mask
+callbacks run in your process and still see the full address.
+
 ### Body capture and mask callbacks
 
 Only JSON (`application/json`, `*+json`), `text/*` and

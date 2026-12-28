@@ -57,24 +57,15 @@ class ApiLensWebFilterTest {
     }
   }
 
-  /** Known gap: the IP options do not cover captured forwarding headers. Flip this when they do. */
+  /** Proxies repeat the client address in headers, so the IP options cover those too. */
   @Test
-  void ipOptionsDoNotCoverCapturedHeadersYet() throws Exception {
-    for (ApiLensSpringOptions options : List.of(
-        ApiLensSpringOptions.builder().captureIp(false).build(),
-        ApiLensSpringOptions.builder().anonymizeIp(true).build())) {
-      try (IngestServer server = IngestServer.start()) {
-        ApiLensClient client = testClient(server);
-        MockServerWebExchange exchange = MockServerWebExchange.from(
-            MockServerHttpRequest.get("/orders").header("X-Forwarded-For", "203.0.113.42").build());
-        new ApiLensWebFilter(client, options).filter(exchange, ex -> Mono.empty()).block();
-        client.flushAll();
-        String body = server.bodies().get(0);
-        client.shutdown(false);
-        assertTrue(!body.contains("\"ip_address\":\"203.0.113.42\""), body);
-        assertTrue(body.contains("203.0.113.42"), body);
-      }
-    }
+  void ipOptionsCoverCapturedForwardingHeaders() throws Exception {
+    assertForwardingHeaders(
+        ApiLensSpringOptions.builder().build(), "203.0.113.42, 198.51.100.7", "for=203.0.113.42");
+    assertForwardingHeaders(
+        ApiLensSpringOptions.builder().captureIp(false).build(), "[redacted]", "[redacted]");
+    assertForwardingHeaders(
+        ApiLensSpringOptions.builder().anonymizeIp(true).build(), "203.0.113.0, 198.51.100.0", "[redacted]");
   }
 
   @Test
@@ -285,6 +276,25 @@ class ApiLensWebFilterTest {
       JsonNode record = ApiLensWebFilterE2ETest.records(server, "raw_path").get(0);
       assertEquals("{\"replaced\":true}", record.get("request_payload").asText());
       client.shutdown(false);
+    }
+  }
+
+  private static void assertForwardingHeaders(
+      ApiLensSpringOptions options, String forwardedFor, String forwarded) throws Exception {
+    try (IngestServer server = IngestServer.start()) {
+      ApiLensClient client = testClient(server);
+      MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/orders")
+          .header("X-Forwarded-For", "203.0.113.42", "198.51.100.7")
+          .header("Forwarded", "for=203.0.113.42")
+          .build());
+      new ApiLensWebFilter(client, options).filter(exchange, ex -> {
+        ex.getResponse().getHeaders().set("X-Forwarded-For", "203.0.113.42, 198.51.100.7");
+        ex.getResponse().getHeaders().set("Forwarded", "for=203.0.113.42");
+        return Mono.empty();
+      }).block();
+      client.flushAll();
+      client.shutdown(false);
+      ApiLensSpringFilterTest.assertSentForwardingHeaders(server, forwardedFor, forwarded);
     }
   }
 
