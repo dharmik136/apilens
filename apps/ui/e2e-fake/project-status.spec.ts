@@ -42,8 +42,10 @@ test("an old slug deep link lands on the same view under the new slug, query kep
   expect(new URL(page.url()).search).toBe("?range=7d&env=production");
   expect(res?.status()).toBe(200);
   await expect(page.getByRole("heading", { level: 1, name: "Traffic" })).toBeVisible();
-  // The switcher and sidebar name the project by its current slug.
-  await expect(page.getByRole("link", { name: "Explore" })).toHaveAttribute("href", /^\/project\/shop-api\/explore/);
+  // The switcher and sidebar name the project by its current slug. The sidebar is folded to icons until hovered.
+  const pages = page.getByRole("navigation", { name: "Pages" });
+  await pages.hover();
+  await expect(pages.getByRole("link", { name: "Explore" })).toHaveAttribute("href", /^\/project\/shop-api\/explore/);
 });
 
 test("a paused project shows the banner on every page and Resume clears it", async ({ page }) => {

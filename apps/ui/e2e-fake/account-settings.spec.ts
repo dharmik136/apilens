@@ -18,15 +18,17 @@ async function signIn(page: Page, next: string) {
 
 const sectionNav = (page: Page) => page.getByRole("navigation", { name: "Account settings" });
 
-test("opens Profile at /settings with the Account breadcrumb", async ({ page }) => {
+test("opens Profile at /settings, the top bar naming only Account settings", async ({ page }) => {
   await signIn(page, "/settings");
   // The page anatomy (#1051): the H1 names the settings area, the H2 the section.
   await expect(page.getByRole("heading", { level: 1, name: "Account settings" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Profile" })).toBeVisible();
-  const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
-  await expect(crumbs.getByRole("link", { name: "Account" })).toHaveAttribute("href", "/settings");
-  await expect(crumbs.getByText("Profile")).toHaveAttribute("aria-current", "page");
+  // Account scope: no organization or project to switch.
+  const crumbs = page.getByRole("navigation", { name: "Scope" });
+  await expect(crumbs).toHaveText("Account settings");
+  await expect(crumbs.getByRole("button")).toHaveCount(0);
   await expect(sectionNav(page).getByRole("link")).toHaveText(["Profile", "Security", "Sessions", "Preferences", "Danger zone"]);
+  await expect(sectionNav(page).getByRole("link", { name: "Profile" })).toHaveAttribute("href", "/settings");
   await expect(sectionNav(page).getByRole("link", { name: "Profile" })).toHaveAttribute("aria-current", "page");
 });
 
