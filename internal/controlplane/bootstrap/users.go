@@ -64,32 +64,18 @@ type MemberResult struct {
 // o.OrgSlug with role o.Role, creating the user first when o.Create is set.
 // A new membership emits membership.upserted and audits member.added; a role
 // change emits membership.upserted and audits member.role_changed; an
-// unchanged role writes nothing. The actor of the audit events is the system
-// (the operator running the CLI), and the last owner is never demoted.
+// unchanged role writes nothing. It is all one transaction: a change that is
+// refused or fails leaves nothing behind, not even the user. The actor of the
+// audit events is the system (the operator running the CLI), and the last
+// owner is never demoted.
 func EnsureMember(ctx context.Context, pool *pgxpool.Pool, o MemberOptions) (MemberResult, error) {
 	email := strings.TrimSpace(o.Email)
 	if !strings.Contains(email, "@") || !orgs.ValidRole(o.Role) {
 		return MemberResult{}, ErrInvalidMember
 	}
-	var (
-		user    identitydb.User
-		created bool
-		err     error
-	)
-	if o.Create {
-		user, created, err = users.New(pool).FindOrCreateByVerifiedEmail(ctx, email, users.SourceOperator)
-	} else {
-		user, err = identitydb.New(pool).GetUserByEmail(ctx, email)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return MemberResult{}, ErrUserNotFound
-		}
-	}
-	if err != nil {
-		return MemberResult{}, fmt.Errorf("user: %w", err)
-	}
-	res := MemberResult{UserID: user.ID, Email: user.Email, UserCreated: created, OrgSlug: o.OrgSlug, Role: o.Role}
+	var res MemberResult
 	recorder := audit.New(pool)
-	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
 		org, err := q.GetOrganizationBySlug(ctx, o.OrgSlug)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -103,7 +89,22 @@ func EnsureMember(ctx context.Context, pool *pgxpool.Pool, o MemberOptions) (Mem
 		if _, err := q.LockOrganization(ctx, org.ID); err != nil {
 			return fmt.Errorf("lock organization: %w", err)
 		}
-		res.OrgID = org.ID
+		var (
+			user    identitydb.User
+			created bool
+		)
+		if o.Create {
+			user, created, err = users.New(tx).FindOrCreateByVerifiedEmail(ctx, email, users.SourceOperator)
+		} else {
+			user, err = identitydb.New(tx).GetUserByEmail(ctx, email)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrUserNotFound
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("user: %w", err)
+		}
+		res = MemberResult{UserID: user.ID, Email: user.Email, UserCreated: created, OrgID: org.ID, OrgSlug: o.OrgSlug, Role: o.Role}
 		actx := audit.WithTx(ctx, tx)
 		meta := map[string]any{"org_id": org.ID.String(), "slug": org.Slug, "method": "cli"}
 		m, err := q.GetMembership(ctx, db.GetMembershipParams{OrgID: org.ID, UserID: user.ID})
