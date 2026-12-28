@@ -4,7 +4,7 @@
 // holds still under reduced motion, and every screen paints its form without JavaScript.
 //
 // Screenshots of every screen, theme and width: `AUTH_SHOTS=<dir> pnpm test:e2e:fake auth-a11y`.
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { type Page, expect, test } from "@playwright/test";
 import { AUTH_SCREENS, type AuthScreen, SIGN_IN, SIGN_UP, VERIFY, atRest, openScreen } from "./auth-screens";
 

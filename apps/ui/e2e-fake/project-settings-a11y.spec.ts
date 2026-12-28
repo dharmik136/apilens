@@ -3,7 +3,7 @@
 // 390 px: one `h1` then an `h2` naming every card (no skipped levels), no sideways scroll, and axe
 // finding no serious or critical WCAG 2.2 AA violations (colour contrast included). No email is sent.
 // Screenshots: `PROJECT_SETTINGS_SHOTS=<dir> pnpm test:e2e:fake project-settings-a11y`.
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";

@@ -2,7 +2,7 @@
 // which plays the alerts API: channels are only stored, configs are never returned, and a test send
 // is answered by the fake (a webhook whose URL says "gone" is refused with HTTP 410). No message is
 // sent by any test here. `/__fake/sections` plays the Notification channels switch.
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";

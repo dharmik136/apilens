@@ -1,7 +1,7 @@
 // Explore request drawer (#588) against the fake identity (e2e-fake/fake-identity.ts), which plays
 // the query role: `GET /requests` answers the rows `/__fake/requests` seeded for shop, and
 // `GET /requests/{id}` the row with that id merged with its `detail`. No email is sent by any test here.
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { type Locator, type Page, expect, test } from "@playwright/test";
 import { expectSmoothScroll } from "./scroll-speed";
 

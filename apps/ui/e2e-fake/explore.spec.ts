@@ -1,7 +1,7 @@
 // Explore request log (#585) and its filters (#586) against the fake identity (e2e-fake/fake-identity.ts), which plays the
 // query role: `GET /requests` answers what `/__fake/requests` seeded for shop; `/__fake/query-down`
 // makes it answer 503. No email is sent by any test here.
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { type Page, expect, test } from "@playwright/test";
 import { expectSmoothScroll } from "./scroll-speed";
 
