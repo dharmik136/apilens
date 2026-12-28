@@ -182,6 +182,12 @@ main() {
 		# GitHub's archives name their commit in the tar header.
 		commit=$(gzip -dc "$tgz" 2>/dev/null | head -c 1024 | tr '\0' '\n' |
 			sed -n 's/^52 comment=\([0-9a-f]\{40\}\)$/\1/p')
+		# Look before unpacking over an install: older files (--ref) lack the
+		# check-secrets service this script runs.
+		top=$(tar -tzf "$tgz" 2>/dev/null | head -n 1)
+		[ -n "$top" ] || die "could not unpack the download"
+		tar -xzOf "$tgz" "${top%%/*}/deploy/compose/compose.yaml" 2>/dev/null | grep -q '^  check-secrets:' ||
+			die "$source_repo at $ref is older than this installer; use the deploy/install.sh in a clone of that version"
 		tar -xzf "$tgz" -C "$root" --strip-components=1 || die "could not unpack the download"
 		rm -f "$tgz"
 	fi

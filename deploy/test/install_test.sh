@@ -139,6 +139,24 @@ ok "download: matching images run" ran "up -d --wait --no-build"
 piped "$tmp/dl" FAKE_REV_WEB="$other"
 ok "download: mismatched images are built" ran "up -d --wait --build"
 
+# Files from before the check-secrets service: refused by name, before they
+# replace anything.
+old="$tmp/old-src"
+cp -R "$repo" "$old"
+printf 'services: {}\n' >"$old/deploy/compose/compose.yaml"
+git -C "$old" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qam old
+git -C "$old" archive --format=tar.gz --prefix=apilens-old/ -o "$tmp/old.tgz" HEAD
+cp "$tmp/dl/deploy/compose/compose.yaml" "$tmp/before.yaml"
+piped "$tmp/dl" FAKE_TARBALL="$tmp/old.tgz" APILENS_REF=old
+ok "older files: fails" test "$status" != 0
+ok "older files: says why" said "at old is older than this installer"
+ok "older files: the install is untouched" cmp -s "$tmp/before.yaml" "$tmp/dl/deploy/compose/compose.yaml"
+ok "older files: nothing started" not ran "compose up"
+echo "not an archive" >"$tmp/broken.tgz"
+piped "$tmp/dl" FAKE_TARBALL="$tmp/broken.tgz"
+ok "broken download: fails" test "$status" != 0
+ok "broken download: says why" said "could not unpack the download"
+
 # A fork: its source, its registry, and the next plain run stays on it.
 piped "$tmp/fork" APILENS_REPO=Acme/lens
 ok "fork: downloads the fork" ran "https://codeload.github.com/Acme/lens/tar.gz/"
