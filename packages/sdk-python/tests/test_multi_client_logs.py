@@ -468,4 +468,51 @@ def test_django_app_next_to_another(monkeypatch, mode, path):
     assert b.logs == []
 
 
+def _django_view(request):
+    from django.http import HttpResponse
+
+    return HttpResponse(status=int(request.path.rsplit("/", 1)[-1]))
+
+
+@pytest.mark.parametrize("mode", ["warning", "off"])
+@pytest.mark.parametrize("path", ["/status/500", "/status/404", "/excluded/500"])
+def test_django_request_log_written_after_the_middleware(monkeypatch, mode, path):
+    # Django logs a returned 4xx / 5xx once every middleware has finished.
+    django = pytest.importorskip("django")
+    from django.conf import settings
+
+    if not settings.configured:
+        settings.configure(
+            DEBUG=False,
+            ALLOWED_HOSTS=["*"],
+            ROOT_URLCONF=__name__,
+            APILENS_API_KEY="apilens_test",
+            APILENS_APP_ID="orders-api",
+        )
+        django.setup()
+    from django.test import Client, override_settings
+    from django.urls import re_path
+
+    import apilens.django as apilens_django
+
+    a, b = StubClient(), StubClient()
+    monkeypatch.setattr(apilens_django, "_client_singleton", a)
+    monkeypatch.setitem(globals(), "urlpatterns", [re_path("", _django_view)])
+    with override_settings(
+        ROOT_URLCONF=__name__,
+        ALLOWED_HOSTS=["*"],
+        MIDDLEWARE=["apilens.django.ApiLensDjangoMiddleware"],
+        APILENS_CAPTURE_LOGS=mode,
+        APILENS_EXCLUDE_PATHS=["^/excluded/"],
+        APILENS_FLUSH_ON_SHUTDOWN=False,
+    ):
+        django_client = Client()
+        django_client.get("/status/200")  # loads the middleware
+        build("wsgi", b, "app-b", log, capture_logs="warning")  # configured last
+        django_client.get(path)
+    request_logs = [r for r in a.logs if r.logger_name == "django.request"]
+    assert len(request_logs) == (1 if mode == "warning" else 0)
+    assert b.logs == []
+
+
 urlpatterns: list = []
