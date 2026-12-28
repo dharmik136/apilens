@@ -118,7 +118,7 @@ THE FILE .env IS NOT IN HERE, AND THIS BACKUP CANNOT BE RESTORED WITHOUT IT.
 It is deploy/compose/.env in the apiLens folder. The key in it called
 APILENS_IDENTITY__KEY_ENCRYPTION_KEY decrypts the two-factor secrets and the
 keys that sign people in. Keep a copy of that file somewhere safe, but not next
-to this folder: whoever has both can read everything.
+to this folder: whoever has both can sign in as anyone.
 
 To restore, on a server with Docker:
   1. Put the saved .env back as deploy/compose/.env in the apiLens folder.

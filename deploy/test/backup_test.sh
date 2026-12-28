@@ -112,6 +112,9 @@ seed=$(cli seed -with-team -user-email="$email")
 slug=$(jq -er .project_slug <<<"$seed")
 app=$(jq -er .app_slug <<<"$seed")
 key=$(jq -er .api_key <<<"$seed")
+# seed writes its project to Postgres only; until SpiceDB is brought in line the
+# owner cannot open it.
+cli authz reconcile
 token=$(sign_in "$email")
 setup=$(call "$token" POST /api/v1/auth/2fa/enable)
 secret=$(jq -er .secret <<<"$setup")

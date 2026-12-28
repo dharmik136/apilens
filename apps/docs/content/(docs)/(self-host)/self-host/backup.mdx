@@ -13,7 +13,7 @@ To get apiLens back you need two things, so keep both:
 | A backup folder | `apilens/backups/apilens-backup-…` | regularly: a restore goes back to the last one |
 
 <Warning>
-**The backup does not contain `.env`, and it cannot be restored without it.** A key in that file, `APILENS_IDENTITY__KEY_ENCRYPTION_KEY`, decrypts the two-factor secrets and the keys that sign people in. Nobody can recreate it. Copy the file somewhere safe today, for example into a password manager, but not next to the backups: whoever has both can read everything.
+**The backup does not contain `.env`, and it cannot be restored without it.** A key in that file, `APILENS_IDENTITY__KEY_ENCRYPTION_KEY`, decrypts the two-factor secrets and the keys that sign people in. Nobody can recreate it. Copy the file somewhere safe today, for example into a password manager, but not next to the backups: whoever has both can sign in as anyone.
 </Warning>
 
 ## Back up
