@@ -164,11 +164,11 @@ export function TrafficView({
           {points === null ? (
             <ErrorState text={TIMESERIES_LOAD_FAILED} href={trafficHref(project, q)} />
           ) : (
-            <section className="tr-over" aria-label="Requests over time">
+            <div className="tr-over">
               {/* Under the header, edge to edge, as in Explore: the chart doesn't move between pages, and
                   the totals sit over the bars where Explore's do. */}
               <TrafficTimeline points={points} page={select.page} summary={trafficTotals(summary, audience?.consumers ?? null)} />
-            </section>
+            </div>
           )}
 
 
