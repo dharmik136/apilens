@@ -8,8 +8,8 @@
 # `log` email provider the sign-in code is in `docker compose logs apilens`.
 #
 # Exposes only the API port (8080: ingest, identity, dashboard API) and the
-# dashboard (3000), on APILENS_BIND_ADDR (unset: every interface). Terminate TLS in front of both (Caddy, nginx, a cloud load
-# balancer, ...).
+# dashboard (3000), on APILENS_BIND_ADDR (unset: every interface). Terminate TLS
+# in front of both (Caddy, nginx, a cloud load balancer, ...).
 # Datastores (and SpiceDB) are reachable only on the internal compose network.
 name: apilens
 

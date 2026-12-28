@@ -94,9 +94,9 @@ getenv() { sed -n "s/^$1=//p" "$2" | tail -n 1; }
 # registry_of OWNER/NAME prints where images.yml in that repository publishes.
 registry_of() { printf 'ghcr.io/%s' "${1%%/*}" | tr '[:upper:]' '[:lower:]'; }
 
-# images_match VERSION COMMIT REGISTRY succeeds when the pulled images were built from
-# COMMIT, the commit the files come from. An image Compose does not use under
-# its published name (a compose.override.yaml) is not checked.
+# images_match VERSION COMMIT REGISTRY succeeds when the pulled images were
+# built from COMMIT, the commit the files come from. An image Compose does not
+# use under its published name (a compose.override.yaml) is not checked.
 images_match() {
 	for image in apilens web; do
 		rev=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
