@@ -597,14 +597,14 @@ func TestSections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Sections != (SectionsConfig{}) {
-		t.Errorf("sections = %+v, want every section off by default", cfg.Sections)
+	if want := (SectionsConfig{Incidents: true, NotificationChannels: true}); cfg.Sections != want {
+		t.Errorf("default sections = %+v, want %+v", cfg.Sections, want)
 	}
-	env := []string{kekEnv, "APILENS_SECTIONS__INCIDENTS=true", "APILENS_SECTIONS__NOTIFICATION_CHANNELS=true"}
+	env := []string{kekEnv, "APILENS_SECTIONS__INCIDENTS=false", "APILENS_SECTIONS__DETECTORS=true"}
 	if cfg, err = Load("", env, nil); err != nil {
 		t.Fatal(err)
 	}
-	want := SectionsConfig{Incidents: true, NotificationChannels: true}
+	want := SectionsConfig{NotificationChannels: true, Detectors: true}
 	if cfg.Sections != want {
 		t.Errorf("sections = %+v, want %+v", cfg.Sections, want)
 	}
