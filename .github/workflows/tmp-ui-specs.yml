@@ -23,9 +23,10 @@ jobs:
       matrix:
         include:
           - part: 1
-            files: /two-factor.spec /onboarding.spec
+            files: /onboarding-layout.spec
+            proof: true
           - part: 2
-            files: /invite.spec /welcome.spec
+            files: /auth-a11y.spec
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,6 +58,32 @@ jobs:
         run: pnpm --filter ui test:e2e:fake $FILES
         env:
           FILES: ${{ matrix.files }}
+          NEXT_TELEMETRY_DISABLED: "1"
+      # The tests of the screens fixed on this branch have to fail on the screens it started from.
+      - name: The fixed screens fail without their fixes
+        if: always() && matrix.proof
+        run: |
+          git fetch --quiet --depth=1 origin "$BASE"
+          git checkout --quiet "$BASE" -- apps/ui/src
+          status=0
+          while IFS='|' read -r file title; do
+            echo "::group::$file: $title"
+            if pnpm --filter ui test:e2e:fake "/$file.spec" -g "$title" --output=proof-results < /dev/null; then
+              echo "::endgroup::"; echo "PROOF passes without the fix: $title"; status=1
+            else
+              echo "::endgroup::"; echo "PROOF fails without the fix: $title"
+            fi
+          done <<'TESTS'
+          auth-a11y|every screen paints its heading and form on first load
+          auth-a11y|buttons are at least 44 px tall at 390 px
+          welcome|an invitation accepted elsewhere says so
+          welcome|a taken address opens its field
+          welcome|a name that gives no address suggests none
+          TESTS
+          git checkout --quiet HEAD -- apps/ui/src
+          exit $status
+        env:
+          BASE: 3e6a9c0929e4e853f08978f99e6993923f6b3ece
           NEXT_TELEMETRY_DISABLED: "1"
       - name: Upload Playwright traces
         if: failure()
