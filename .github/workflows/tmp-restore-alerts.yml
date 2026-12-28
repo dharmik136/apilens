@@ -1,0 +1,80 @@
+# Temporary, for this branch only: the Alerts browser specs against the fakes, on top of the
+# integration branch they go into, with the steps of ci.yml's e2e-fake job. Not to be merged.
+name: tmp-restore-alerts
+
+on:
+  push:
+    branches: [feat/restore-alerts]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-restore-alerts-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  specs:
+    name: Alerts specs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Put the branch on top of the integration branch
+        run: |
+          base=$(git rev-parse --verify -q origin/integration/wave-3 || git rev-parse origin/main-sandbox)
+          git -c user.name=ci -c user.email=ci@localhost merge --no-edit "$base"
+          git log --oneline -4
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter ui exec playwright install --with-deps chromium
+      - name: Run the Alerts specs
+        run: pnpm --filter ui test:e2e:fake /alerts /rules.spec /detectors.spec /health-checks.spec /incident /nav-sections.spec /external-links.spec --reporter=list
+      - name: Upload Alerts screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alerts-screens
+          path: apps/ui/test-results/**/alerts-*.png
+          retention-days: 30
+          if-no-files-found: error
+
+  checks:
+    name: Typecheck, unit tests, build, and the new tests without the fix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Put the branch on top of the integration branch
+        run: |
+          base=$(git rev-parse --verify -q origin/integration/wave-3 || git rev-parse origin/main-sandbox)
+          git -c user.name=ci -c user.email=ci@localhost merge --no-edit "$base"
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter ui typecheck
+      - run: pnpm --filter ui test
+      - run: pnpm --filter ui build
+      - run: pnpm --filter ui exec playwright install --with-deps chromium
+      - name: The three phone tests fail with the styles from before the fix
+        shell: bash
+        run: |
+          git checkout 60cdeca0adbce7f7a25c7c5832e7e19188ebd048 -- apps/ui/src/components/stream/stream.css apps/ui/src/components/alerts/alerts.css apps/ui/src/components/project-settings/health-checks.css
+          pnpm --filter ui test:e2e:fake /alerts-screens.spec -g "on a phone" --reporter=list | tee /tmp/before.txt && exit 1
+          grep -q "3 failed" /tmp/before.txt
