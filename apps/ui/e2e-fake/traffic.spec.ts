@@ -719,7 +719,7 @@ test("the row menu sets the response time threshold in a small form", async ({ p
   await expect(again.getByRole("menuitem", { name: /^Response time threshold/ })).toContainText("1,500 ms");
   await again.getByRole("menuitem", { name: /^Response time threshold/ }).click();
   await expect(page.getByRole("textbox", { name: "Response time threshold (ms)" })).toHaveValue("1500");
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(rowMenu(page, "POST /charge")).toBeVisible();
 });
 
