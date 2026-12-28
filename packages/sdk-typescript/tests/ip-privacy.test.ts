@@ -16,7 +16,7 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CaptureCore } from "../src/capture.js";
-import { ApiLensClient } from "../src/client.js";
+import { ApiLensClient, normalizeRecord } from "../src/client.js";
 import { useApiLens } from "../src/express.js";
 import { instrumentFastify } from "../src/fastify.js";
 import { instrumentHono } from "../src/hono.js";
@@ -205,13 +205,16 @@ describe("forwarding headers", () => {
 });
 
 describe("client", () => {
-  it("applies the policy to records passed to capture() and captureMany()", () => {
+  it("applies the policy to every record the app queues itself", () => {
     const client = new ApiLensClient(config({ anonymizeIp: true }));
     client.stop();
-    const record = { method: "GET", path: "/x", status_code: 200, ip_address: "203.0.113.42" };
+    const record = {
+      method: "GET", path: "/x", status_code: 200, response_time_ms: 1, ip_address: "203.0.113.42",
+    };
     client.capture(record);
     client.captureMany([record]);
-    expect(client.queue.map((r) => r.ip_address)).toEqual(["203.0.113.0", "203.0.113.0"]);
+    client.captureRecord(normalizeRecord(record, "test", "", "test-app"));
+    expect(client.queue.map((r) => r.ip_address)).toEqual(["203.0.113.0", "203.0.113.0", "203.0.113.0"]);
   });
 
   it("an adapter follows the policy of the client it is given", () => {

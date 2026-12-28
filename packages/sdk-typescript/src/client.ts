@@ -9,7 +9,7 @@ import {
 } from "./utils.js";
 import { detectCommit, detectRelease } from "./release.js";
 import { resolveConfig } from "./env.js";
-import { applyIpPolicy, resolveIpPolicy, type IpPolicy } from "./ip.js";
+import { applyIpPolicy, resolveIpPolicy } from "./ip.js";
 import { shared } from "./shared.js";
 import { exceptionContent, markReported, truncateHeadTail } from "./exception.js";
 import { installConsoleCapture, normalizeCaptureLogs, quietLogger, registerLogClient } from "./logs.js";
@@ -716,7 +716,6 @@ function normalizeRecord(
   defaultAppId: string,
   defaultRelease = "",
   defaultCommit = "",
-  ipPolicy: IpPolicy = { captureIp: true, anonymizeIp: false },
 ): ApiLensRecord {
   const payload = input || ({} as ApiLensRecordInput);
   // A sampled-out record keeps its base fields (it still counts in metrics)
@@ -735,7 +734,7 @@ function normalizeRecord(
     response_time_ms: Math.max(toNumber(payload.response_time_ms, 0), 0),
     request_size: toNonNegativeInt(payload.request_size, 0),
     response_size: toNonNegativeInt(payload.response_size, 0),
-    ip_address: applyIpPolicy(String(payload.ip_address || ""), ipPolicy),
+    ip_address: String(payload.ip_address || ""),
     user_agent: String(payload.user_agent || ""),
     consumer_id: String(payload.consumer_id || ""),
     consumer_name: String(payload.consumer_name || ""),
@@ -1170,9 +1169,6 @@ class ApiLensClient {
         this.config.environment,
         this.config.projectSlug,
         this.config.appId,
-        "",
-        "",
-        this.config,
       ),
       options,
     );
@@ -1192,6 +1188,9 @@ class ApiLensClient {
     this.stampRelease(record);
     // Which process served it, so latency splits per instance (D14).
     record.instance_id = this.instanceId;
+    // Here and not only in the adapters: every record passes through, also
+    // one the app built itself.
+    record.ip_address = applyIpPolicy(record.ip_address, this.config);
 
     // The remote policy only narrows: it can drop the record, sample it out
     // or strip detail, never add any back. Its rate is decided from the
@@ -1366,7 +1365,6 @@ class ApiLensClient {
           this.config.appId,
           this.config.release,
           this.config.commit,
-          this.config,
         ),
       );
     }
