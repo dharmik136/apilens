@@ -175,8 +175,13 @@ test("screenshots", async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       for (const [name, path] of PAGES) {
         await page.goto(path);
-        await expect(page.locator("main")).toBeVisible();
-        await page.screenshot({ path: test.info().outputPath(`alerts-${name}-${theme}-${width}.png`), fullPage: true });
+        const main = page.locator("main");
+        await expect(main).toBeVisible();
+        // The page scrolls inside main, so the window grows to show all of it.
+        await page.setViewportSize({ width, height: Math.max(900, 48 + (await main.evaluate((el) => el.scrollHeight))) });
+        // Hiding the caret would write a style before React hydrates, which it reports as a mismatch.
+        await page.screenshot({ path: test.info().outputPath(`alerts-${name}-${theme}-${width}.png`), caret: "initial" });
+        await page.setViewportSize({ width, height: 900 });
       }
     }
   }
