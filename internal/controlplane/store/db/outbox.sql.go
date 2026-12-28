@@ -11,12 +11,18 @@ import (
 )
 
 const claimPendingOutbox = `-- name: ClaimPendingOutbox :many
-SELECT id, topic, aggregate_id, payload, created_at
-FROM outbox
-WHERE processed_at IS NULL
-ORDER BY id
+SELECT o.id, o.topic, o.aggregate_id, o.payload, o.created_at, o.attempts
+FROM outbox o
+WHERE o.processed_at IS NULL
+  AND (o.retry_at IS NULL OR o.retry_at <= now())
+  AND NOT EXISTS (
+    SELECT 1 FROM outbox s
+    WHERE s.aggregate_id = o.aggregate_id AND s.id < o.id
+      AND s.processed_at IS NULL AND s.retry_at IS NOT NULL
+  )
+ORDER BY o.id
 LIMIT $1
-FOR UPDATE SKIP LOCKED
+FOR UPDATE OF o SKIP LOCKED
 `
 
 type ClaimPendingOutboxRow struct {
@@ -25,10 +31,13 @@ type ClaimPendingOutboxRow struct {
 	AggregateID string
 	Payload     []byte
 	CreatedAt   time.Time
+	Attempts    int32
 }
 
 // The relay's batch: the oldest unprocessed rows, locked until its
-// transaction ends.
+// transaction ends. A row set aside is left out until its retry is due, and
+// the later rows of its aggregate until it was applied, also while SKIP LOCKED
+// passes over it because someone edits it.
 func (q *Queries) ClaimPendingOutbox(ctx context.Context, batchSize int32) ([]ClaimPendingOutboxRow, error) {
 	rows, err := q.db.Query(ctx, claimPendingOutbox, batchSize)
 	if err != nil {
@@ -44,6 +53,7 @@ func (q *Queries) ClaimPendingOutbox(ctx context.Context, batchSize int32) ([]Cl
 			&i.AggregateID,
 			&i.Payload,
 			&i.CreatedAt,
+			&i.Attempts,
 		); err != nil {
 			return nil, err
 		}
@@ -77,12 +87,51 @@ func (q *Queries) InsertOutbox(ctx context.Context, arg InsertOutboxParams) (int
 	return id, err
 }
 
+const listHeldOutbox = `-- name: ListHeldOutbox :many
+SELECT o.id, o.topic, o.aggregate_id
+FROM outbox o
+WHERE o.processed_at IS NULL
+  AND EXISTS (
+    SELECT 1 FROM outbox s
+    WHERE s.aggregate_id = o.aggregate_id
+      AND s.processed_at IS NULL AND s.retry_at IS NOT NULL
+  )
+ORDER BY o.id
+`
+
+type ListHeldOutboxRow struct {
+	ID          int64
+	Topic       string
+	AggregateID string
+}
+
+// Every pending row of an aggregate that has a row set aside.
+func (q *Queries) ListHeldOutbox(ctx context.Context) ([]ListHeldOutboxRow, error) {
+	rows, err := q.db.Query(ctx, listHeldOutbox)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHeldOutboxRow{}
+	for rows.Next() {
+		var i ListHeldOutboxRow
+		if err := rows.Scan(&i.ID, &i.Topic, &i.AggregateID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockOutboxRelay = `-- name: LockOutboxRelay :exec
 SELECT pg_advisory_xact_lock($1::bigint)
 `
 
 // Serialises relay passes across processes for the rest of the transaction,
-// so rows are applied to SpiceDB strictly in id order.
+// so the rows of one aggregate are applied to SpiceDB in id order.
 func (q *Queries) LockOutboxRelay(ctx context.Context, lockKey int64) error {
 	_, err := q.db.Exec(ctx, lockOutboxRelay, lockKey)
 	return err
@@ -97,6 +146,16 @@ func (q *Queries) MarkOutboxProcessed(ctx context.Context, id int64) error {
 	return err
 }
 
+const markOutboxSuperseded = `-- name: MarkOutboxSuperseded :exec
+UPDATE outbox SET processed_at = now() WHERE id = ANY($1::bigint[])
+`
+
+// Marks rows processed whose changes the reconciler wrote from Postgres.
+func (q *Queries) MarkOutboxSuperseded(ctx context.Context, ids []int64) error {
+	_, err := q.db.Exec(ctx, markOutboxSuperseded, ids)
+	return err
+}
+
 const notifyOutbox = `-- name: NotifyOutbox :exec
 SELECT pg_notify('outbox', '')
 `
@@ -108,16 +167,55 @@ func (q *Queries) NotifyOutbox(ctx context.Context) error {
 	return err
 }
 
-const outboxLagSeconds = `-- name: OutboxLagSeconds :one
-SELECT COALESCE(EXTRACT(EPOCH FROM now() - min(created_at)), 0)::float8 AS lag
-FROM outbox
-WHERE processed_at IS NULL
+const outboxBacklog = `-- name: OutboxBacklog :one
+WITH pending AS (
+    SELECT o.created_at, EXISTS (
+        SELECT 1 FROM outbox s
+        WHERE s.aggregate_id = o.aggregate_id AND s.id <= o.id
+          AND s.processed_at IS NULL AND s.retry_at IS NOT NULL
+    ) AS held
+    FROM outbox o
+    WHERE o.processed_at IS NULL
+)
+SELECT COALESCE(EXTRACT(EPOCH FROM now() - min(created_at) FILTER (WHERE NOT held)), 0)::float8 AS lag,
+       count(*) FILTER (WHERE held) AS held_rows,
+       COALESCE(EXTRACT(EPOCH FROM now() - min(created_at) FILTER (WHERE held)), 0)::float8 AS held_lag
+FROM pending
 `
 
-// Age of the oldest unprocessed row, 0 when the outbox is drained.
-func (q *Queries) OutboxLagSeconds(ctx context.Context) (float64, error) {
-	row := q.db.QueryRow(ctx, outboxLagSeconds)
-	var lag float64
-	err := row.Scan(&lag)
-	return lag, err
+type OutboxBacklogRow struct {
+	Lag      float64
+	HeldRows int64
+	HeldLag  float64
+}
+
+// How far the relay is behind. lag is the age of the oldest unprocessed row
+// the relay can still get to, 0 when there is none; rows set aside and the
+// rows waiting behind them are counted apart, so one of them neither hides
+// nor fakes a relay that stopped.
+func (q *Queries) OutboxBacklog(ctx context.Context) (OutboxBacklogRow, error) {
+	row := q.db.QueryRow(ctx, outboxBacklog)
+	var i OutboxBacklogRow
+	err := row.Scan(&i.Lag, &i.HeldRows, &i.HeldLag)
+	return i, err
+}
+
+const setOutboxAside = `-- name: SetOutboxAside :exec
+UPDATE outbox
+SET attempts = attempts + 1,
+    retry_at = clock_timestamp() + interval '1 minute' * (1 << least(attempts, 2)),
+    last_error = $1
+WHERE id = $2
+`
+
+type SetOutboxAsideParams struct {
+	LastError string
+	ID        int64
+}
+
+// Sets a refused row aside: the relay retries it after 1, 2 and then every 4
+// minutes. clock_timestamp, not now: a pass can outlast the wait.
+func (q *Queries) SetOutboxAside(ctx context.Context, arg SetOutboxAsideParams) error {
+	_, err := q.db.Exec(ctx, setOutboxAside, arg.LastError, arg.ID)
+	return err
 }

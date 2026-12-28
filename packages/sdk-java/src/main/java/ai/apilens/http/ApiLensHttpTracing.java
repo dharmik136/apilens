@@ -56,7 +56,7 @@ public final class ApiLensHttpTracing {
     if (isOwnIngest(url)) {
       return null;
     }
-    boolean dependency = client.config().captureDependencies();
+    boolean dependency = trace.clientOr(client).config().captureDependencies();
     return new OutboundSpan(
         trace, Strings.firstNonBlank(method, "GET").toUpperCase(Locale.ROOT), url, dependency);
   }
@@ -142,6 +142,10 @@ public final class ApiLensHttpTracing {
         }
         ended = true;
       }
+      // A data source or HTTP client shared by two apps is traced by one of them; the span still
+      // belongs to the app whose request made the call.
+      ApiLensClient app = trace.clientOr(client);
+      boolean own = app == client;
       double elapsedMs = Math.max((System.nanoTime() - startedNanos) / 1_000_000.0, 0.0);
       String name = method + " " + url;
       if (name.length() > MAX_NAME_CHARS) {
@@ -152,18 +156,18 @@ public final class ApiLensHttpTracing {
       }
       trace.recordChildSpan(SpanRecord.builder()
           .timestamp(startedAt)
-          .environment(Strings.firstNonBlank(environment, client.config().environment()))
+          .environment(Strings.firstNonBlank(own ? environment : "", app.config().environment()))
           .traceId(trace.traceId())
           .spanId(spanId)
           .parentSpanId(trace.spanId())
           .name(name)
           .kind("http")
-          .serviceName(Strings.firstNonBlank(serviceName, client.config().appId()))
+          .serviceName(Strings.firstNonBlank(own ? serviceName : "", app.config().appId()))
           .durationMs(elapsedMs)
           .status(error != null || statusCode >= 500 ? "error" : "ok")
           .statusCode(Math.max(statusCode, 0))
-          .projectSlug(client.config().projectSlug())
-          .appId(client.config().appId())
+          .projectSlug(app.config().projectSlug())
+          .appId(app.config().appId())
           .attribute("http.url", url)
           .attribute("http.method", method)
           .build());

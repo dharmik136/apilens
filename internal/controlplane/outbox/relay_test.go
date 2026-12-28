@@ -1,14 +1,24 @@
 package outbox
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	v1 "github.com/authzed/authzed-go/proto/authzed/api/v1"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/apilens/apilens/internal/controlplane/store/db"
 )
 
 // describe renders updates as "OP type:id#rel@type:id" for comparison.
@@ -278,5 +288,111 @@ func TestRetryBackoff(t *testing.T) {
 	}
 	if got := RetryBackoff(100); got != 30*time.Second {
 		t.Errorf("RetryBackoff(100) = %v", got)
+	}
+}
+
+// fakeSpiceDB answers reads with readErr, or an empty result.
+type fakeSpiceDB struct {
+	SpiceDB
+	readErr error
+}
+
+type emptyStream struct {
+	grpc.ServerStreamingClient[v1.ReadRelationshipsResponse]
+	err error
+}
+
+func (s emptyStream) Recv() (*v1.ReadRelationshipsResponse, error) { return nil, s.err }
+
+func (f *fakeSpiceDB) ReadRelationships(context.Context, *v1.ReadRelationshipsRequest, ...grpc.CallOption) (grpc.ServerStreamingClient[v1.ReadRelationshipsResponse], error) {
+	return emptyStream{err: cmp.Or(f.readErr, io.EOF)}, nil
+}
+
+func TestRefusedTellsBadRowsFromOutages(t *testing.T) {
+	down := status.Error(codes.Unavailable, "down")
+	noSchema := status.Error(codes.FailedPrecondition, "object definition `organization` not found")
+	for _, c := range []struct {
+		name    string
+		err     error
+		readErr error
+		want    bool
+	}{
+		{"payload", ErrInvalid, nil, true},
+		{"payload while SpiceDB is down", ErrInvalid, down, true},
+		{"unknown topic", ErrUnknownTopic, nil, true},
+		{"invalid argument", status.Error(codes.InvalidArgument, "bad id"), nil, true},
+		{"schema mismatch", status.Error(codes.FailedPrecondition, "relation not found"), nil, true},
+		{"no schema at all", noSchema, noSchema, false},
+		{"refused, then down", status.Error(codes.InvalidArgument, "bad id"), down, false},
+		{"unavailable", down, nil, false},
+		{"timeout", status.Error(codes.DeadlineExceeded, "slow"), nil, false},
+		{"context timeout", context.DeadlineExceeded, nil, false},
+		{"canceled", status.Error(codes.Canceled, "shutdown"), nil, false},
+		{"overload", status.Error(codes.ResourceExhausted, "busy"), nil, false},
+		{"credentials", status.Error(codes.Unauthenticated, "bad key"), nil, false},
+		{"internal", status.Error(codes.Internal, "oops"), nil, false},
+		{"not a status", errors.New("oops"), nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := &Relay{spicedb: &fakeSpiceDB{readErr: c.readErr}, timeout: time.Second}
+			if got := r.refused(context.Background(), fmt.Errorf("outbox relay: row 1: %w", c.err)); got != c.want {
+				t.Errorf("refused = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestApplyRefusesARowOfAnotherAggregate(t *testing.T) {
+	org, proj := uuid.New(), uuid.New()
+	r := &Relay{spicedb: &fakeSpiceDB{}, timeout: time.Second}
+	for _, p := range []Payload{
+		OrgDeletedPayload{OrgID: org},
+		MembershipDeletedPayload{OrgID: org, UserID: uuid.New()},
+		ProjectDeletedPayload{ProjectID: proj},
+	} {
+		raw, _ := json.Marshal(p)
+		err := r.apply(context.Background(), db.ClaimPendingOutboxRow{ID: 1, Topic: string(p.topic()), AggregateID: uuid.NewString(), Payload: raw})
+		if !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: err = %v, want ErrInvalid before any write", p.topic(), err)
+		}
+	}
+}
+
+func TestEveryTopicWritesOnlyItsAggregate(t *testing.T) {
+	// The relay applies rows of different aggregates out of order when one is
+	// held, which is safe only while this holds for every topic.
+	org, other, proj, user := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	payloads := []Payload{
+		OrgCreatedPayload{OrgID: org, OwnerUserID: user},
+		OrgDeletedPayload{OrgID: org},
+		MembershipUpsertedPayload{OrgID: org, UserID: user, Role: "member"},
+		MembershipDeletedPayload{OrgID: org, UserID: user},
+		ProjectCreatedPayload{ProjectID: proj, OrgID: org},
+		ProjectDeletedPayload{ProjectID: proj},
+		ProjectMovedPayload{ProjectID: proj, FromOrgID: org, ToOrgID: other},
+		ProjectMemberUpsertedPayload{ProjectID: proj, OrgID: org, UserID: user, Role: "admin"},
+		ProjectMemberDeletedPayload{ProjectID: proj, OrgID: org, UserID: user},
+		ProjectAccessChangedPayload{ProjectID: proj, OrgID: org, DefaultAccess: "none"},
+		ProjectRestoredPayload{ProjectID: proj, OrgID: org, DefaultAccess: "viewer", Members: []ProjectMemberGrant{{UserID: user, Role: "viewer"}}},
+	}
+	if len(payloads) != len(Topics) {
+		t.Fatalf("%d payloads for %d topics", len(payloads), len(Topics))
+	}
+	for _, p := range payloads {
+		raw, _ := json.Marshal(p)
+		c, err := Translate(p.topic(), raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.within(p.aggregateID().String()); err != nil {
+			t.Errorf("%s: %v", p.topic(), err)
+		}
+	}
+}
+
+func TestLastErrorFitsAPostgresText(t *testing.T) {
+	got := lastError(errors.New("a\x00b\xff" + strings.Repeat("é", maxLastError)))
+	if !strings.HasPrefix(got, "abé") || len(got) > maxLastError || strings.ToValidUTF8(got, "?") != got {
+		t.Errorf("lastError = %d bytes %.20q", len(got), got)
 	}
 }

@@ -77,7 +77,7 @@ func TestLogColumnsAndFieldCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	got := map[string][2]uint64{}
 	for rows.Next() {
 		var f string

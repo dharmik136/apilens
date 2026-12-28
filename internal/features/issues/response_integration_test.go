@@ -3,6 +3,7 @@
 package issues_test
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -161,7 +162,7 @@ func TestRejectingAndConfirmingStick(t *testing.T) {
 		t.Fatalf("confirmed = %+v", confirmed)
 	}
 
-	if _, err := issues.MarkServerCaused(f.ctx, f.pool, f.conn, f.seed.ProjectID, f.seed.AppID, "0000000000000000", issues.Confirmed, user, f.now); err != issues.ErrUnknownFingerprint {
+	if _, err := issues.MarkServerCaused(f.ctx, f.pool, f.conn, f.seed.ProjectID, f.seed.AppID, "0000000000000000", issues.Confirmed, user, f.now); !errors.Is(err, issues.ErrUnknownFingerprint) {
 		t.Errorf("unknown fingerprint: %v", err)
 	}
 }

@@ -222,7 +222,7 @@ func TestIssues(t *testing.T) {
 		t.Fatalf("detail: status %d", code)
 	}
 	if d.Occurrences != 4 || len(d.Samples) != 4 || d.Samples[0].Environment != "production" ||
-		d.Samples[0].StackTrace != trace || d.Samples[0].TraceID == "" || d.Samples[0].Request.Path != "/orders/{id}" || d.Samples[0].Request.StatusCode != 500 {
+		d.Samples[0].StackTrace != trace || d.Samples[0].TraceID == "" || d.Samples[0].Request.Path != "/orders/{id}" || d.Samples[0].Request.StatusCode != http.StatusInternalServerError {
 		t.Errorf("detail = %+v", d)
 	}
 	if len(d.Incidents) != 0 {

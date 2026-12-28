@@ -22,7 +22,7 @@ const preAuthKeyPrefix = "apilens:preauth:"
 // passkeyConfirmKeyPrefix namespaces passkey sign-ins waiting for the
 // person to confirm the account (passkey_account_mismatch). A separate
 // namespace, so such a token can never be spent at the 2FA exchange.
-const passkeyConfirmKeyPrefix = "apilens:passkey-confirm:"
+const passkeyConfirmKeyPrefix = "apilens:passkey-confirm:" //nolint:gosec // a key prefix, not a credential
 
 // preAuthTokenBytes is the entropy of a pre-auth token (256 bits).
 const preAuthTokenBytes = 32

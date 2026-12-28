@@ -261,7 +261,7 @@ func TestLogDetail(t *testing.T) {
 	if d.Log.Message != "m0 charge declined for order 42" || d.Attributes["gateway"] != "stripe" || d.Numbers["order_id"] != 42 {
 		t.Errorf("detail = %+v", d)
 	}
-	if d.Request == nil || d.Request.Path != "/orders/{id}/charge" || d.Request.StatusCode != 402 || d.Request.Ms != 184.46 ||
+	if d.Request == nil || d.Request.Path != "/orders/{id}/charge" || d.Request.StatusCode != http.StatusPaymentRequired || d.Request.Ms != 184.46 ||
 		d.Request.Consumer != "Acme" || d.Request.Link != "span" || d.Request.Capture != "captured" {
 		t.Fatalf("request = %+v", d.Request)
 	}

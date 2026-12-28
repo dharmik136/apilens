@@ -4,6 +4,7 @@ package query_test
 
 import (
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -77,7 +78,7 @@ func TestTraceReturnsExceptionPayloadAndSpanDetail(t *testing.T) {
 		t.Error("a small trace must not be truncated")
 	}
 	sp := tr.Spans[0]
-	if sp.SpanID != "00000000000000c1" || sp.Status != "error" || sp.StatusCode != 500 || sp.StatusMessage != "ValueError: card declined" ||
+	if sp.SpanID != "00000000000000c1" || sp.Status != "error" || sp.StatusCode != http.StatusInternalServerError || sp.StatusMessage != "ValueError: card declined" ||
 		sp.Attributes["http.route"] != "/charge" {
 		t.Errorf("span = %+v", sp)
 	}

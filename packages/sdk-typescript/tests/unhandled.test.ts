@@ -16,7 +16,7 @@ import express from "express";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { ApiLensClient, captureException } from "../src/client.js";
+import { ApiLensClient, captureException, SDK_VERSION } from "../src/client.js";
 import { useApiLens } from "../src/express.js";
 import { beginRequestTrace, runWithTrace } from "../src/trace.js";
 import type { ApiLensClientConfig, ApiLensLogRecord } from "../src/types.js";
@@ -189,6 +189,7 @@ describe("process exit semantics (child process)", () => {
       silent: true,
       config: false,
       platform: "node",
+      define: { __SDK_VERSION__: JSON.stringify(SDK_VERSION) },
     });
     sdkUrl = pathToFileURL(join(outDir, "index.js")).href;
     server = http.createServer((req, res) => {

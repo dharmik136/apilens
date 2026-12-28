@@ -5,6 +5,7 @@ package incidents_test
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -126,14 +127,14 @@ func TestEvidenceBundle(t *testing.T) {
 	for _, s := range v.Samples {
 		byRole[s.Role] = s
 	}
-	if got := byRole[incidents.SampleFirst].Request; got.StatusCode != 503 || got.Path != "/cart" {
+	if got := byRole[incidents.SampleFirst].Request; got.StatusCode != http.StatusServiceUnavailable || got.Path != "/cart" {
 		t.Fatalf("first = %+v", got)
 	}
-	if got := byRole[incidents.SampleLatest].Request; got.StatusCode != 502 || got.ConsumerID != "" {
+	if got := byRole[incidents.SampleLatest].Request; got.StatusCode != http.StatusBadGateway || got.ConsumerID != "" {
 		t.Fatalf("latest = %+v", got)
 	}
 	worst := byRole[incidents.SampleWorst]
-	if worst.Request.StatusCode != 500 || worst.Request.ResponseTimeMs != 900 || worst.Request.Release != "v2" || worst.Request.Instance != "i-1" {
+	if worst.Request.StatusCode != http.StatusInternalServerError || worst.Request.ResponseTimeMs != 900 || worst.Request.Release != "v2" || worst.Request.Instance != "i-1" {
 		t.Fatalf("worst = %+v", worst.Request)
 	}
 	if len(worst.Trace) != 2 || worst.Trace[0].Name != "POST /pay" || worst.Trace[1].ParentSpanID != worst.Request.SpanID {

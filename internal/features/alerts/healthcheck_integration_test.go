@@ -184,7 +184,7 @@ func TestHealthChecksPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ev.Kind != "health_check" || ev.State != "triggered" || !ev.StartedAt.Equal(at(2)) || ev.RuleID != nil ||
-		failure.StatusCode != 503 || failure.Attempts != 2 || failure.Error != "unexpected status 503" ||
+		failure.StatusCode != http.StatusServiceUnavailable || failure.Attempts != 2 || failure.Error != "unexpected status 503" ||
 		failure.BodySnippet != `{"status":"down","token":"[redacted]"}` {
 		t.Errorf("event = %+v, failure = %+v", ev, failure)
 	}

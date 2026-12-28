@@ -349,7 +349,7 @@ func (n Notification) incidentWebhookPayload() ([]byte, error) {
 		ev.Incident.Breakdown = &webhookBreakdown{Top: top, Throttled: throttled}
 	}
 	for _, a := range inc.Apps {
-		ev.Incident.Apps = append(ev.Incident.Apps, webhookApp{ID: a.ID, Name: a.Name})
+		ev.Incident.Apps = append(ev.Incident.Apps, webhookApp(a))
 	}
 	for _, a := range inc.Alerts {
 		ev.Alerts = append(ev.Alerts, webhookAlert{

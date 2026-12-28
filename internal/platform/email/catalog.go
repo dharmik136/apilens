@@ -91,7 +91,7 @@ const (
 	// 7 days before it expires, to project admins by the hourly API key
 	// expiry job (internal/controlplane/apikeys) unless they turned off the
 	// security_emails preference.
-	TemplateAPIKeyExpiring = "api_key_expiring"
+	TemplateAPIKeyExpiring = "api_key_expiring" //nolint:gosec // a template name, not a credential
 	// TemplateWelcome: name (the user's first name, may be empty) and org
 	// (their first organization's name) and org_slug. Sent once per user,
 	// after their first organization is created. Replies go to

@@ -315,7 +315,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 			r.ResolvedBy = "system"
 		}
 		if statusCode != nil {
-			code := uint16(*statusCode)
+			code := uint16(*statusCode) //nolint:gosec // the column CHECK bounds it to 100..599
 			r.StatusCode = &code
 		}
 		for _, t := range []**time.Time{&r.RegressedAt, &r.ResolvedAt, &r.IgnoredAt} {
@@ -326,7 +326,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 		}
 		r.ID, r.AppID, r.FingerprintVersion = issueID.String(), appID.String(), int(version)
 		r.FirstSeen, r.LastSeen = r.FirstSeen.UTC(), r.LastSeen.UTC()
-		r.key = issueKey{appID, r.Fingerprint, uint8(version)}
+		r.key = issueKey{appID, r.Fingerprint, uint8(version)} //nolint:gosec // written from a uint8
 		r.Environments = []IssueEnvironment{}
 		r.Series = []uint64{}
 		r.ReleaseIDs = map[string]string{}
@@ -357,7 +357,7 @@ func (s *Service) storedIssues(ctx context.Context, project uuid.UUID, status, s
 		if err := envRows.Scan(&id, &e.Name, &n, &e.FirstSeen, &e.LastSeen); err != nil {
 			return nil, internalError("issue environments", err)
 		}
-		e.Occurrences, e.FirstSeen, e.LastSeen = uint64(n), e.FirstSeen.UTC(), e.LastSeen.UTC()
+		e.Occurrences, e.FirstSeen, e.LastSeen = uint64(n), e.FirstSeen.UTC(), e.LastSeen.UTC() //nolint:gosec // a count, never negative
 		if r := byID[id.String()]; r != nil {
 			r.Environments = append(r.Environments, e)
 		}

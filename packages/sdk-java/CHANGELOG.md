@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Fixed: the runtime resources sampler no longer starts backed off. Its first
+  sample includes one-time class loading, which could exceed the 0.1% budget,
+  double the first interval and flag the block `sampler_backoff`.
+- Fixed: two clients in one JVM no longer mix their apps' data.
+  - The logs an app wrote while handling a request were also shipped by every
+    other client attached to the same Logback root logger. They now go only
+    through the client of the app that handles the request, captured or not.
+  - Log4j2 attached the first client's appender only, so that client got every
+    app's logs and the other none. Each client now has its own appender
+    (`APILENS`, then `APILENS-2`, ...).
+  - Database and outbound HTTP spans of a `DataSource` or HTTP client shared by
+    two apps carry the app of the request that made the call.
 - Application logs (ADR 0025). `apilens.capture-logs` (env
   `APILENS_CAPTURE_LOGS`) now takes a level, the same as the Python and JS
   SDKs: `errors` (the default), `warning`, `info` or `debug`; `off` still

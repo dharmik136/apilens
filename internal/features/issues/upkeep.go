@@ -6,6 +6,7 @@ package issues
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -150,7 +151,7 @@ func (u *Upkeep) upkeepProject(ctx context.Context, project uuid.UUID) error {
 	}
 	var from time.Time
 	err = tx.QueryRow(ctx, `SELECT synced_through FROM issue_upkeep_state WHERE project_id = $1`, project).Scan(&from)
-	if err == pgx.ErrNoRows {
+	if errors.Is(err, pgx.ErrNoRows) {
 		var oldest time.Time
 		if err := u.ch.QueryRow(ctx, `SELECT min(bucket) FROM api_errors_1m WHERE project_id = ? AND source IN ('exception', 'response')`, project).Scan(&oldest); err != nil {
 			return fmt.Errorf("oldest bucket: %w", err)
@@ -260,7 +261,7 @@ func addOccurrences(ctx context.Context, q dbtx, id uuid.UUID, environment strin
 			occurrences = issue_environment_counts.occurrences + EXCLUDED.occurrences,
 			first_seen = LEAST(issue_environment_counts.first_seen, EXCLUDED.first_seen),
 			last_seen = GREATEST(issue_environment_counts.last_seen, EXCLUDED.last_seen)`,
-		id, environment, int64(occurrences), first.UTC(), last.UTC())
+		id, environment, int64(occurrences), first.UTC(), last.UTC()) //nolint:gosec // a count of stored rows fits int64
 	return err
 }
 
@@ -289,7 +290,7 @@ func (u *Upkeep) issueFor(ctx context.Context, tx pgx.Tx, project uuid.UUID, g g
 	if err == nil {
 		return id, nil
 	}
-	if err != pgx.ErrNoRows {
+	if !errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, err
 	}
 	if g.source == SourceResponse {

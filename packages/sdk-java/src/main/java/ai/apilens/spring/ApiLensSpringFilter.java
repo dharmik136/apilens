@@ -119,8 +119,7 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
    * buffering, no record, span or log. So does every request while the app's remote
    * policy has capture disabled.
    */
-  @Override
-  protected boolean shouldNotFilter(HttpServletRequest request) {
+  private boolean notCaptured(HttpServletRequest request) {
     return !options.enabled()
         || !client.isEnabled()
         || !client.remotePolicy().enabled()
@@ -133,6 +132,14 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
       HttpServletRequest request,
       HttpServletResponse response,
       FilterChain filterChain) throws ServletException, IOException {
+    if (notCaptured(request)) {
+      // Not marked as filtered, so a dispatch nested in this request is judged on its own.
+      request.removeAttribute(getAlreadyFilteredAttributeName());
+      try (TraceContext.Scope ignored = TraceContext.enterUncaptured(client)) {
+        filterChain.doFilter(request, response);
+      }
+      return;
+    }
     // The remote policy is read once, so one request is captured under one policy. It can only
     // narrow the local options (see RemotePolicy).
     RemotePolicy policy = client.remotePolicy();
@@ -142,6 +149,7 @@ public class ApiLensSpringFilter extends OncePerRequestFilter {
     // caller's root decided at when it sent one (tracestate apilens=r:), else the local
     // sampleRate. The remote sample rate caps it, as part of the same decision.
     TraceContext trace = TraceContext.begin(request.getHeader("traceparent"));
+    trace.capturedBy(client);
     Double incomingRate = options.continueTraceSampling()
         ? TraceContext.parseTracestateRate(request.getHeader("tracestate"))
         : null;

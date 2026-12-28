@@ -404,10 +404,11 @@ func scanLogRow(rows rowScanner, extra ...any) (logRow, logKey, error) {
 		app uuid.UUID
 		k   logKey
 	)
-	dest := []any{&r.Timestamp, &app, &r.Environment, &r.Level, &r.SeverityNumber, &r.Message, &r.Template, &r.Logger,
+	dest := append(make([]any, 0, 19+len(extra)), &r.Timestamp, &app, &r.Environment, &r.Level, &r.SeverityNumber, &r.Message, &r.Template, &r.Logger,
 		&r.Origin, &r.Method, &r.Path, &r.StatusCode, &r.ConsumerID, &r.ConsumerName, &r.TraceID, &r.SpanID,
-		&r.RequestSpanID, &k.id, &k.hash}
-	if err := rows.Scan(append(dest, extra...)...); err != nil {
+		&r.RequestSpanID, &k.id, &k.hash)
+	dest = append(dest, extra...)
+	if err := rows.Scan(dest...); err != nil {
 		return logRow{}, logKey{}, err
 	}
 	r.AppID = app.String()

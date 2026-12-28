@@ -17,6 +17,7 @@ import (
 
 	"github.com/apilens/apilens/internal/controlplane/privacy"
 	"github.com/apilens/apilens/internal/platform/config"
+	"github.com/apilens/apilens/internal/testutil/race"
 )
 
 type fakePolicies struct {
@@ -195,7 +196,9 @@ func BenchmarkRedactRequest16KB(b *testing.B) {
 }
 
 // TestRedactRequest16KBUnderOneMillisecond guards the benchmark's budget
-// with a wide margin: the p99 of 200 runs must stay under 1 ms.
+// with a wide margin: the p99 of 200 runs must stay under 1 ms. The race
+// detector slows the code several times over, so the time is only judged
+// without it (CI runs this test once more that way); the masking always is.
 func TestRedactRequest16KBUnderOneMillisecond(t *testing.T) {
 	if testing.Short() {
 		t.Skip("timing test")
@@ -215,6 +218,9 @@ func TestRedactRequest16KBUnderOneMillisecond(t *testing.T) {
 		if strings.Contains(rec.RequestPayload, "4111111111111111") {
 			t.Fatal("card number not masked")
 		}
+	}
+	if race.Enabled {
+		return
 	}
 	slices.Sort(took)
 	if p99 := took[runs*99/100-1]; p99 > time.Millisecond {

@@ -401,7 +401,17 @@ func (a *App) initRelay(context.Context) (modules.Service, error) {
 	if a.spicedb == nil {
 		return nil, nil
 	}
-	relay := outbox.NewRelay(a.pool, a.spicedb, a.authz, outbox.RelayOptions{}, a.logger, a.registry)
+	relay := outbox.NewRelay(a.pool, a.spicedb, a.authz, outbox.RelayOptions{
+		// At most one run a minute, however many rows are set aside. ByQueue
+		// only tells its unique key from the hourly run's, which would be the
+		// same in the first minute of an hour.
+		Repair: func(ctx context.Context) error {
+			_, err := a.jobs.Insert(ctx, outbox.ReconcileArgs{}, &river.InsertOpts{
+				UniqueOpts: river.UniqueOpts{ByPeriod: time.Minute, ByQueue: true},
+			})
+			return err
+		},
+	}, a.logger, a.registry)
 	jobs.Register(a.workers, outbox.NewRelayWorker(relay))
 	a.workers.Periodic(outbox.RelayInterval, outbox.RelayArgs{})
 	reconciler := outbox.NewReconciler(a.pool, a.spicedb, a.authz, outbox.ReconcileOptions{}, a.logger, a.registry)

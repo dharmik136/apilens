@@ -5,6 +5,7 @@ package alerts
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -168,7 +169,7 @@ func TestNotifyPostgres(t *testing.T) {
 	if err != nil || sub.AddressMasked != "o***@example.com" || sub.Project != "Shop" || sub.UnsubscribedAt != nil {
 		t.Fatalf("Lookup = %+v, %v", sub, err)
 	}
-	if _, err := subs.Lookup(ctx, "nope"); err != ErrUnsubscribeNotFound {
+	if _, err := subs.Lookup(ctx, "nope"); !errors.Is(err, ErrUnsubscribeNotFound) {
 		t.Fatalf("unknown token: %v", err)
 	}
 	for range 2 { // unsubscribing twice is fine
@@ -207,7 +208,7 @@ func TestNotifyPostgres(t *testing.T) {
 		t.Errorf("deleted channel: %v, %v", sent, err)
 	}
 	// Its unsubscribe links stop working with it.
-	if _, err := NewUnsubscribes(pool).Lookup(ctx, ops); err != ErrUnsubscribeNotFound {
+	if _, err := NewUnsubscribes(pool).Lookup(ctx, ops); !errors.Is(err, ErrUnsubscribeNotFound) {
 		t.Errorf("token of a deleted channel: %v", err)
 	}
 }

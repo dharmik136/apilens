@@ -4,6 +4,7 @@ package incidents_test
 
 import (
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -160,7 +161,7 @@ func TestBreakdownMessageServerCaused(t *testing.T) {
 	})
 
 	msgs := values(t, f.breakdowns(t), incidents.DimMessage)
-	if len(msgs) != 1 || msgs[0].Label != "Insufficient disk space" || msgs[0].Fingerprint != fp || msgs[0].StatusCode != 412 || msgs[0].AppID != f.seed.AppID {
+	if len(msgs) != 1 || msgs[0].Label != "Insufficient disk space" || msgs[0].Fingerprint != fp || msgs[0].StatusCode != http.StatusPreconditionFailed || msgs[0].AppID != f.seed.AppID {
 		t.Fatalf("message breakdown = %+v", msgs)
 	}
 

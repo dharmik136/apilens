@@ -26,7 +26,8 @@ import java.util.logging.Logger;
  * <p>Safety: every collector is isolated (its errors are counted and swallowed, and it is
  * disabled after {@value #MAX_CONSECUTIVE_FAILURES} failures in a row); the thread is a daemon,
  * so it never keeps the JVM alive; the sampler measures its own CPU time ({@code
- * sampler_cost_us}) and doubles its interval while it costs more than 0.1% of one core. The
+ * sampler_cost_us}) and doubles its interval while it costs more than 0.1% of one core (the
+ * thread's first sample is reported but not judged: it pays once for class loading). The
  * remote policy only narrows: it can pause sampling, lengthen the interval and skip collectors.
  */
 public final class ResourceSampler implements AutoCloseable {
@@ -55,6 +56,7 @@ public final class ResourceSampler implements AutoCloseable {
   private int samples;
   private long costNanos;
   private int backoff = 1;
+  private boolean warmedUp;
 
   private static final class Slot {
     final Collector collector;
@@ -181,7 +183,7 @@ public final class ResourceSampler implements AutoCloseable {
 
   private void tick() {
     try {
-      sampleNow();
+      sample(true);
     } catch (VirtualMachineError err) {
       throw err;
     } catch (Throwable t) {
@@ -196,6 +198,10 @@ public final class ResourceSampler implements AutoCloseable {
 
   /** Takes one sample of every collector now (the thread does this every interval). */
   public void sampleNow() {
+    sample(false);
+  }
+
+  private void sample(boolean scheduled) {
     RemotePolicy.Resources remote = policy;
     if (!remote.enabled()) {
       return;
@@ -237,7 +243,13 @@ public final class ResourceSampler implements AutoCloseable {
       long cost = Math.max(threadCpuNanos.getAsLong() - cpu0, 0);
       samples += 1;
       costNanos += cost;
-      adjustBackoff(cost);
+      // The first sample on the thread loads the collectors' classes, a cost that does not come
+      // back: judging it would start clients at twice their interval, flagged sampler_backoff.
+      boolean warmUp = scheduled && !warmedUp;
+      warmedUp = true;
+      if (!warmUp) {
+        adjustBackoff(cost);
+      }
     }
   }
 

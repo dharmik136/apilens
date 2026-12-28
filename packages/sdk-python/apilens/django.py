@@ -44,7 +44,13 @@ from .client.middleware import (
 from .client._shutdown import DEFAULT_SHUTDOWN_TIMEOUT, env_flush_on_shutdown, register_atexit
 from .client._profile import effective_capture_locals, normalize_profile, profile_defaults
 from .client._validation import MAX_VALIDATION_BODY_BYTES, parse_validation_errors
-from .client.log_handler import install_log_handler, normalize_capture_logs
+from .client.log_handler import (
+    REQUEST_ROUTE_ATTR,
+    bind_log_route,
+    configure_log_route,
+    normalize_capture_logs,
+    unbind_log_route,
+)
 from .client.spans import (
     configure_spans,
     env_spans_enabled,
@@ -56,6 +62,7 @@ from .client.spans import (
 from .client.trace import (
     begin_request_trace,
     end_request_trace,
+    notify_request,
     reset_detail_sampled,
     set_detail_sampled,
 )
@@ -333,8 +340,10 @@ class ApiLensDjangoMiddleware:
         # APILENS_CAPTURE_DB_SPANS (default True): ORM / driver statements
         # become child ``db`` spans while spans are on.
         self.capture_db_spans = bool(_setting(settings, "CAPTURE_DB_SPANS", True, env)) and self.capture_spans
+        # This app's span destination, bound to the trace of each request.
+        self._span_recorder = None
         if self.capture_spans:
-            configure_spans(
+            self._span_recorder = configure_spans(
                 self.client,
                 app_id=self.app_id,
                 environment=self.environment,
@@ -348,14 +357,15 @@ class ApiLensDjangoMiddleware:
         self.capture_logs = normalize_capture_logs(
             _setting(settings, "CAPTURE_LOGS", "errors", env), name="APILENS_CAPTURE_LOGS"
         )
-        if self.capture_logs != "off":
-            install_log_handler(
-                self.client,
-                app_id=self.app_id,
-                environment=self.environment,
-                link_spans=self.capture_spans,
-                capture_logs=self.capture_logs,
-            )
+        # The route is bound to each request, so its logs stay with this app.
+        self._log_route = configure_log_route(
+            self.client,
+            app_id=self.app_id,
+            environment=self.environment,
+            link_spans=self.capture_spans,
+            capture_logs=self.capture_logs,
+            recorder=self._span_recorder,
+        )
         # Graceful shutdown: Django has no lifespan hook (and request_finished
         # never fires for the last batch), so flush from ``atexit`` — gunicorn
         # / uwsgi / runserver workers exit normally on SIGTERM. Bounded by
@@ -383,6 +393,16 @@ class ApiLensDjangoMiddleware:
         return None
 
     def __call__(self, request):
+        notify_request(self.client)
+        # For the ``django.request`` line Django logs once we have returned.
+        setattr(request, REQUEST_ROUTE_ATTR, self._log_route)
+        log_token = bind_log_route(self._log_route)
+        try:
+            return self._handle(request)
+        finally:
+            unbind_log_route(log_token)
+
+    def _handle(self, request):
         user_agent = request.META.get("HTTP_USER_AGENT") if self.excluder.checks_user_agent else None
         if self.excluder.matches(getattr(request, "path", "/"), user_agent):
             return self.get_response(request)
@@ -398,7 +418,9 @@ class ApiLensDjangoMiddleware:
         response_size = 0
         consumer_token = _consumer_ctx.set(None)
         attributes_token = begin_request_attributes()
-        trace_id, span_id, parent_span_id, trace_token = begin_request_trace(request.META.get("HTTP_TRACEPARENT"))
+        trace_id, span_id, parent_span_id, trace_token = begin_request_trace(
+            request.META.get("HTTP_TRACEPARENT"), self._span_recorder
+        )
 
         xff = (request.META.get("HTTP_X_FORWARDED_FOR") or "").strip()
         if xff:
@@ -629,6 +651,7 @@ class ApiLensDjangoMiddleware:
             end_request_trace(trace_token)
             if self.capture_spans and keep_spans:
                 record_span(
+                    recorder=self._span_recorder,
                     stamp=span_stamp,
                     name=f"{ctx.method} {ctx.path}",
                     kind="server",

@@ -130,5 +130,5 @@ func factorsLockID(user uuid.UUID) int64 {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte("second_factors:"))
 	_, _ = h.Write(user[:])
-	return int64(h.Sum64())
+	return int64(h.Sum64()) //nolint:gosec // a lock id: any 64 bits do
 }

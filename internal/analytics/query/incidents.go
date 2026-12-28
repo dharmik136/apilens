@@ -259,7 +259,7 @@ type incidentCursor struct {
 
 var severityRank = []string{"critical", "high", "medium", "low"}
 
-func rankOf(severity string) int32 { return int32(slices.Index(severityRank, severity) + 1) }
+func rankOf(severity string) int32 { return int32(slices.Index(severityRank, severity) + 1) } //nolint:gosec // 0 to len(severityRank)
 
 func (c incidentCursor) encode() string {
 	return base64.RawURLEncoding.EncodeToString([]byte(strings.Join([]string{
@@ -709,7 +709,7 @@ func incidentCauses(ctx context.Context, q *db.Queries, inc db.Incident) (*Incid
 func incidentIssue(id, app uuid.UUID, fingerprint, title, source string, status *int32, share *float64) IncidentIssue {
 	var code *uint16
 	if status != nil {
-		c := uint16(*status)
+		c := uint16(*status) //nolint:gosec // the column CHECK bounds it to 100..599
 		code = &c
 	}
 	return IncidentIssue{ID: id.String(), AppID: app.String(), Fingerprint: fingerprint, Title: title, Source: source, StatusCode: code, Share: share}

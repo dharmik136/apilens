@@ -212,7 +212,7 @@ func TestIssueTriagePermissions(t *testing.T) {
 	}
 	code, m := mark(editor, "rejected")
 	expect(http.StatusOK, code, "editor rejects")
-	if m.ServerCaused != "rejected" || m.Status != "ignored" || m.IgnoredBy != "Ed Editor" || m.StatusCode != 412 || m.Example != "Insufficient disk space" {
+	if m.ServerCaused != "rejected" || m.Status != "ignored" || m.IgnoredBy != "Ed Editor" || m.StatusCode != http.StatusPreconditionFailed || m.Example != "Insufficient disk space" {
 		t.Errorf("rejected: %+v", m)
 	}
 	code, m = mark(admin, "confirmed")

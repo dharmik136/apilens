@@ -124,7 +124,7 @@ func (r *Reader) ListProject(ctx context.Context, project uuid.UUID, q Query) (P
 	}
 	rows, err := r.q.ListAuditEventsForProject(ctx, db.ListAuditEventsForProjectParams{
 		ProjectID: project, ActorUserID: q.Actor, Event: f.event, EventPrefix: f.prefix, TargetType: f.target, TargetLabel: f.label,
-		FromTime: q.From, ToTime: q.To, BeforeCreatedAt: f.beforeAt, BeforeID: f.beforeID, PageSize: int32(f.limit + 1),
+		FromTime: q.From, ToTime: q.To, BeforeCreatedAt: f.beforeAt, BeforeID: f.beforeID, PageSize: int32(f.limit + 1), //nolint:gosec // the limit is at most a page
 	})
 	if err != nil {
 		return Page{}, fmt.Errorf("audit: list project events: %w", err)
@@ -145,7 +145,7 @@ func (r *Reader) ListOrg(ctx context.Context, org uuid.UUID, visible []uuid.UUID
 	}
 	rows, err := r.q.ListAuditEventsForOrg(ctx, db.ListAuditEventsForOrgParams{
 		OrgID: org, VisibleProjects: visible, ActorUserID: q.Actor, Event: f.event, EventPrefix: f.prefix, TargetType: f.target, TargetLabel: f.label,
-		FromTime: q.From, ToTime: q.To, BeforeCreatedAt: f.beforeAt, BeforeID: f.beforeID, PageSize: int32(f.limit + 1),
+		FromTime: q.From, ToTime: q.To, BeforeCreatedAt: f.beforeAt, BeforeID: f.beforeID, PageSize: int32(f.limit + 1), //nolint:gosec // the limit is at most a page
 	})
 	if err != nil {
 		return Page{}, fmt.Errorf("audit: list org events: %w", err)
@@ -231,7 +231,7 @@ var accountOnly = map[Kind]bool{
 
 // labels are the display names of the org-scoped kinds. A kind without one
 // gets a label made from its name (see Label).
-var labels = map[Kind]string{
+var labels = map[Kind]string{ //nolint:gosec // event labels, not credentials
 	OrgCreated:           "Organization created",
 	OrgUpdated:           "Organization updated",
 	OrgDeleted:           "Organization deleted",
