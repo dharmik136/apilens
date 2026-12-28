@@ -1,10 +1,11 @@
 "use client";
 
-import { type FormEvent, useEffect, useId, useRef, useState, useTransition } from "react";
+import { type FormEvent, type RefObject, useId, useState, useTransition } from "react";
 import { loadEndpointSettings, saveEndpointSettings } from "@/app/project/[project]/traffic/endpoint-settings-actions";
 import { type EndpointRef, type SettingsDraft, type SettingsErrors, checkSettingsDraft, settingsDraft } from "@/lib/endpoint-settings";
 import type { EndpointSettings, NamedApp } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
+import { Dialog } from "../dialog";
 
 /**
  * All of an endpoint's settings in one dialog (#593), opened from its row menu: its expected status
@@ -18,6 +19,7 @@ export function EndpointSettingsDialog({
   apps,
   app: initialApp,
   settings: initial,
+  returnFocus,
   onClose,
   onSaved,
 }: {
@@ -26,6 +28,8 @@ export function EndpointSettingsDialog({
   apps: NamedApp[];
   app: NamedApp;
   settings: EndpointSettings;
+  /** The row menu's button: the menu item that opened the dialog is gone when it closes. */
+  returnFocus: RefObject<HTMLElement | null>;
   onClose: () => void;
   /** After a save, with what to say and whether the endpoint is now left out of the metrics. */
   onSaved: (said: string, app: NamedApp, settings: EndpointSettings) => void;
@@ -38,8 +42,7 @@ export function EndpointSettingsDialog({
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [loading, startLoad] = useTransition();
-  const ref = useRef<HTMLDialogElement>(null);
-  const ids = { title: useId(), app: useId(), codes: useId(), codesHint: useId(), codesErr: useId(), threshold: useId(), thresholdHint: useId(), thresholdErr: useId(), excluded: useId(), excludedHint: useId(), failure: useId() };
+  const ids = { app: useId(), codes: useId(), codesHint: useId(), codesErr: useId(), threshold: useId(), thresholdHint: useId(), thresholdErr: useId(), excluded: useId(), excludedHint: useId(), failure: useId() };
   const app = apps.find((a) => a.id === appId) ?? initialApp;
 
   const pick = (id: string) => {
@@ -57,10 +60,6 @@ export function EndpointSettingsDialog({
       setDraft(settingsDraft(result.settings));
     });
   };
-
-  useEffect(() => {
-    if (!ref.current?.open) ref.current?.showModal();
-  }, []);
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -83,25 +82,16 @@ export function EndpointSettingsDialog({
   };
 
   return (
-    <dialog
-      ref={ref}
-      className="ep-dialog"
-      aria-labelledby={ids.title}
-      onClose={onClose}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <form className="ep-dialog__in" onSubmit={onSubmit} noValidate>
-        <h2 id={ids.title}>Endpoint settings</h2>
-        <p className="ep-dialog__lead">
+    <Dialog title="Endpoint settings" className="ep-dialog" onClose={onClose} locked={pending} dismissable returnFocus={returnFocus}>
+      <form className="ep-form" onSubmit={onSubmit} noValidate>
+        <p className="ah-dialog__p ep-lead">
           <b>{endpoint.method}</b> <code>{endpoint.path}</code> in app {app.name}
         </p>
         {manage ? null : <p className="ep-note">You can see these settings. Only project admins can change them.</p>}
         {apps.length > 1 ? (
           <div className="ep-field">
             <label htmlFor={ids.app}>App</label>
-            <select id={ids.app} className="ep-input" value={appId} disabled={pending} onChange={(e) => pick(e.target.value)}>
+            <select id={ids.app} className="ah-field ah-field--lg" value={appId} disabled={pending} onChange={(e) => pick(e.target.value)}>
               {apps.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
@@ -120,7 +110,7 @@ export function EndpointSettingsDialog({
             <label htmlFor={ids.codes}>Expected status codes</label>
             <input
               id={ids.codes}
-              className="ep-input"
+              className="ah-field ah-field--lg ah-field--mono"
               inputMode="numeric"
               autoComplete="off"
               placeholder="404, 409"
@@ -142,7 +132,7 @@ export function EndpointSettingsDialog({
             <label htmlFor={ids.threshold}>Response time threshold (ms)</label>
             <input
               id={ids.threshold}
-              className="ep-input ep-input--short"
+              className="ah-field ah-field--lg ah-field--mono ep-short"
               inputMode="numeric"
               autoComplete="off"
               placeholder="App default"
@@ -173,8 +163,8 @@ export function EndpointSettingsDialog({
             {failure}
           </p>
         ) : null}
-        <div className="ep-dialog__actions">
-          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={onClose}>
+        <div className="ah-dialog__foot">
+          <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" disabled={pending} onClick={onClose}>
             {manage ? "Cancel" : "Close"}
           </button>
           {manage ? (
@@ -184,6 +174,6 @@ export function EndpointSettingsDialog({
           ) : null}
         </div>
       </form>
-    </dialog>
+    </Dialog>
   );
 }

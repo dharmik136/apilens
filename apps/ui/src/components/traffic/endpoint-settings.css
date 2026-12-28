@@ -1,27 +1,19 @@
 /* An endpoint's settings on Traffic (row-menu.tsx, endpoint-settings.tsx). */
-/* Settings dialog */
-.ep-dialog { width: min(520px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); color: var(--ink); box-shadow: var(--shadow-frame); }
-.ep-dialog::backdrop { background: color-mix(in srgb, var(--bg) 55%, transparent); }
-.ep-dialog__in { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6); }
-.ep-dialog h2 { margin: 0; font: 600 16px/24px var(--font-sans); }
-.ep-dialog__lead { margin: -8px 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); overflow-wrap: anywhere; }
-.ep-dialog__lead b, .ep-dialog__lead code { font-family: var(--font-mono); color: var(--ink); }
-.ep-dialog .ep-note { margin: 0; }
+/* Settings dialog. It sits in a table cell, whose text rules it must not inherit. */
+.ep-dialog { text-align: left; white-space: normal; }
+.ep-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.ah-dialog__p.ep-lead + * { margin-top: 0; }
+.ep-lead b, .ep-lead code { font: 500 13px/20px var(--font-mono); color: var(--ink); }
 .ep-fields { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; border: 0; min-width: 0; }
 .ep-field { display: flex; flex-direction: column; gap: 6px; }
-.ep-field label { font: 500 13px/20px var(--font-sans); }
+.ep-field label { font: 500 13px/20px var(--font-sans); color: var(--ink); }
 .ep-field--check { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: var(--space-2); }
 .ep-field--check .ep-hint { grid-column: 2; }
-.ep-field--check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-.ep-input { height: 34px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface-1); color: var(--ink); font: 400 14px/1 var(--font-mono); }
-.ep-input--short { max-width: 200px; }
-.ep-input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.ep-input[aria-invalid="true"] { border-color: var(--error); }
-.ep-fields:disabled .ep-input { background: var(--surface-2); color: var(--ink-muted); }
+.ep-short { max-width: 200px; }
 .ep-hint { margin: 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .ep-err { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--error); }
-.ep-dialog__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .ep-note { margin: 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.ep-form .ah-dialog__foot { padding-top: var(--space-2); }
 
 /* Row menu (#600): a settings button after the Endpoint cell's ⋯, above the link that covers the
    row, opening a menu (or a small form) portalled to <body>. */
@@ -40,6 +32,6 @@ tr:not(:hover):not(:focus-within) .ep-rowmenu:not(.is-open) { opacity: 0; }
 .ep-rowmenu__actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 
 /* What a save did, over the page's bottom edge. */
-.ep-said { position: fixed; z-index: 40; bottom: 48px; left: 50%; display: flex; align-items: center; gap: var(--space-2); max-width: calc(100vw - 32px); padding: 8px 8px 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); color: var(--ink); box-shadow: var(--shadow-frame); transform: translateX(-50%); }
+.ep-said { position: fixed; z-index: 40; bottom: 48px; left: 50%; display: flex; align-items: center; gap: var(--space-2); max-width: calc(100vw - 32px); padding: 8px 8px 8px 12px; transform: translateX(-50%); }
 .ep-said[hidden] { display: none; }
 .ep-said p { margin: 0; font: 400 13px/20px var(--font-sans); overflow-wrap: anywhere; }

@@ -29,7 +29,7 @@ export function EndpointRowMenus({ project, apps, children }: { project: string;
   return (
     <RowMenuScope.Provider value={{ project, apps, announce: setSaid }}>
       {children}
-      <div className="ep-said" hidden={!said}>
+      <div className="ah-pop ep-said" hidden={!said}>
         <p role="status">
           {said?.text}
           {said?.back ? (
@@ -165,7 +165,7 @@ export function EndpointRowMenu({ method, path, appId: rowApp, named = false }: 
             <label htmlFor={ids.threshold}>Response time threshold (ms)</label>
             <input
               id={ids.threshold}
-              className="ep-input"
+              className="ah-field ah-field--mono"
               inputMode="numeric"
               autoComplete="off"
               placeholder="App default"
@@ -315,6 +315,7 @@ export function EndpointRowMenu({ method, path, appId: rowApp, named = false }: 
           apps={apps}
           app={app}
           settings={settings}
+          returnFocus={trigger}
           onClose={() => setDialog(false)}
           onSaved={(said, a, s) => {
             setDialog(false);
