@@ -782,6 +782,22 @@ SpiceDB holds the derived relationships that permission checks read
    `TOUCH`/`DELETE` updates, stores the returned ZedToken for the org in
    Valkey and marks the row `processed_at`. A crash between the write and the
    mark re-applies the row safely. `apilens_outbox_lag_seconds` tracks lag.
+   Order matters within an `aggregate_id` only: a row writes relationships of
+   that one object, so rows of different aggregates cannot undo each other.
+   - *A row that can never be applied* (its payload does not translate, its
+     topic is unknown, SpiceDB answers `InvalidArgument` or
+     `FailedPrecondition`) is set aside: `attempts`, `last_error` and
+     `retry_at` are stored on it, it is logged as an error, and it and every
+     later row of its aggregate are held while other aggregates go on. The
+     relay retries it after 1, 2, 4, 8 and then every 16 minutes, and asks for
+     a reconcile run at once, which normally ends the wait within seconds
+     (next step).
+   - *Any other failure* (SpiceDB down, a timeout, wrong credentials, no
+     schema) stops the pass and is retried; it never sets a row aside,
+     however long it lasts.
+   - Held rows are not part of the lag. `apilens_outbox_held_rows` and
+     `apilens_outbox_held_lag_seconds` report them (alert on either staying
+     above 0), `apilens_outbox_set_aside_total{topic}` counts them.
 3. **Reconcile.** An hourly River job (`authz.reconcile`, run by the
    `identity` role, which the M4 `worker` role will take over) repairs drift:
    relationships lost or left behind by a manual edit, a restored backup or a
@@ -795,7 +811,11 @@ SpiceDB holds the derived relationships that permission checks read
    repair in `apilens_authz_drift_total{kind="missing"|"extra"}`. It holds the
    relay's advisory lock for the whole run, so the relay cannot apply a row in
    between and have it undone by a stale snapshot; rows committed during the
-   run are relayed after it. Operators can run it at once with
+   run are relayed after it. Removals are written first, so a relationship
+   SpiceDB refuses to add cannot keep access alive that Postgres has ended. A
+   successful run marks the held rows it saw at its start processed (Postgres
+   already includes their changes), except in an aggregate with a topic this
+   version does not know: those wait for a version that does. Operators can run it at once with
    `apilens authz reconcile` (`-dry-run` only reports), which prints
    `{"missing":n,"extra":n,"dry_run":false}`. `apilens migrate` runs it
    once right after writing the schema, so an upgrade that adds
