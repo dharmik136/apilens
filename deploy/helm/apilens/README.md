@@ -92,6 +92,10 @@ helm install apilens oci://ghcr.io/apilens/charts/apilens --version <x.y.z>
 | `ingress.*` | disabled | `ingestHost` routes to the `ingress.ingestRole` Service (and `/api/v1/auth` to the `identity` Service when that role is enabled); `webHost` routes to the dashboard |
 | `podDisruptionBudget` | `maxUnavailable: 1` | Created for roles with more than 1 replica, or with an HPA |
 | `defaultTopologySpread` | `true` | Best-effort spread of pods across zones and nodes |
+| `metrics.adminPort` | `9090` | Container port `admin`, serving `/metrics`; `0` turns it off. On no Service or ingress. See [Metrics and profiling](#metrics-and-profiling) |
+| `metrics.podAnnotations` | `true` | `prometheus.io/*` scrape annotations, for `metrics.adminPort` when it is on, else for port 8080 when `metrics.public` is `true` |
+| `metrics.public` | `false` | Also serve `/metrics` on port 8080, which the Service and the ingress expose |
+| `metrics.pprof` | `false` | Serve pprof on `metrics.adminPort`. Turn it on only to debug |
 
 `values.schema.json` validates role names and value shapes. Settings without a dedicated value (token TTLs, rate limits) go through `config`, e.g. `APILENS_IDENTITY__ACCESS_TOKEN_TTL: 15m`.
 
@@ -114,6 +118,42 @@ The web UI then calls the `identity` Service, and the ingress sends `/api/v1/aut
 
 > **Keep one `all` replica in a split install.** The background jobs that read or write ClickHouse run only in the `all` role until the `worker` role ships: alert evaluation, request log exports, the deleted-project purge and the trace attribution job (`trace.attribution`, which links spans that arrived without a request to their request every minute). Without an `all` replica, alerts never fire, exports never finish, deleted projects are never purged, and OpenTelemetry spans are never attributed to their requests. One `all` replica is enough: the jobs take turns through Postgres.
 
+
+## Metrics and profiling
+
+Every role pod serves Prometheus metrics at `/metrics` on its container port `admin` (9090, `metrics.adminPort`). No Service or ingress has that port, and port 8080 does not serve `/metrics`. The port has no authentication and other pods can reach it: use a NetworkPolicy to let only your Prometheus connect to it.
+
+To scrape it:
+
+- **Prometheus that discovers pods by annotation:** nothing to set up. The pods have `prometheus.io/scrape`, `port` and `path`.
+- **Prometheus Operator:** add a PodMonitor. A ServiceMonitor cannot work, because no Service has the port.
+
+  ```yaml
+  apiVersion: monitoring.coreos.com/v1
+  kind: PodMonitor
+  metadata:
+    name: apilens   # add the labels your Prometheus selects monitors by
+  spec:
+    selector:
+      matchLabels:
+        app.kubernetes.io/name: apilens
+        app.kubernetes.io/instance: apilens   # the release name
+    podMetricsEndpoints:
+      - port: admin
+  ```
+
+- **By hand:** `kubectl port-forward deploy/apilens-all 9090:9090` (or another role's Deployment), then `curl http://localhost:9090/metrics`.
+
+pprof is off, because it shows stack traces and the command line, and profiling costs CPU. To turn it on for a debugging session:
+
+```bash
+helm upgrade apilens ./deploy/helm/apilens --reuse-values --set metrics.pprof=true    # replaces the pods
+kubectl port-forward deploy/apilens-all 9090:9090                                     # in another terminal
+go tool pprof http://localhost:9090/debug/pprof/heap                                  # or goroutine, profile?seconds=30, ...
+helm upgrade apilens ./deploy/helm/apilens --reuse-values --set metrics.pprof=false
+```
+
+The new pods start with empty memory, so reproduce the problem before you take a profile.
 
 ## Running the datastores
 

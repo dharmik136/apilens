@@ -177,11 +177,21 @@ Keys whose value is empty are left out so the binary defaults apply. */}}
 {{- end }}
 {{- end }}
 
+{{/* Admin listener port, 0 when it is off. The metrics.* defaults in the templates repeat values.yaml:
+`helm upgrade --reuse-values` from an older chart leaves new keys unset. */}}
+{{- define "apilens.adminPort" -}}
+{{- int (dig "adminPort" 9090 .Values.metrics) }}
+{{- end }}
+
 {{/* Non-secret APILENS_* configuration shared by every role and the migrate job.
 Chart-managed keys first; entries in .Values.config override them. */}}
 {{- define "apilens.configData" -}}
+{{- $adminPort := include "apilens.adminPort" . | int }}
 {{- $base := dict
   "APILENS_SERVER__ADDR" ":8080"
+  "APILENS_SERVER__ADMIN_ADDR" (ternary (printf ":%d" $adminPort) "" (gt $adminPort 0))
+  "APILENS_SERVER__PUBLIC_METRICS" (toString (dig "public" false .Values.metrics))
+  "APILENS_SERVER__PPROF" (toString (dig "pprof" false .Values.metrics))
   "APILENS_POSTGRES__MAX_CONNS" (toString .Values.externalPostgres.maxConns)
   "APILENS_CLICKHOUSE__ADDR" (join "," .Values.externalClickHouse.addr)
   "APILENS_CLICKHOUSE__DATABASE" .Values.externalClickHouse.database

@@ -32,6 +32,10 @@ const MCPPath = "/api/v1/mcp"
 // aiRowCap bounds the rows one tool call returns.
 const aiRowCap = 200
 
+// maxMCPBodyBytes bounds one MCP message. Huma applies its own 1 MiB default
+// only to inputs with a Body field, not to RawBody alone.
+const maxMCPBodyBytes = 1 << 20
+
 type mcpInput struct {
 	ProjectInput
 	RawBody []byte
@@ -50,7 +54,7 @@ func registerMCP(api huma.API, s *Service) {
 			"with Authorization: Bearer <read_key>. Tools: list_datasets, describe_fields, get_field_values, run_query and " +
 			"validate_query, all read-only, all scoped to the key's project. run_query takes the same query document as " +
 			"POST /api/v1/query and answers its frame as structured content." + readAccess,
-		Tags: []string{"Dashboard"}, Security: security,
+		Tags: []string{"Dashboard"}, Security: security, MaxBodyBytes: maxMCPBodyBytes,
 	}, s.mcp)
 }
 

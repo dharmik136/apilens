@@ -128,10 +128,12 @@ jobs:
               - .github/workflows/ci.yml
             helm:
               - 'deploy/helm/**'
+              - 'deploy/test/**'
               - .github/workflows/ci.yml
             compose:
               - 'deploy/compose/**'
               - 'deploy/install.sh'
+              - 'deploy/test/**'
               - 'deploy/docker/**'
               - 'apps/ui/Dockerfile'
               - .github/workflows/ci.yml
@@ -504,6 +506,8 @@ jobs:
           version: ${{ env.CT_VERSION }}
       - name: ct lint
         run: ct lint --charts deploy/helm/apilens --validate-maintainers=false --check-version-increment=false
+      - name: Metrics port and pprof
+        run: deploy/test/helm_metrics_test.sh
 
   installer:
     name: One-step installer (deploy/install.sh)
@@ -521,6 +525,13 @@ jobs:
         run: shellcheck -s sh deploy/install.sh
       - name: Install from the checkout
         run: ./deploy/install.sh --build --email owner@example.com --org acme | tee install.log
+      - name: Published ports, metrics and pprof settings
+        run: deploy/test/compose_metrics_test.sh
+      - name: Metrics are served on the compose network only
+        working-directory: deploy/compose
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/metrics)" = 404
+          docker compose exec -T web wget -qO- http://apilens:9090/metrics | grep -q '^apilens_http_requests_total'
       - name: The stack serves and the first owner can sign in
         run: |
           curl -fsS http://localhost:8080/readyz

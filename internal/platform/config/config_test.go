@@ -570,6 +570,28 @@ func TestAlertsPrivateNetworks(t *testing.T) {
 	}
 }
 
+func TestServerMetrics(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.PublicMetrics || cfg.Server.Pprof || cfg.Server.AdminAddr != "" {
+		t.Errorf("server = %+v, want no public metrics, no pprof and no admin listener by default", cfg.Server)
+	}
+	cfg, err = Load("", []string{
+		kekEnv,
+		"APILENS_SERVER__ADMIN_ADDR=:9090",
+		"APILENS_SERVER__PUBLIC_METRICS=true",
+		"APILENS_SERVER__PPROF=true",
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Server.PublicMetrics || !cfg.Server.Pprof || cfg.Server.AdminAddr != ":9090" {
+		t.Errorf("server = %+v, want public metrics, pprof and the admin listener on :9090", cfg.Server)
+	}
+}
+
 func TestSections(t *testing.T) {
 	cfg, err := Load("", []string{kekEnv}, nil)
 	if err != nil {
