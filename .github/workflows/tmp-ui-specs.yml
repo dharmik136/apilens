@@ -26,6 +26,7 @@ jobs:
             files: /onboarding-layout.spec /onboarding.spec /invite.spec /welcome.spec /two-factor.spec /sso.spec /sign-in-sso.spec /google-sign-in.spec /sign-in-hint.spec /sign-up-flow.spec
           - part: 2
             files: /auth-a11y.spec
+            repeat: dark at
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,6 +60,14 @@ jobs:
         env:
           FILES: ${{ matrix.files }}
           NEXT_TELEMETRY_DISABLED: "1"
+      # Only now and then does React render the page before the server's copy is gone (auth-screens.ts).
+      - name: Run the dark screens twelve times
+        if: ${{ !cancelled() && matrix.repeat }}
+        run: pnpm --filter ui test:e2e:fake $FILES -g "$REPEAT" --repeat-each=12 --output=repeat-results
+        env:
+          FILES: ${{ matrix.files }}
+          REPEAT: ${{ matrix.repeat }}
+          NEXT_TELEMETRY_DISABLED: "1"
       # The files also have to pass where the branch goes next.
       - name: Merge integration/wave-4, on this runner only
         id: merge
@@ -88,6 +97,7 @@ jobs:
           path: |
             apps/ui/test-results/
             apps/ui/merged-results/
+            apps/ui/repeat-results/
           retention-days: 7
           if-no-files-found: ignore
 
