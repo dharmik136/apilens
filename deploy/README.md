@@ -298,7 +298,7 @@ See [`helm/apilens/README.md`](helm/apilens/README.md). The chart expects extern
 
 ## Which repository this installs
 
-This repository is a fork of [`apilens/apilens`](https://github.com/apilens/apilens). The installer and the Compose files install the fork: the source from `dharmik136/apilens` and, once they are published, the images from `ghcr.io/dharmik136`. The Helm chart does so when `imageRegistry` is set ([its README](helm/apilens/README.md#images)). The address `docs.apilens.ai/install.sh` serves the upstream installer, which installs upstream's code.
+This repository is a fork of [`apilens/apilens`](https://github.com/apilens/apilens). The installer, the Compose files and the Helm chart install the fork: the source from `dharmik136/apilens` and, once they are published, the images from `ghcr.io/dharmik136`. The address `docs.apilens.ai/install.sh` serves the upstream installer, which installs upstream's code.
 
 To install from another repository, such as a fork of your own:
 
@@ -309,13 +309,14 @@ curl -fsSL https://raw.githubusercontent.com/<owner>/<repo>/<branch>/deploy/inst
 
 `APILENS_REPO` decides both the source and the images. The installer writes it to `.env` with `APILENS_IMAGE_REGISTRY=ghcr.io/<owner>`, and later runs read it from there, so only `APILENS_REF` has to be repeated when the branch is not `main-sandbox`. Naming another repository on an existing install moves that install to it. An `.env` without the two variables, written before they existed, follows the defaults of the installer and `compose.yaml` it is used with. On Kubernetes, set `imageRegistry`.
 
-To give the default another name, change every line `git grep dharmik136` lists. `test/install_test.sh` checks that the installer, `.env.example`, `compose.yaml` and the documented install commands agree. These lines decide what gets installed or released:
+To give the default another name, change every line `git grep dharmik136` lists. `test/install_test.sh` checks that the installer, `.env.example`, `compose.yaml`, the Helm chart and the documented install commands agree. These lines decide what gets installed or released:
 
 | Where | What |
 |---|---|
 | `deploy/install.sh` | `DEFAULT_REPO`; also the default of `ref` if the branch is not `main-sandbox` |
 | `deploy/compose/.env.example` | `APILENS_REPO` and `APILENS_IMAGE_REGISTRY` |
 | `deploy/compose/compose.yaml` | the fallback of `APILENS_IMAGE_REGISTRY` in both `image:` lines, used when `.env` lacks the variable |
+| `deploy/helm/apilens/values.yaml` | `imageRegistry` |
 | `apps/docs/next.config.mjs` | where the docs site sends `/install.sh` |
 | `.goreleaser.yaml` | the repository a release uploads its binaries to |
 
@@ -323,10 +324,9 @@ Two names stay upstream's. The Go module path `github.com/apilens/apilens` is a 
 
 ## Publishing (maintainers)
 
-Nothing is published yet, so every install builds both images from source. To publish them:
+Nothing is published yet: the installer and Compose build both images from source, and the Helm chart needs images of your own. To publish them:
 
 1. **Pick a branch or a release.** The installer reads `main-sandbox`, but `.github/workflows/images.yml` publishes `edge` only from a branch named `v2`, which this repository does not have. Either change the `push` trigger and the `edge` tag condition there to `main-sandbox`, or cut a release and default `APILENS_REF` and `APILENS_VERSION` to it.
-2. **Make the packages public.** An anonymous `docker compose pull` needs `ghcr.io/dharmik136/apilens` and `ghcr.io/dharmik136/web` to be public. `images.yml` publishes to the namespace of the repository it runs in.
-3. **Point the chart at them.** Set `imageRegistry: ghcr.io/dharmik136` in `helm/apilens/values.yaml` before the first release. A released chart no longer asks for a tag, so without this it would run upstream's image of the same version.
-4. **Publish the chart.** No workflow does. Between releases its `appVersion` ends in `-dev` and it asks for an explicit `image.tag`; release-please sets `appVersion` to the platform version when a release is cut. Package and push the chart from that release tag (`helm package`, `helm push`).
-5. **Remove the notes** that say nothing is published: `git grep 'published yet'`.
+2. **Make the packages public.** An anonymous `docker compose pull`, and a cluster without `imagePullSecrets`, need `ghcr.io/dharmik136/apilens` and `ghcr.io/dharmik136/web` to be public. `images.yml` publishes to the namespace of the repository it runs in.
+3. **Publish the chart.** No workflow does. It already takes its images from `ghcr.io/dharmik136` (`imageRegistry`). Between releases its `appVersion` ends in `-dev` and it asks for an explicit `image.tag`; release-please sets `appVersion` to the platform version when a release is cut. Package and push the chart from that release tag (`helm package`, `helm push`).
+4. **Remove the notes** that say nothing is published: `git grep 'published yet'`.

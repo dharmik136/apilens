@@ -182,6 +182,7 @@ ok ".env.example: default repository" grep -qx "APILENS_REPO=$default" "$deploy/
 ok ".env.example: default registry" grep -qx "APILENS_IMAGE_REGISTRY=$registry" "$deploy/compose/.env.example"
 ok "compose.yaml: default registry" test "$(grep -o 'APILENS_IMAGE_REGISTRY:-[^}]*' "$deploy/compose/compose.yaml" | sort -u)" = \
   "APILENS_IMAGE_REGISTRY:-$registry"
+ok "Helm chart: default registry" grep -qx "imageRegistry: $registry" "$deploy/helm/apilens/values.yaml"
 for f in README.md deploy/README.md deploy/install.sh apps/docs/next.config.mjs \
   "apps/docs/content/(docs)/(self-host)/self-host/install.mdx"; do
   urls="$(grep -oE 'https://[^ "`)]*/install\.sh' "$deploy/../$f" | grep -vE '<owner>|/blob/' | sort -u || true)"

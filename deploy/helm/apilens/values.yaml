@@ -11,12 +11,11 @@
 nameOverride: ""
 fullnameOverride: ""
 
-# Registry and namespace of the project's images (`apilens` and `web`): the one
-# you pushed your own to, or ghcr.io/dharmik136 for the images of this
-# repository (none are published yet). It replaces the upstream project's
-# registry, ghcr.io/apilens, in image.repository and web.image.repository; a
-# repository set to anything else is left alone.
-imageRegistry: ""
+# Registry and namespace of the project's images (`apilens` and `web`). None are
+# published yet: set it to the registry you pushed your own to. It replaces
+# ghcr.io/apilens, the upstream project's registry, in image.repository and
+# web.image.repository; a repository set to anything else is left alone.
+imageRegistry: ghcr.io/dharmik136
 
 image:
   repository: ghcr.io/apilens/apilens
