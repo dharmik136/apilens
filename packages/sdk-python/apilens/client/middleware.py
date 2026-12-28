@@ -639,8 +639,10 @@ class ApiLensASGIMiddleware:
         self.capture_spans = capture_spans and env_spans_enabled()
         # Database statements become child ``db`` spans while spans are on.
         self.capture_db_spans = bool(capture_db_spans) and self.capture_spans
+        # This app's span destination, bound to the trace of each request.
+        self._span_recorder = None
         if self.capture_spans:
-            configure_spans(
+            self._span_recorder = configure_spans(
                 client,
                 app_id=app_id,
                 environment=environment,
@@ -748,7 +750,9 @@ class ApiLensASGIMiddleware:
         raw_path = f"{path}?{self.redactor.redact_query(query)}" if query else path
         method = (scope.get("method") or "GET").upper()
         client_ip = _extract_ip(headers, fallback=(scope.get("client") or ("", 0))[0] or "")
-        trace_id, span_id, parent_span_id, trace_token = begin_request_trace(headers.get("traceparent"))
+        trace_id, span_id, parent_span_id, trace_token = begin_request_trace(
+            headers.get("traceparent"), self._span_recorder
+        )
         # Sampled out: base record only. Trace context above still propagates.
         # Decided before the app runs, so a sampled-out body is never buffered.
         sampled, detail_rate = decide_request(
@@ -1014,6 +1018,7 @@ class ApiLensASGIMiddleware:
             )
             if self.capture_spans and keep_spans:
                 record_span(
+                    recorder=self._span_recorder,
                     stamp=span_stamp,
                     name=f"{ctx.method} {ctx.path}",
                     kind="server",
@@ -1150,8 +1155,10 @@ class ApiLensWSGIMiddleware:
         self.capture_spans = capture_spans and env_spans_enabled()
         # Database statements become child ``db`` spans while spans are on.
         self.capture_db_spans = bool(capture_db_spans) and self.capture_spans
+        # This app's span destination, bound to the trace of each request.
+        self._span_recorder = None
         if self.capture_spans:
-            configure_spans(
+            self._span_recorder = configure_spans(
                 client,
                 app_id=app_id,
                 environment=environment,
@@ -1198,7 +1205,9 @@ class ApiLensWSGIMiddleware:
         started_at = time.perf_counter()
         consumer_token = _consumer_ctx.set(None)
         attributes_token = begin_request_attributes()
-        trace_id, span_id, parent_span_id, trace_token = begin_request_trace(environ.get("HTTP_TRACEPARENT"))
+        trace_id, span_id, parent_span_id, trace_token = begin_request_trace(
+            environ.get("HTTP_TRACEPARENT"), self._span_recorder
+        )
 
         clean_path = _normalize_path(environ.get("PATH_INFO") or "/")
         query = environ.get("QUERY_STRING")
@@ -1415,6 +1424,7 @@ class ApiLensWSGIMiddleware:
             end_request_trace(trace_token)
             if self.capture_spans and keep_spans:
                 record_span(
+                    recorder=self._span_recorder,
                     stamp=span_stamp,
                     name=f"{ctx.method} {ctx.path}",
                     kind="server",

@@ -30,6 +30,8 @@ from .deps import record_dependency, request_dependencies, set_dependencies_enab
 from .models import LogRecord, SpanRecord
 from ._policy import Policy
 from .trace import (
+    UNBOUND,
+    current_request_trace,
     current_span_budget,
     current_span_id,
     current_trace_id,
@@ -66,7 +68,8 @@ def env_spans_enabled() -> bool:
 
 
 class _SpanRecorder:
-    """Where captured spans and error logs are sent; set by the middleware."""
+    """Where captured spans and error logs are sent. Each middleware has its
+    own and binds it to the trace of every request it handles."""
 
     def __init__(
         self,
@@ -86,8 +89,20 @@ class _SpanRecorder:
         self.sample_rate = sample_rate
 
 
+# The last configured recorder: the fallback outside a request.
 _recorder: _SpanRecorder | None = None
 _recorder_lock = threading.Lock()
+
+
+def current_recorder() -> _SpanRecorder | None:
+    """The recorder of the request or job this context belongs to, so two apps
+    in one process never send through each other's client. A task that
+    outlives its request keeps the request's. Anywhere else, the last
+    configured recorder."""
+    trace = current_request_trace()
+    if trace is None or trace.recorder is UNBOUND:
+        return _recorder
+    return trace.recorder
 
 
 def configure_spans(
@@ -99,15 +114,17 @@ def configure_spans(
     instrument_http: bool = True,
     instrument_db: bool = True,
     sample_rate: float = 1.0,
-) -> None:
-    """Register the destination for spans (called by the middlewares).
+) -> _SpanRecorder:
+    """Register a destination for spans (called by the middlewares, which bind
+    the returned recorder to their requests; it is also the fallback outside a
+    request until the next call).
 
     ``instrument_db`` (the ``capture_db_spans`` option) turns database spans
     on or off process-wide (see :mod:`.db_spans`). ``sample_rate`` is the
     middleware's, the rate of the traces this service starts in a job."""
     global _recorder
     with _recorder_lock:
-        _recorder = _SpanRecorder(
+        recorder = _recorder = _SpanRecorder(
             client,
             app_id=app_id,
             environment=environment or client.config.environment,
@@ -123,6 +140,7 @@ def configure_spans(
     set_db_spans_enabled(instrument_db)
     # A Celery task is a job root (``jobs``).
     instrument_celery()
+    return recorder
 
 
 def _clean_attributes(attributes: dict[str, Any] | None) -> dict[str, str]:
@@ -223,7 +241,7 @@ def release_child_spans(
         held.stamp = stamp
         spans, held.spans = held.spans, []
         capped, held.capped = held.capped, 0
-    recorder = _recorder
+    recorder = current_recorder()
     if keep and recorder is not None:
         for span in spans:
             _stamp_span(span, stamp)
@@ -273,7 +291,7 @@ def finish_request_detail(
     }
     floor_ms = policy.slow_trace_ms if policy is not None else None
     slow = slow_tracker.observe(stamp["root_method"], stamp["root_path"], response_time_ms, floor_ms)
-    recorder = _recorder
+    recorder = current_recorder()
     keep_slow = (
         recorder is not None
         and getattr(recorder.client.config, "keep_slow_traces", True)
@@ -299,23 +317,29 @@ def record_span(
     attributes: dict[str, Any] | None = None,
     end_time: datetime | None = None,
     stamp: dict[str, Any] | None = None,
+    recorder: _SpanRecorder | None = None,
 ) -> None:
     """Queue one finished span (no-op when spans are not configured).
 
     ``stamp`` is the request's endpoint and consumer for its server span
-    (:func:`finish_request_detail`); child spans get theirs on release."""
-    recorder = _recorder
+    (:func:`finish_request_detail`); child spans get theirs on release.
+    ``recorder`` is passed with a request's server span only: the middleware
+    has already decided to keep it, so it goes straight out. A request around
+    this one (a mounted app) neither holds, samples nor caps it."""
+    server_span = recorder is not None
+    if recorder is None:
+        recorder = current_recorder()
     if recorder is None or not trace_id or not span_id:
         return
-    held = _held_spans_ctx.get()
+    held = None if server_span else _held_spans_ctx.get()
     # Child spans of a sampled-out request are dropped (the outbound patches
     # still propagate traceparent before this point), unless they are held:
     # a request that fails is kept whatever sampling said, so its child spans
     # wait for that verdict.
-    if held is None and not detail_sampled():
+    if held is None and not server_span and not detail_sampled():
         return
     # Per-request span cap (D8): the request's own server span is exempt.
-    budget = current_span_budget()
+    budget = None if server_span else current_span_budget()
     if budget is not None and span_id != current_span_id() and not budget.take():
         if held is not None:
             with held.lock:
@@ -400,7 +424,7 @@ def record_error_log(
     without it the log goes to the configured recorder (no-op when none).
     """
     if client is None:
-        recorder = _recorder
+        recorder = current_recorder()
         if recorder is None:
             return
         client, app_id, environment = recorder.client, recorder.app_id, recorder.environment
@@ -503,7 +527,7 @@ def _skips_own_ingest(url: str) -> bool:
 def _outbound_ids(url: str) -> tuple[str, str, str, bool]:
     """``(trace_id, parent span, new span id, record a span)`` for one send."""
     trace_id = current_trace_id()
-    traced = bool(trace_id) and _recorder is not None and not _skips_own_ingest(url)
+    traced = bool(trace_id) and current_recorder() is not None and not _skips_own_ingest(url)
     if not traced:
         return trace_id, "", "", False
     return trace_id, current_span_id(), generate_span_id(), traced
