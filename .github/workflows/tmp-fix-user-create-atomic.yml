@@ -1,0 +1,64 @@
+# Temporary: tests, vet and lint of the packages this branch changes.
+name: Bootstrap commands (temporary)
+
+on:
+  push:
+    branches: [fix/user-create-atomic]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-fix-user-create-atomic
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Unit and integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Unit tests
+        run: go test -race -count=1 ./internal/app/ ./internal/controlplane/bootstrap/
+      - name: Integration tests
+        run: go test -v -race -count=1 -timeout 15m -tags=integration ./internal/app/ ./internal/controlplane/bootstrap/
+      # The same tests on the commands as they were before this branch.
+      - name: The new tests fail without the fix
+        env:
+          BASE: af2fa8bcf6348c0bae96475e43434ce8836d1600
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          git checkout -q "$BASE" -- internal/app/cli.go internal/controlplane/bootstrap/seed.go internal/controlplane/bootstrap/users.go
+          go test -v -race -count=1 -tags=integration -run 'LeavesNothing$|KeepsTheLast$|CreatedMeanwhile$' \
+            ./internal/app/ ./internal/controlplane/bootstrap/ > before.log 2>&1 || true
+          cat before.log
+          for name in TestEnsureMemberMistypedOrganizationLeavesNothing TestEnsureMemberFailedAuditLeavesNothing \
+            TestMagicLinkFailedAuditKeepsTheLast TestFailedSeedLeavesNothing; do
+            grep -q "^--- FAIL: $name " before.log || { echo "::error::$name does not fail without the fix"; exit 1; }
+          done
+
+  checks:
+    name: Vet and lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      # The bootstrap functions are called from the tests of many packages.
+      - name: Every caller compiles
+        run: go vet -tags=integration,e2e,acceptance ./...
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          install-mode: binary
+          args: --timeout=10m ./internal/app/... ./internal/controlplane/bootstrap/...
