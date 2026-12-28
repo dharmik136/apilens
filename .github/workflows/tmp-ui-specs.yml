@@ -23,7 +23,9 @@ jobs:
       matrix:
         include:
           - part: 1
-            files: /sso.spec /sign-in-sso.spec /google-sign-in.spec /sign-in-hint.spec /sign-up-flow.spec
+            files: /two-factor.spec /onboarding.spec
+          - part: 2
+            files: /invite.spec /welcome.spec
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
