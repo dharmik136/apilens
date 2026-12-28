@@ -493,13 +493,26 @@ test("the code screen offers a passkey instead", async ({ page }) => {
   expect(await remembered(page)).toMatchObject([{ email: "ada@example.com", method: "passkey", onDevice: true }]);
 });
 
+test("signing in, Try another way lists the passkey", async ({ page }) => {
+  await virtualAuthenticator(page);
+  await page.goto("/verify?flow=signin&email=ada%40example.com");
+  await page.getByRole("button", { name: "Try another way" }).click();
+  await expect(page.getByRole("heading", { name: "Try another way" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Use a passkey" })).toBeVisible();
+});
+
 test("signing up, the code screen offers no passkey", async ({ page }) => {
-  // Known bug: /verify ignores its flow and offers a passkey to an address that has no account yet,
-  // which sign-up itself avoids. This turns red once /verify is fixed; then drop the line.
-  test.fail(true, "/verify offers a passkey during sign-up");
   await virtualAuthenticator(page);
   await page.goto("/verify?flow=signup&email=ada%40example.com");
-  await expect(codeScreen(page)).toBeVisible();
   await expect(page.getByLabel("6-digit code")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Use a passkey instead" })).toHaveCount(0);
+  const usePasskey = page.getByRole("button", { name: "Use a passkey" });
+
+  await page.getByRole("button", { name: "Try another way" }).click();
+  await expect(page.getByRole("heading", { name: "Try another way" })).toBeVisible();
+  await expect(usePasskey).toHaveCount(0);
+
+  // The code screen is judged after a click: only the running page knows the browser has passkeys.
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(codeScreen(page)).toBeVisible();
+  await expect(usePasskey).toHaveCount(0);
 });

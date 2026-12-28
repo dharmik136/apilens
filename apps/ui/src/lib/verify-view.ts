@@ -117,7 +117,7 @@ export interface VerifyWay {
 
 /**
  * The rows of a ways screen, in the design's order. `resendIn` is the seconds left before another
- * code can be sent; `passkeys` whether this browser can use one (the row is left out otherwise).
+ * code can be sent; `passkeys` whether a passkey is a way in here (the row is left out otherwise).
  */
 export function verifyWays(screen: VerifyWaysScreen, { email, resendIn, passkeys }: { email: string; resendIn: number; passkeys: boolean }): VerifyWay[] {
   const wait = resendIn > 0 ? `Available in ${clock(resendIn)}. ` : "";
