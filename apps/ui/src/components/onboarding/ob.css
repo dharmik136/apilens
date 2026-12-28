@@ -124,7 +124,8 @@
   .sx-stage { padding: 40px 20px 48px; }
   .sx .ob-code6 { gap: 6px; }
   .sx .ob-code6 span { height: 52px; }
-  .sx-actions .ah-btn--primary, .sx .sx-actions .sx-provider { height: 44px; }
+  /* Tap targets: every button of the column, whichever part of it it sits in. */
+  .sx-actions .ah-btn--primary, .sx .sx-actions .ah-btn--secondary, .sx .sx-body .au-btn-full { height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sx-glow { animation: none; transition: none; }
