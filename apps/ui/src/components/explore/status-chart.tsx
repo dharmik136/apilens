@@ -163,6 +163,8 @@ export function StatusChart({
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.metaKey || e.ctrlKey || e.altKey || count === 0) return;
+    // The open menu sits inside the plot: its item keeps its own keys, except Escape.
+    if (e.key !== "Escape" && menu.current?.contains(e.target as Node)) return;
     if (e.key === "Escape" && sel) {
       e.preventDefault();
       e.stopPropagation();
