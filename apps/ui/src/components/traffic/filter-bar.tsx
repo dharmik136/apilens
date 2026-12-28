@@ -31,8 +31,9 @@ const FIELDS: { key: Field; label: string; mono?: boolean; metric?: boolean }[] 
   { key: "server_errors", label: "5xx", metric: true },
   { key: "p95", label: "p95", metric: true },
   { key: "p50", label: "p50", metric: true },
+  { key: "p99", label: "p99", metric: true },
 ];
-const isMetric = (f: Field): f is MetricField => f === "requests" || f === "client_errors" || f === "server_errors" || f === "p95" || f === "p50";
+const isMetric = (f: Field): f is MetricField => f === "requests" || f === "client_errors" || f === "server_errors" || f === "p95" || f === "p50" || f === "p99";
 /** The value stage's hint for a metric field. */
 const METRIC_HINT: Record<MetricField, string> = { requests: "> 1000, < 50", client_errors: "> 10, < 2%, = 0", server_errors: "> 0, < 1%", p95: "> 500 ms, < 1.5 s", p50: "> 200 ms" };
 
@@ -53,7 +54,7 @@ function statusIcon(v: string): ReactNode {
 /**
  * Traffic's filter bar, Explore's in look and keys, over the fields every Traffic number can be
  * narrowed by (environment, app, method, endpoint, consumer) and the endpoints table's metric
- * conditions (4xx, 5xx, p95, p50: `p95 > 500 ms`). The scope is pills (`Method = POST`): click
+ * conditions (4xx, 5xx, p95, p50, p99: `p95 > 500 ms`). The scope is pills (`Method = POST`): click
  * one to change it, × to remove it. In the input, type to find a field, Enter, then type or pick
  * a value and Enter; Backspace in the empty input selects the last pill, again removes it; ← →
  * move between pills; Esc closes. `/` or ⇧F focuses it from anywhere. Each choice is a link, so

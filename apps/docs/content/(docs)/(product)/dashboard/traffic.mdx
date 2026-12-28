@@ -58,7 +58,7 @@ The sidebar holds the time range and the facets:
 
 Click a value to filter to it, or **Only** to keep just that value. Click a section's name to fold it.
 
-The filter bar takes these fields: **Environment**, **App**, **Method**, **Endpoint**, **Consumer**, **Status**. It also takes conditions on the endpoint numbers: **Requests**, **4xx**, **5xx**, **p95** and **p50**. A condition such as p95 over 500 ms keeps only the endpoints that meet it.
+The filter bar takes these fields: **Environment**, **App**, **Method**, **Endpoint**, **Consumer**, **Status**. It also takes conditions on the endpoint numbers: **Requests**, **4xx**, **5xx**, **p95**, **p50** and **p99**. A condition such as p95 over 500 ms keeps only the endpoints that meet it.
 
 Every filter is in the URL, so a filtered view is a link you can share. **Reset** in the sidebar clears them all.
 
@@ -77,13 +77,15 @@ Each endpoint with traffic in the range is one row. The 500 busiest endpoints ar
 | **App** | The app that serves it. Shown only when the project has more than one app and no app filter is set. |
 | **Requests** | Requests in the range |
 | **4xx** / **5xx** | Client and server errors, with their share of the endpoint's requests |
-| **p50** / **p95** | Median and 95th percentile response time |
+| **p50** / **p95** / **p99** | Median, 95th and 99th percentile response time |
 | **Apdex** | A 0 to 1 score of how many requests were fast enough |
 | **Time spent** | Requests × average response time: where your API spends its time |
 
-p50 and Time spent are hidden at first. Turn them on from **Columns**. Click a header to sort. The table is paged.
+p50, p99 and Time spent are hidden at first. Turn them on from **Columns**. Click a header to sort. The table is paged.
 
-Click an endpoint to open its requests in [Explore](/dashboard/explore). The 4xx and 5xx counts open only those requests. The p95 value opens the requests at p95 or slower.
+On an endpoint with fewer than about 100 requests in the range, p99 is close to its slowest request. Read it with the **Requests** column, or pick a longer range.
+
+Click an endpoint to open its requests in [Explore](/dashboard/explore). The 4xx and 5xx counts open only those requests. The p95 and p99 values open the requests at that time or slower.
 
 Hover a row and use the **⋯** menu on its Method, Endpoint or App to filter the page:
 
