@@ -245,14 +245,3 @@ def test_anonymize_ip_truncates(harness, make_stub_client):
 def test_capture_ip_false_sends_no_ip(harness, make_stub_client):
     client, _ = harness.request(client=make_stub_client(capture_ip=False, anonymize_ip=False))
     assert _only(client)["ip_address"] == ""
-
-
-@pytest.mark.xfail(strict=True, reason="the IP options do not cover captured forwarding headers yet")
-@pytest.mark.parametrize("option", [{"capture_ip": False}, {"anonymize_ip": True}])
-@pytest.mark.parametrize("header", ["X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP", "Forwarded"])
-def test_ip_options_cover_captured_headers(harness, make_stub_client, option, header):
-    client, _ = harness.request(
-        client=make_stub_client(**{"capture_ip": True, "anonymize_ip": False, **option}),
-        headers={header: "for=203.0.113.42" if header == "Forwarded" else "203.0.113.42"},
-    )
-    assert "203.0.113.42" not in _only(client)["request_headers"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 
 import pytest
@@ -129,3 +130,68 @@ def test_capture_response_anonymize_ip():
 
 def test_capture_response_capture_ip_false():
     assert _captured_ip(capture_ip=False) == ""
+
+
+# ── Captured forwarding headers (known gap) ─────────────────────────────────
+#
+# Proxies repeat the client address in request headers, and the IP options do
+# not cover those yet. These tests record that; flip them when the options do.
+
+FORWARDING_HEADERS = {
+    "x-forwarded-for": "203.0.113.42",
+    "x-real-ip": "203.0.113.42",
+    "cf-connecting-ip": "203.0.113.42",
+    "forwarded": "for=203.0.113.42",
+}
+
+ip_options = pytest.mark.parametrize(
+    "options, expected_ip",
+    [
+        ({"capture_ip": False, "anonymize_ip": False}, ""),
+        ({"capture_ip": True, "anonymize_ip": True}, "203.0.113.0"),
+    ],
+)
+
+
+def _assert_only_the_record_ip_is_covered(client, expected_ip: str) -> None:
+    (record,) = client.records
+    assert record["ip_address"] == expected_ip
+    headers = json.loads(record["request_headers"])
+    assert {name: headers[name] for name in FORWARDING_HEADERS} == FORWARDING_HEADERS
+
+
+@ip_options
+def test_ip_options_do_not_cover_captured_headers_yet(harness, make_stub_client, options, expected_ip):
+    client, _ = harness.request(client=make_stub_client(**options), headers=FORWARDING_HEADERS)
+    _assert_only_the_record_ip_is_covered(client, expected_ip)
+
+
+urlpatterns: list = []
+
+
+@ip_options
+def test_ip_options_do_not_cover_captured_headers_yet_django(monkeypatch, make_stub_client, options, expected_ip):
+    django = pytest.importorskip("django")
+    from django.conf import settings
+    from django.http import HttpResponse
+    from django.test import RequestFactory
+
+    if not settings.configured:
+        settings.configure(
+            DEBUG=False,
+            ALLOWED_HOSTS=["*"],
+            ROOT_URLCONF=__name__,
+            APILENS_API_KEY="apilens_test",
+            APILENS_APP_ID="orders-api",
+        )
+        django.setup()
+
+    import apilens.django as apilens_django
+
+    client = make_stub_client(**options)
+    monkeypatch.setattr(apilens_django, "_client_singleton", client)
+    monkeypatch.setattr(settings, "APILENS_CAPTURE_SPANS", False, raising=False)
+    environ = {"HTTP_" + name.upper().replace("-", "_"): value for name, value in FORWARDING_HEADERS.items()}
+    middleware = apilens_django.ApiLensDjangoMiddleware(lambda request: HttpResponse("ok"))
+    middleware(RequestFactory().get("/orders", **environ))
+    _assert_only_the_record_ip_is_covered(client, expected_ip)
