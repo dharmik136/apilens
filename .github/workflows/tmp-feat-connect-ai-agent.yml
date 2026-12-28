@@ -1,0 +1,172 @@
+# Temporary: checks feat/connect-ai-agent on its own. Dropped when the branches are combined.
+name: tmp connect ai agent
+
+on:
+  push:
+    branches: [feat/connect-ai-agent]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-connect-ai-agent
+  cancel-in-progress: true
+
+jobs:
+  ui:
+    name: UI and docs (typecheck, tests, fake browser specs)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - id: install
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck the UI
+        run: pnpm --filter ui typecheck
+      - name: Unit tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm --filter ui test
+      - name: Typecheck and build the docs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          pnpm --filter docs typecheck
+          pnpm --filter docs build
+      - name: Install Playwright
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm --filter ui exec playwright install --with-deps chromium
+      # Pictures of the dialog and an axe scan of it; written here so they leave with this file.
+      - name: Fake browser specs of the API keys page, and the dialog in both themes and widths
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          cat > apps/ui/e2e-fake/tmp-agent-shots.spec.ts <<'SPEC'
+          import AxeBuilder from "@axe-core/playwright";
+          import { expect, test } from "@playwright/test";
+
+          const KEYS = "/project/shop/access/keys";
+
+          test("the dialog in both themes and widths", async ({ page }) => {
+            test.setTimeout(180_000);
+            const res = await fetch("http://localhost:18080/__fake/handoff", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ next: KEYS, capabilities: ["project.read", "api_keys.create", "api_keys.revoke"], api_keys: [] }),
+            });
+            const { code } = (await res.json()) as { code: string };
+            await page.goto(`/auth/callback?code=${code}`);
+            await page.waitForURL((url) => url.pathname === KEYS);
+            for (const theme of ["light", "dark"] as const) {
+              for (const [width, height] of [[1440, 1000], [390, 844]]) {
+                for (const kind of ["read", "both"]) {
+                  const at = `${kind}-${theme}-${width}`;
+                  await page.evaluate((t) => localStorage.setItem("theme", t), theme);
+                  await page.emulateMedia({ colorScheme: theme });
+                  await page.setViewportSize({ width, height });
+                  await page.goto(KEYS);
+                  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+                  await page.getByRole("button", { name: "Create API key" }).click();
+                  const dialog = page.getByRole("dialog");
+                  await dialog.getByRole("textbox", { name: /Name/ }).fill("Agent");
+                  await dialog.getByRole("checkbox", { name: /Read/ }).check();
+                  if (kind === "read") await dialog.getByRole("checkbox", { name: /Ingest/ }).uncheck();
+                  await dialog.getByRole("button", { name: "Create key" }).click();
+                  const agent = dialog.getByRole("group", { name: "Connect an AI agent" });
+                  await expect(agent).toContainText("http://localhost:18080/api/v1/mcp");
+                  await expect(dialog.getByRole("button", { name: "Copy API key" })).toBeFocused();
+                  await page.screenshot({ path: `tmp-shots/${at}-top.png` });
+                  await dialog.getByRole("button", { name: "Done" }).scrollIntoViewIfNeeded();
+                  await page.screenshot({ path: `tmp-shots/${at}-end.png` });
+                  expect.soft(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth), `${at}: dialog scrolls sideways`).toBe(true);
+                  const { violations } = await new AxeBuilder({ page }).include(".ak-reveal").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+                  expect.soft(violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target.join(" ")) })), at).toEqual([]);
+                }
+              }
+            }
+          });
+          SPEC
+          pnpm --filter ui test:e2e:fake e2e-fake/api-keys.spec.ts e2e-fake/access-a11y.spec.ts e2e-fake/tmp-agent-shots.spec.ts
+      - name: Keep the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-dialog
+          path: |
+            apps/ui/tmp-shots/
+            apps/ui/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  e2e:
+    name: The printed connection against the real stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE: docker compose --env-file deploy/compose/ci.env -f deploy/compose/compose.yaml -f deploy/compose/compose.ci.yaml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Start stack
+        id: stack
+        run: $COMPOSE up -d --build --wait --wait-timeout 300 apilens web
+      - name: Install the browser
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter ui exec playwright install --with-deps chromium
+      - name: Connect with what the dialog prints
+        env:
+          APILENS_E2E_UI_URL: http://localhost:3000
+          APILENS_E2E_EDGE_URL: http://127.0.0.1:8080
+          APILENS_E2E_MAILPIT_URL: http://127.0.0.1:8025
+        run: |
+          curl -fsS --retry 60 --retry-delay 2 --retry-all-errors -o /dev/null "$APILENS_E2E_UI_URL/sign-in"
+          pnpm --filter ui test:e2e --workers=1 e2e/connect-ai-agent.spec.ts
+      # The command from the same code the dialog uses, run by a shell with the real client.
+      - name: Connect the real Claude Code with the printed command
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        env:
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+        run: |
+          APILENS_E2E_READ_KEY="$($COMPOSE run --rm --no-deps --entrypoint /apilens apilens seed | tail -n 1 | jq -r .read_key)"
+          echo "::add-mask::$APILENS_E2E_READ_KEY"
+          ADDRESS="$(docker inspect "$($COMPOSE ps -q web)" --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^APILENS_PUBLIC_API_URL=//p')"
+          export APILENS_E2E_READ_KEY ADDRESS
+          echo "The dashboard prints: $ADDRESS"
+          node --experimental-strip-types --no-warnings --input-type=module -e '
+            const { agentSnippets } = await import(process.cwd() + "/apps/ui/src/lib/mcp-connect.ts");
+            const { writeFileSync } = await import("node:fs");
+            writeFileSync(process.env.RUNNER_TEMP + "/connect.sh", agentSnippets(process.env.ADDRESS, process.env.APILENS_E2E_READ_KEY)[0].code);
+          '
+          echo "GET without a stream: $(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $APILENS_E2E_READ_KEY" -H 'Accept: text/event-stream' "$ADDRESS/api/v1/mcp")"
+          npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.352
+          claude --version
+          mkdir -p "$RUNNER_TEMP/work" && cd "$RUNNER_TEMP/work"
+          bash "$RUNNER_TEMP/connect.sh" > /dev/null
+          timeout 90 claude mcp list 2>&1 | tee list.txt
+          grep -q 'apilens.*Connected' list.txt
+      - name: What clients asked the endpoint
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: $COMPOSE logs --no-color apilens | grep -F /api/v1/mcp | tail -n 60 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-traces
+          path: apps/ui/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Dump logs on failure
+        if: failure()
+        run: $COMPOSE logs --no-color --timestamps --tail 200
