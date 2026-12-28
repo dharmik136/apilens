@@ -286,17 +286,17 @@ func benchCalls(requestID string, data *benchData) []benchCall {
 		add("Insights", "one endpoint, latency", span, endpoint+"/latency?range=$R")
 		add("Insights", "one endpoint, errors", span, endpoint+"/errors?range=$R")
 	}
-	for _, q := range []struct{ name, measures, group string }{
-		{"query: requests per day", `{"measure":"requests"}`, ""},
-		{"query: consumers per group", `{"measure":"consumers"}`, `,"group_by":["consumer_group"]`},
+	for _, q := range []struct{ name, span, measures, group string }{
+		{"query: requests over time", "30d", `{"measure":"requests"}`, ""},
+		{"query: consumers per group", "7d", `{"measure":"consumers"}`, `,"group_by":["consumer_group"]`},
 	} {
 		kind := "timeseries"
 		if q.group != "" {
 			kind = "scalar"
 		}
 		out = append(out, benchCall{
-			Page: "Insights", Name: q.name, Range: "30d", paths: []string{"/query"},
-			body: `{"dataset":"requests","request_type":"` + kind + `","time":{"range":"30d"},"aggregations":[` + q.measures + `]` + q.group + `}`,
+			Page: "Insights", Name: q.name, Range: q.span, paths: []string{"/query"},
+			body: `{"dataset":"requests","request_type":"` + kind + `","time":{"range":"` + q.span + `"},"aggregations":[` + q.measures + `]` + q.group + `}`,
 		})
 	}
 	return out

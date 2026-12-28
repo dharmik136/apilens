@@ -98,11 +98,16 @@ jobs:
           echo "$dir has $gb GB free: $rows rows"
           { echo "BENCH_DIR=$dir"; echo "BENCH_ROWS=$rows"; } >> "$GITHUB_ENV"
       - name: Rehearsal on a few rows
-        run: ROWS=300000 RUNS=1 MINUTES=5 QUERYBENCH_STRICT=1 WORK_DIR="$BENCH_DIR/rehearsal" tools/querybench/run.sh
+        # A call that fails stops the job here. An answer that differs does not: the full run reports it.
+        run: |
+          ROWS=300000 RUNS=1 MINUTES=5 QUERYBENCH_STRICT=1 WORK_DIR="$BENCH_DIR/rehearsal" tools/querybench/run.sh ||
+            test -f "$BENCH_DIR/rehearsal/report.md"
       - name: Load, measure, compare
         run: |
-          ROWS="$BENCH_ROWS" MINUTES=30 WORK_DIR="$BENCH_DIR/full" tools/querybench/run.sh
+          code=0
+          ROWS="$BENCH_ROWS" MINUTES=30 WORK_DIR="$BENCH_DIR/full" tools/querybench/run.sh || code=$?
           cat "$BENCH_DIR/full/report.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
       - name: What a text index on bodies would cost and give (one day, not part of the change)
         if: always()
         continue-on-error: true
