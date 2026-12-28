@@ -3,12 +3,13 @@
 | Path | What it is |
 |---|---|
 | `install.sh` | One-step installer: writes `compose/.env` with new secrets and starts the Compose stack |
+| `backup.sh`, `restore.sh` | Save a running Compose install into one folder, and put it back (`backup-common.sh` is their shared part) |
 | `docker/Dockerfile` | One image for every role: a static Go binary on distroless, running as non-root |
 | `compose/compose.yaml` | Self-hosted all-in-one: Postgres, ClickHouse, Valkey, SpiceDB, migrate, apilens (`-target=all`) and web (the dashboard, `apps/ui`) |
 | `compose/compose.dev.yaml` | Datastores only, for local development (ports bound to 127.0.0.1) |
 | `compose/compose.ci.yaml` + `compose/ci.env` | Override with throwaway secrets for CI end-to-end tests |
 | `helm/apilens/` | Kubernetes chart: one Deployment per role, migrations as a hook Job |
-| `test/` | Checks CI runs on the installer, the Compose file and the chart |
+| `test/` | Checks CI runs on the installer, the Compose file, backup and restore, and the chart |
 
 ## Self-host quickstart (Docker Compose)
 
@@ -257,10 +258,18 @@ An existing install whose `.env` still has `change-me-*` values keeps starting, 
 
 ### Backups
 
-The compose stack does not back itself up.
-- **Postgres:** use pgBackRest or WAL-G against the `postgres-data` volume.
-- **ClickHouse:** use `clickhouse-backup` or the native `BACKUP ... TO S3/GCS`.
-- **Restores:** test them regularly.
+```bash
+./deploy/backup.sh                                             # writes backups/apilens-backup-<time>/
+./deploy/restore.sh backups/apilens-backup-20261228T120000Z    # puts it back, and starts apiLens
+```
+
+`backup.sh` saves both Postgres databases and the ClickHouse data into one new folder while apiLens keeps running. `restore.sh` checks the folder first, then loads it into an empty install. An install that already has data is refused unless you add `--replace`, which deletes that data. The step-by-step guide, for a new server too, is [Back up and restore](<../apps/docs/content/(docs)/(self-host)/self-host/backup.mdx>).
+
+- **`.env` is not in the backup, and the backup cannot be restored without it.** Keep a copy of `compose/.env` somewhere safe, apart from the backups. `APILENS_IDENTITY__KEY_ENCRYPTION_KEY` in it decrypts the two-factor secrets and the token signing keys. The backup records a fingerprint of that key, so `restore.sh` refuses another `.env` before it changes anything.
+- **SpiceDB:** its database is saved for reference, but not loaded. Its rows carry the transaction ids of the Postgres server they were written on, and SpiceDB on a new server would not see them. `migrate` rebuilds the permissions from the `apilens` database instead, as it does on every start.
+- **Valkey** holds only short-lived state (rate limits, quota counters, caches) and is not saved. Nor are session replays kept in S3: back up that bucket yourself.
+- **Versions:** a backup can be restored by the same or a newer version of these files, never by an older one.
+- **Not included:** a schedule, removing old backups, copying them to remote storage, and Kubernetes (the scripts only work on the Compose install).
 
 ### Metrics and profiling
 
@@ -323,7 +332,7 @@ See [`helm/apilens/README.md`](helm/apilens/README.md). The chart expects extern
   - drop all Linux capabilities and set `no-new-privileges`;
   - use a distroless base (no shell). The healthcheck is `apilens healthcheck`.
 - Valkey requires a password (`VALKEY_PASSWORD`) even on the internal network.
-- SpiceDB requires a preshared key (`SPICEDB_PRESHARED_KEY`). It keeps its data in a separate `spicedb` database on the bundled Postgres (created by the one-shot `spicedb-db` service), so Postgres backups cover it. `migrate` writes the authorization schema on every `up` (`APILENS_AUTHZ__*` configures the client; see `.env.example`).
+- SpiceDB requires a preshared key (`SPICEDB_PRESHARED_KEY`). It keeps its data in a separate `spicedb` database on the bundled Postgres (created by the one-shot `spicedb-db` service); [a restore](#backups) rebuilds it from the `apilens` database. `migrate` writes the authorization schema on every `up` (`APILENS_AUTHZ__*` configures the client; see `.env.example`).
 - Keep `.env` out of version control (it is gitignored). Use hex secrets, because the Postgres password is embedded in a URL.
 - `APILENS_IDENTITY__KEY_ENCRYPTION_KEY` (32 bytes, base64: `openssl rand -base64 32`) encrypts token signing keys and TOTP secrets at rest. The `all` and `identity` roles refuse to start without it. Back it up: losing it makes those secrets unreadable.
 - `images.yml` signs the images it publishes with cosign (keyless) and attaches SBOM and provenance attestations. To verify one:

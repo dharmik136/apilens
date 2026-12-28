@@ -6,6 +6,7 @@
     "./self-host/install",
     "./self-host/first-admin",
     "./self-host/email",
+    "./self-host/backup",
     "./self-host/sso-oidc",
     "./self-host/audit-log"
   ]

@@ -14,6 +14,9 @@
 !.env.example
 !deploy/compose/ci.env
 
+# Backups made by deploy/backup.sh
+/backups/
+
 # Go
 /bin/
 /dist/
