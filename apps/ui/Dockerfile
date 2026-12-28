@@ -4,7 +4,7 @@
 #
 # BUILD CONTEXT IS THE REPO ROOT (not apps/ui): pnpm is a workspace and the
 # single lockfile lives at the root.
-#   docker build -f apps/ui/Dockerfile -t ghcr.io/apilens/web:dev .
+#   docker build -f apps/ui/Dockerfile -t ghcr.io/dharmik136/web:dev .
 #
 # Build once, promote everywhere: nothing environment-specific is baked in.
 

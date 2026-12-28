@@ -7,6 +7,16 @@ Enabled roles:
 {{- end }}
 {{- end }}
 
+Images:
+  - {{ include "apilens.imageRef" (dict "image" .Values.image "root" .) }}
+{{- if .Values.web.enabled }}
+  - {{ include "apilens.imageRef" (dict "image" .Values.web.image "root" . "key" "web.image") }}
+{{- end }}
+
+If a pod shows ImagePullBackOff, the cluster cannot pull its image. Build and
+push both images, then set imageRegistry, image.tag and web.image.tag (see the
+chart README, Images).
+
 Create a development org/project/app and an ingest API key (printed once):
 
   kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "apilens.fullname" . }}-{{ if .Values.roles.all.enabled }}all{{ else }}edge{{ end }} -- /apilens seed
