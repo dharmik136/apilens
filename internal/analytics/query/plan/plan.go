@@ -55,7 +55,7 @@ func Build(q *resolve.Query, now time.Time) (*Plan, error) {
 			return nil, &resolve.Error{Path: "time", Message: fmt.Sprintf(
 				"this query reads raw rows (%s), which span at most %d days; narrow the window or drop what needs raw rows", why, int(raw.MaxSpan.Hours()/24))}
 		}
-		if oldest := now.Add(-raw.Retention); q.From.Before(oldest) {
+		if oldest := now.Add(-raw.Retention); raw.Retention > 0 && q.From.Before(oldest) {
 			return nil, &resolve.Error{Path: "time", Message: fmt.Sprintf("raw rows are kept %d days and this query needs them (%s)", int(raw.Retention.Hours()/24), why)}
 		}
 		p.Source = raw
@@ -120,7 +120,7 @@ func condBlocker(e filter.Expr, fields map[string]*schema.Field) string {
 
 // fits reports whether rollup s can answer q at now.
 func fits(q *resolve.Query, s schema.Source, now time.Time) (schema.Source, bool) {
-	if q.From.Before(now.Add(-s.Retention)) {
+	if s.Retention > 0 && q.From.Before(now.Add(-s.Retention)) {
 		return s, false
 	}
 	if s.MaxSpan > 0 && q.To.Sub(q.From) > s.MaxSpan {

@@ -154,7 +154,7 @@ type Source struct {
 	Table     string
 	Time      string        // time column
 	Grain     time.Duration // 0 for raw rows
-	Retention time.Duration
+	Retention time.Duration // how long rows are kept; 0 is forever
 	MaxSpan   time.Duration // longest window one read spans
 }
 

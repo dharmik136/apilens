@@ -186,15 +186,20 @@ jobs:
   # Testcontainers start every dependency the integration suites need, pinned in
   # internal/testutil: Postgres, ClickHouse, Valkey, SpiceDB (authz client, outbox
   # relay, fail-closed API) and Mailpit (identity email flows). Mail never leaves
-  # the runner.
+  # the runner. Tests of one package share a Postgres and a ClickHouse server, each
+  # in databases of its own (internal/testutil).
   go-integration:
-    name: Go integration tests (Postgres, ClickHouse, Valkey, SpiceDB, Mailpit)
+    name: Go integration tests (${{ matrix.shard }})
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [analytics, controlplane, other]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -203,9 +208,22 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Integration tests
-        run: go test -race -count=1 -timeout 35m -tags=integration ./internal/...
+        # analytics and controlplane are the packages under those directories; other is
+        # every remaining package, so a new one always runs. A re-run with debug logging
+        # also lists every test with its time.
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -o pipefail
+          case "$SHARD" in
+            other) match=(-vE '/internal/(analytics|controlplane)(/|$)') ;;
+            *) match=(-E "/internal/$SHARD(/|\$)") ;;
+          esac
+          go list -tags=integration ./internal/... | grep "${match[@]}" |
+            xargs go test ${RUNNER_DEBUG:+-v} -race -count=1 -timeout 15m -tags=integration
       # Timing budgets do not hold under the race detector.
       - name: Timing tests
+        if: matrix.shard == 'controlplane'
         run: go test -count=1 -tags=integration -run '^TestUserContextLatency$' ./internal/controlplane/api/
 
   authz:
