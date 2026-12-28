@@ -49,7 +49,7 @@ async function openKeysOfNewProject(page: Page) {
   await page.getByRole("link", { name: "Create your first project" }).click();
   await page.getByLabel("Project name").fill(`E2E Agent ${run}`);
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/project\/e2e-agent-[\w-]+\/connect$/);
+  await page.waitForURL((url) => /^\/project\/e2e-agent-[\w-]+\/connect$/.test(url.pathname));
 
   // The button shows once the grant on the new project has reached the authorization service.
   const keys = new URL("access/keys", page.url()).pathname;
