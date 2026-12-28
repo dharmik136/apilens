@@ -3,7 +3,7 @@
 # APILens single binary (all roles). One image serves every -target.
 #
 # Build context is the REPO ROOT:
-#   docker build -f deploy/docker/Dockerfile -t ghcr.io/apilens/apilens:dev \
+#   docker build -f deploy/docker/Dockerfile -t ghcr.io/dharmik136/apilens:dev \
 #     --build-arg VERSION=dev --build-arg COMMIT=$(git rev-parse HEAD) .
 #
 # The Go toolchain cross-compiles natively on the build platform (no QEMU):
@@ -44,8 +44,8 @@ ARG VERSION=dev
 ARG COMMIT=unknown
 LABEL org.opencontainers.image.title="apilens" \
       org.opencontainers.image.description="APILens API observability platform (single binary, role targets)" \
-      org.opencontainers.image.source="https://github.com/apilens/apilens" \
-      org.opencontainers.image.url="https://github.com/apilens/apilens" \
+      org.opencontainers.image.source="https://github.com/dharmik136/apilens" \
+      org.opencontainers.image.url="https://github.com/dharmik136/apilens" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT}"

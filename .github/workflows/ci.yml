@@ -485,6 +485,13 @@ jobs:
           ./deploy/install.sh --build
           cmp deploy/compose/.env env.before
           test "$(stat -c %a deploy/compose/.env)" = 600
+      - name: Images that cannot be pulled are built from source
+        working-directory: deploy/compose
+        env:
+          APILENS_IMAGE_REGISTRY: localhost:1/none
+        run: |
+          docker compose up -d --wait
+          test "$(docker inspect -f '{{.Config.Image}}' "$(docker compose ps -q web)")" = localhost:1/none/web:edge
       - name: A dashboard that does not serve is not ready
         working-directory: deploy/compose
         run: |

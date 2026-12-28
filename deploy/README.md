@@ -15,7 +15,7 @@
 One command does all of the below: it downloads apiLens (or uses this checkout), writes `.env` with new secrets, pulls or builds the images and waits until the stack is healthy. Re-run it to upgrade; it keeps `.env`.
 
 ```bash
-curl -fsSL https://docs.apilens.ai/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/dharmik136/apilens/main-sandbox/deploy/install.sh | sh
 # or, from a checkout:
 ./deploy/install.sh --email you@example.com   # also creates you as owner and prints a sign-in link
 ```
@@ -225,7 +225,13 @@ docker compose up -d --wait --build
 
 `compose.yaml`, the settings in it and the migrations belong to one commit, so the images must come from that commit too. The installer compares the commit recorded in the pulled images (`org.opencontainers.image.revision`) with the commit of the files. When they differ, or it cannot tell, it warns and builds from source. If you pinned `APILENS_VERSION` in `.env`, it keeps your images and only warns.
 
-By hand nothing makes that comparison: `docker compose pull` with the default `edge` tag fetches images of the `v2` branch, whatever branch your files come from. Use `--build`, or check out a release tag and set `APILENS_VERSION` to the same version.
+No images are published yet, so every install builds them from source, which takes a few minutes:
+
+- The installer tries to pull, warns that it cannot, and builds.
+- `docker compose up` does the same: a `Warning` for each image, then the build. `--build` skips the pull. Use it after every update of the files too, or Compose starts the images it built before.
+- `docker compose pull` fails, and names the `docker compose build` command to run instead.
+
+By hand nothing compares the commits. Once images are published, check out a release tag and set `APILENS_VERSION` to the same version before you pull.
 
 ### Placeholder secrets
 
@@ -274,46 +280,45 @@ See [`helm/apilens/README.md`](helm/apilens/README.md). The chart expects extern
 - SpiceDB requires a preshared key (`SPICEDB_PRESHARED_KEY`). It keeps its data in a separate `spicedb` database on the bundled Postgres (created by the one-shot `spicedb-db` service), so Postgres backups cover it. `migrate` writes the authorization schema on every `up` (`APILENS_AUTHZ__*` configures the client; see `.env.example`).
 - Keep `.env` out of version control (it is gitignored). Use hex secrets, because the Postgres password is embedded in a URL.
 - `APILENS_IDENTITY__KEY_ENCRYPTION_KEY` (32 bytes, base64: `openssl rand -base64 32`) encrypts token signing keys and TOTP secrets at rest. The `all` and `identity` roles refuse to start without it. Back it up: losing it makes those secrets unreadable.
-- Images are signed with cosign (keyless) and published with SBOM and provenance attestations. To verify one:
+- `images.yml` signs the images it publishes with cosign (keyless) and attaches SBOM and provenance attestations. To verify one:
 
   ```bash
-  cosign verify ghcr.io/apilens/apilens@<digest> \
-    --certificate-identity-regexp 'https://github.com/apilens/apilens/' \
+  cosign verify ghcr.io/dharmik136/apilens@<digest> \
+    --certificate-identity-regexp '^https://github.com/dharmik136/apilens/' \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com
   ```
 
-## Installing from a fork
+## Which repository this installs
 
-By default everything here installs `apilens/apilens`. To install a fork's own code:
+This repository is a fork of [`apilens/apilens`](https://github.com/apilens/apilens). The installer and the Compose files install the fork: the source from `dharmik136/apilens` and, once they are published, the images from `ghcr.io/dharmik136`. The Helm chart does so when `imageRegistry` is set ([its README](helm/apilens/README.md#images)). The address `docs.apilens.ai/install.sh` serves the upstream installer, which installs upstream's code.
+
+To install from another repository, such as a fork of your own:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/<owner>/<repo>/<branch>/deploy/install.sh |
   APILENS_REPO=<owner>/<repo> APILENS_REF=<branch> sh
 ```
 
-`APILENS_REPO` decides both the source and the images. The installer writes it to `.env` with `APILENS_IMAGE_REGISTRY=ghcr.io/<owner>`, and later runs read it from there, so only `APILENS_REF` has to be repeated when the branch is not `main-sandbox`. Naming a fork on an existing install moves that install to it. While the fork publishes no images, the installer builds from source. On Kubernetes, set `imageRegistry`.
+`APILENS_REPO` decides both the source and the images. The installer writes it to `.env` with `APILENS_IMAGE_REGISTRY=ghcr.io/<owner>`, and later runs read it from there, so only `APILENS_REF` has to be repeated when the branch is not `main-sandbox`. Naming another repository on an existing install moves that install to it. An `.env` without the two variables, written before they existed, follows the defaults of the installer and `compose.yaml` it is used with. On Kubernetes, set `imageRegistry`.
 
-To make the fork the default for everyone who uses its files, change:
+To give the default another name, change every line `git grep dharmik136` lists. `test/install_test.sh` checks that the installer, `.env.example`, `compose.yaml` and the documented install commands agree. These lines decide what gets installed or released:
 
 | Where | What |
 |---|---|
-| `deploy/install.sh` | `DEFAULT_REPO`; the default of `ref` if the branch is not `main-sandbox`; the `curl` address in the header |
+| `deploy/install.sh` | `DEFAULT_REPO`; also the default of `ref` if the branch is not `main-sandbox` |
 | `deploy/compose/.env.example` | `APILENS_REPO` and `APILENS_IMAGE_REGISTRY` |
-| `deploy/compose/compose.yaml` | the `ghcr.io/apilens` fallback of both `image:` lines, used when `.env` lacks the variable |
-| `deploy/helm/apilens/values.yaml` | `imageRegistry` |
-| `deploy/helm/apilens/Chart.yaml` | `home`, `sources` and `maintainers` |
-| `apps/docs/next.config.mjs` | the `/install.sh` redirect. `docs.apilens.ai` serves the upstream installer; a fork needs its own docs site or the raw GitHub address |
-| `apps/docs/lib/shared.ts`, `README.md`, `apps/docs/content/(docs)/(self-host)/self-host/install.mdx` | the repository link and the install commands |
-| `.goreleaser.yaml` | `release.github.owner` and `name` |
-| `deploy/docker/Dockerfile` | the `org.opencontainers.image.source` and `url` labels |
-| `SECURITY.md`, this file, `deploy/helm/apilens/README.md` | image names and the certificate identity in the `cosign` and `helm` examples |
+| `deploy/compose/compose.yaml` | the fallback of `APILENS_IMAGE_REGISTRY` in both `image:` lines, used when `.env` lacks the variable |
+| `apps/docs/next.config.mjs` | where the docs site sends `/install.sh` |
+| `.goreleaser.yaml` | the repository a release uploads its binaries to |
 
-Point the image defaults at the fork only after it has published images; until then `docker compose up` without `--build` fails to pull. The Go module path `github.com/apilens/apilens` is a name inside the code and does not need to change.
+Two names stay upstream's. The Go module path `github.com/apilens/apilens` is a name inside the code. The Helm chart's `image.repository` values start with `ghcr.io/apilens`, which `imageRegistry` replaces.
 
 ## Publishing (maintainers)
 
-The files cannot fix these on their own:
+Nothing is published yet, so every install builds both images from source. To publish them:
 
-- **Images for the installer's branch.** The installer reads `main-sandbox`, but `.github/workflows/images.yml` publishes `edge` only from `v2`. Until both use the same branch, every install builds from source. Either publish `edge` from the branch the installer reads (the `push` trigger and the `edge` tag condition), or cut a release and default `APILENS_REF` and `APILENS_VERSION` to it.
-- **Public packages.** `ghcr.io/<owner>/apilens` and `ghcr.io/<owner>/web` must be public for an anonymous `docker compose pull`. `images.yml` publishes to the namespace of the repository it runs in.
-- **The chart.** No workflow publishes it. Between releases its `appVersion` ends in `-dev` and it asks for an explicit `image.tag`; release-please sets `appVersion` to the platform version when a release is cut. Package and push the chart from that release tag (`helm package`, `helm push`).
+1. **Pick a branch or a release.** The installer reads `main-sandbox`, but `.github/workflows/images.yml` publishes `edge` only from a branch named `v2`, which this repository does not have. Either change the `push` trigger and the `edge` tag condition there to `main-sandbox`, or cut a release and default `APILENS_REF` and `APILENS_VERSION` to it.
+2. **Make the packages public.** An anonymous `docker compose pull` needs `ghcr.io/dharmik136/apilens` and `ghcr.io/dharmik136/web` to be public. `images.yml` publishes to the namespace of the repository it runs in.
+3. **Point the chart at them.** Set `imageRegistry: ghcr.io/dharmik136` in `helm/apilens/values.yaml` before the first release. A released chart no longer asks for a tag, so without this it would run upstream's image of the same version.
+4. **Publish the chart.** No workflow does. Between releases its `appVersion` ends in `-dev` and it asks for an explicit `image.tag`; release-please sets `appVersion` to the platform version when a release is cut. Package and push the chart from that release tag (`helm package`, `helm push`).
+5. **Remove the notes** that say nothing is published: `git grep 'published yet'`.

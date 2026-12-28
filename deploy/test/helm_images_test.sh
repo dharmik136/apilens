@@ -31,6 +31,7 @@ refused() {
   shift
   if out="$(render "$@")"; then fail "helm template $* did not fail"; fi
   grep -qF "set $names.tag or $names.digest" <<<"$out" || fail "helm template $*: the error does not name $names.tag: $out"
+  grep -qF "set imageRegistry" <<<"$out" || fail "helm template $*: the error does not name imageRegistry: $out"
 }
 
 # Between releases the chart has a -dev appVersion, which has no image.

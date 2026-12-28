@@ -63,7 +63,7 @@ a -dev appVersion is refused for the project's own repositories instead of rende
 {{- else }}
 {{- if and (not .image.tag) (hasSuffix "-dev" .root.Chart.AppVersion) $ours }}
 {{- $key := default "image" .key }}
-{{- fail (printf "set %s.tag or %s.digest: this chart is not a release, and no %s:%s image is published (see the chart README, Images)" $key $key $repository .root.Chart.AppVersion) }}
+{{- fail (printf "set %s.tag or %s.digest: this chart is not a release, and no %s:%s image is published. Build and push your own images and set imageRegistry to their registry (see the chart README, Images)" $key $key $repository .root.Chart.AppVersion) }}
 {{- end }}
 {{- printf "%s:%s" $repository (default .root.Chart.AppVersion .image.tag) }}
 {{- end }}

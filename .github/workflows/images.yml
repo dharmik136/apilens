@@ -1,16 +1,16 @@
 # Builds, publishes, attests and signs the container images.
 #
-#   ghcr.io/apilens/apilens  deploy/docker/Dockerfile   (Go binary, all roles)
-#   ghcr.io/apilens/web      apps/ui/Dockerfile         (Next.js web UI)
+#   ghcr.io/dharmik136/apilens  deploy/docker/Dockerfile  (Go binary, all roles)
+#   ghcr.io/dharmik136/web      apps/ui/Dockerfile        (Next.js web UI)
 #
 # Each platform is built natively (no QEMU) and pushed by digest; the merge job
 # stitches the digests into one multi-arch manifest, then attaches an SPDX SBOM
 # attestation, SLSA build provenance and a keyless cosign signature to it.
 # Verify with:
-#   cosign verify ghcr.io/apilens/apilens@<digest> \
-#     --certificate-identity-regexp '^https://github.com/apilens/apilens/' \
+#   cosign verify ghcr.io/dharmik136/apilens@<digest> \
+#     --certificate-identity-regexp '^https://github.com/dharmik136/apilens/' \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
-#   gh attestation verify oci://ghcr.io/apilens/apilens@<digest> -R apilens/apilens
+#   gh attestation verify oci://ghcr.io/dharmik136/apilens@<digest> -R dharmik136/apilens
 name: Images
 
 on:

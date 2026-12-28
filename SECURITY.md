@@ -6,12 +6,13 @@ disclosure.
 
 ## Supported versions
 
-APILens v2 is in pre-release (branch `v2`, images tagged `edge`). Until v2.0.0
-ships, security fixes land on `v2` and in the latest `edge` images only.
+APILens v2 is in pre-release (branch `main-sandbox`). Until v2.0.0 ships,
+security fixes land on that branch only. No images are published yet: run the
+installer again to build the current code.
 
 | Version | Supported |
 |---|---|
-| v2 pre-release (`v2` branch, `edge` images) | Yes |
+| v2 pre-release (`main-sandbox` branch) | Yes |
 | v1 (legacy Django stack, tag `legacy-v1`) | Critical fixes only, until the v2 cutover |
 | Published SDKs (`apilenss`, `apilens-js-sdk`, `ai.apilens:apilens-java-sdk`) | Latest minor release |
 
@@ -21,7 +22,7 @@ ships, security fixes land on `v2` and in the latest `edge` images only.
 problems.**
 
 Report privately through GitHub's private vulnerability reporting:
-<https://github.com/apilens/apilens/security/advisories/new>
+<https://github.com/dharmik136/apilens/security/advisories/new>
 
 Please include:
 
@@ -62,12 +63,12 @@ dependencies that are already publicly known (please report those upstream).
 
 ## Verifying releases
 
-Container images are signed with Sigstore cosign (keyless) and carry SLSA
-build provenance and SBOM attestations:
+Published container images are signed with Sigstore cosign (keyless) and carry
+SLSA build provenance and SBOM attestations:
 
 ```sh
-cosign verify ghcr.io/apilens/apilens@<digest> \
-  --certificate-identity-regexp '^https://github.com/apilens/apilens/' \
+cosign verify ghcr.io/dharmik136/apilens@<digest> \
+  --certificate-identity-regexp '^https://github.com/dharmik136/apilens/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-gh attestation verify oci://ghcr.io/apilens/apilens@<digest> -R apilens/apilens
+gh attestation verify oci://ghcr.io/dharmik136/apilens@<digest> -R dharmik136/apilens
 ```

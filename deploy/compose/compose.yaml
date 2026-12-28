@@ -1,7 +1,7 @@
 # APILens — self-hosted, all-in-one.
 #
 #   cp .env.example .env   # then fill in the secrets
-#   docker compose up -d --wait
+#   docker compose up -d --wait --build
 #   docker compose run --rm --entrypoint /apilens apilens seed
 #
 # Then sign up on the dashboard at http://localhost:3000. With the default
@@ -27,9 +27,10 @@ x-hardened: &hardened
   security_opt: ["no-new-privileges:true"]
 
 x-apilens-image: &apilens-image
-  image: ${APILENS_IMAGE_REGISTRY:-ghcr.io/apilens}/apilens:${APILENS_VERSION:-edge}
-  # `docker compose up --build` builds from source; otherwise the published
-  # image is used.
+  # An image that cannot be pulled (none are published yet) is built from source:
+  # `docker compose up` warns, then builds. `--build` skips the pull. Use it after
+  # every update of these files too, or Compose starts the images it built before.
+  image: ${APILENS_IMAGE_REGISTRY:-ghcr.io/dharmik136}/apilens:${APILENS_VERSION:-edge}
   build:
     context: ../..
     dockerfile: deploy/docker/Dockerfile
@@ -359,7 +360,7 @@ services:
     logging: *logging
 
   web:
-    image: ${APILENS_IMAGE_REGISTRY:-ghcr.io/apilens}/web:${APILENS_VERSION:-edge}
+    image: ${APILENS_IMAGE_REGISTRY:-ghcr.io/dharmik136}/web:${APILENS_VERSION:-edge}
     build:
       context: ../..
       dockerfile: apps/ui/Dockerfile

@@ -6,6 +6,9 @@ set -euo pipefail
 
 deploy="$(cd "$(dirname "$0")/.." && pwd)"
 sh="${INSTALL_SH:-sh}"
+# What an install without options comes from.
+default=dharmik136/apilens
+registry="ghcr.io/${default%%/*}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 unset APILENS_DIR APILENS_REF APILENS_REPO APILENS_EMAIL APILENS_ORG APILENS_BUILD APILENS_VERSION \
@@ -91,8 +94,8 @@ ok "new install: loopback" envline "APILENS_BIND_ADDR=127.0.0.1"
 ok "new install: says it is local" said "this machine only"
 ok "new install: no placeholder left" not grep -q change-me "$env_file"
 ok "new install: checks the secrets" ran "check-secrets"
-ok "new install: default source" envline "APILENS_REPO=apilens/apilens"
-ok "new install: default registry" envline "APILENS_IMAGE_REGISTRY=ghcr.io/apilens"
+ok "new install: default source" envline "APILENS_REPO=$default"
+ok "new install: default registry" envline "APILENS_IMAGE_REGISTRY=$registry"
 
 # Images from another commit: built from the files instead.
 for v in FAKE_REV_API FAKE_REV_WEB; do
@@ -121,6 +124,7 @@ cp "$tmp/old.env" "$env_file"
 again
 ok "existing install: .env untouched" cmp -s "$tmp/old.env" "$env_file"
 ok "existing install: told about open ports" said "open on every network interface"
+ok "existing install: checks the default images" ran "$registry/apilens:edge"
 
 checkout APILENS_BIND_ADDR=0.0.0.0
 ok "APILENS_BIND_ADDR is written" envline "APILENS_BIND_ADDR=0.0.0.0"
@@ -134,7 +138,7 @@ ok "refused secrets: nothing started" not ran "compose up"
 # Downloaded source: the commit comes from the archive.
 piped "$tmp/dl"
 ok "download: succeeds" test "$status" = 0
-ok "download: default repository" ran "https://codeload.github.com/apilens/apilens/tar.gz/main-sandbox"
+ok "download: default repository" ran "https://codeload.github.com/$default/tar.gz/main-sandbox"
 ok "download: matching images run" ran "up -d --wait --no-build"
 piped "$tmp/dl" FAKE_REV_WEB="$other"
 ok "download: mismatched images are built" ran "up -d --wait --build"
@@ -170,6 +174,20 @@ ok "moved to a fork: repository" envline "APILENS_REPO=acme/lens"
 ok "moved to a fork: registry" envline "APILENS_IMAGE_REGISTRY=ghcr.io/acme"
 piped "$tmp/bad" APILENS_REPO=lens
 ok "a repository without an owner is refused" test "$status" != 0
+
+# Every file that names the default agrees, and so does every documented command.
+"$sh" "$deploy/install.sh" --help >"$tmp/out" 2>&1
+ok "--help: default repository" said "default $default)"
+ok ".env.example: default repository" grep -qx "APILENS_REPO=$default" "$deploy/compose/.env.example"
+ok ".env.example: default registry" grep -qx "APILENS_IMAGE_REGISTRY=$registry" "$deploy/compose/.env.example"
+ok "compose.yaml: default registry" test "$(grep -o 'APILENS_IMAGE_REGISTRY:-[^}]*' "$deploy/compose/compose.yaml" | sort -u)" = \
+  "APILENS_IMAGE_REGISTRY:-$registry"
+for f in README.md deploy/README.md deploy/install.sh apps/docs/next.config.mjs \
+  "apps/docs/content/(docs)/(self-host)/self-host/install.mdx"; do
+  urls="$(grep -oE 'https://[^ "`)]*/install\.sh' "$deploy/../$f" | grep -vE '<owner>|/blob/' | sort -u || true)"
+  ok "$f: downloads the installer of $default" test "$urls" = \
+    "https://raw.githubusercontent.com/$default/main-sandbox/deploy/install.sh"
+done
 
 echo "$passed passed, $failed failed"
 [ "$failed" = 0 ]

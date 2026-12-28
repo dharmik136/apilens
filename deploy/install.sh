@@ -1,7 +1,7 @@
 #!/bin/sh
 # apiLens one-step installer: self-hosts apiLens with Docker Compose.
 #
-#   curl -fsSL https://docs.apilens.ai/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/dharmik136/apilens/main-sandbox/deploy/install.sh | sh
 #
 # or, from a checkout of the repository:
 #
@@ -14,8 +14,8 @@
 # Options (each also has an environment variable):
 #   --dir DIR        where to install (APILENS_DIR, default ./apilens)
 #   --ref REF        git branch or tag to install (APILENS_REF, default main-sandbox)
-#   --repo OWNER/NAME  GitHub repository to install from, for a fork (APILENS_REPO,
-#                    default apilens/apilens). Kept in .env for the next run, with
+#   --repo OWNER/NAME  GitHub repository to install from (APILENS_REPO, default
+#                    dharmik136/apilens). Kept in .env for the next run, with
 #                    the image registry: APILENS_IMAGE_REGISTRY, default
 #                    ghcr.io/OWNER
 #   --email EMAIL    create EMAIL as the first owner and print a sign-in link
@@ -32,7 +32,7 @@
 # Everything runs inside main, so a download cut short runs nothing.
 set -eu
 
-DEFAULT_REPO="apilens/apilens"
+DEFAULT_REPO="dharmik136/apilens"
 
 # Colours only on a terminal, and never with NO_COLOR.
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -50,7 +50,7 @@ die() {
 }
 
 usage() {
-	cat <<'USAGE'
+	cat <<USAGE
 apiLens installer: self-host apiLens with Docker Compose.
 
 Usage: install.sh [--dir DIR] [--ref REF] [--repo OWNER/NAME] [--email EMAIL]
@@ -58,7 +58,7 @@ Usage: install.sh [--dir DIR] [--ref REF] [--repo OWNER/NAME] [--email EMAIL]
 
   --dir DIR      where to install (APILENS_DIR, default ./apilens)
   --ref REF      git branch or tag to install (APILENS_REF, default main-sandbox)
-  --repo OWNER/NAME  install from this fork (APILENS_REPO, default apilens/apilens)
+  --repo OWNER/NAME  install from this repository (APILENS_REPO, default $DEFAULT_REPO)
   --email EMAIL  create EMAIL as the first owner and print a sign-in link (APILENS_EMAIL)
   --org SLUG     the first owner's organization (APILENS_ORG, default "default")
   --build        build the images from source instead of pulling them (APILENS_BUILD=1)
@@ -159,7 +159,7 @@ main() {
 		need curl "install curl"
 		need tar "install tar"
 		root="$dir"
-		# An install from a fork keeps upgrading from that fork.
+		# An install from another repository keeps upgrading from it.
 		source_repo="$repo"
 		if [ -z "$source_repo" ] && [ -f "$root/deploy/compose/.env" ]; then
 			source_repo=$(getenv APILENS_REPO "$root/deploy/compose/.env")
@@ -244,7 +244,8 @@ main() {
 			version="${APILENS_VERSION:-$(getenv APILENS_VERSION "$env_file")}"
 			version="${version:-edge}"
 			registry="${APILENS_IMAGE_REGISTRY:-$(getenv APILENS_IMAGE_REGISTRY "$env_file")}"
-			if images_match "$version" "$commit" "${registry:-ghcr.io/apilens}"; then
+			# Without the variable, compose.yaml falls back to the default registry.
+			if images_match "$version" "$commit" "${registry:-$(registry_of "$DEFAULT_REPO")}"; then
 				:
 			elif [ "$version" = edge ]; then
 				warn "the published images were not built from this version of the files; building them from source (takes a few minutes)"
@@ -336,7 +337,7 @@ main() {
 	row "Logs" "docker compose logs -f apilens"
 	row "Stop" "docker compose down        ${D}data is kept; down -v deletes it$R"
 	row "Upgrade" "run the installer again    ${D}secrets and data are kept$R"
-	row "Docs" "https://docs.apilens.ai/self-host/install"
+	row "Docs" "https://github.com/$DEFAULT_REPO/blob/main-sandbox/deploy/README.md"
 	printf '\n'
 }
 
