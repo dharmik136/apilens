@@ -57,6 +57,10 @@ export async function openScreen(page: Page, s: AuthScreen) {
 
 /** Waits for whatever the screen asks on load, and for its column to finish fading in. */
 export async function atRest(page: Page) {
+  // When the stored theme is not the system's, React can show the page while the copy that the server
+  // streamed is still in the document, hidden. It goes a moment after the document has loaded.
+  await page.waitForLoadState();
+  await expect(page.locator(".sx")).toHaveCount(1);
   await expect(page.locator(".sx")).not.toHaveClass(/is-busy/);
   await page.locator(".sx-col").evaluate(async (col) => {
     await Promise.allSettled(col.getAnimations().map((a) => a.finished));
