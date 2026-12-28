@@ -6,11 +6,12 @@ describe("Traffic saved views", () => {
   const id = "01a2b3ec-c392-7e6f-9e4d-7320f973ee12";
 
   it("keeps the page's filters, never the view it is on", () => {
-    const q = parseTrafficQuery({ range: "24h", env: "production", status: "5xx", method: "post", view: id });
+    const q = parseTrafficQuery({ range: "24h", env: "production", status: "5xx", method: "post", sort: "p95", view: id });
     const kept = trafficStateQuery(q);
     expect(kept).toContain("status=5xx");
     expect(kept).toContain("method=POST");
     expect(kept).not.toContain("view=");
+    expect(kept).not.toContain("sort=");
   });
 
   it("drops what Traffic does not know when a view is stored", () => {
