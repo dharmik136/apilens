@@ -2,6 +2,7 @@ package query
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -38,7 +39,10 @@ func TestMCPRefusesLargeBody(t *testing.T) {
 	// Without a principal a body within the limit reaches the handler's 401.
 	for size, want := range map[int]int{limit / 2: http.StatusUnauthorized, limit + 1: http.StatusRequestEntityTooLarge} {
 		body := `"` + strings.Repeat("x", size-2) + `"`
-		if rec := api.Post(MCPPath, "Content-Type: application/json", strings.NewReader(body)); rec.Code != want {
+		// Not api.Post: it logs the whole body.
+		rec := httptest.NewRecorder()
+		api.Adapter().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, MCPPath, strings.NewReader(body)))
+		if rec.Code != want {
 			t.Errorf("%d byte body = %d, want %d", size, rec.Code, want)
 		}
 	}
