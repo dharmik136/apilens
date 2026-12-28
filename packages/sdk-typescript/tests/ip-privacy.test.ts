@@ -20,7 +20,7 @@ import { ApiLensClient, normalizeRecord } from "../src/client.js";
 import { useApiLens } from "../src/express.js";
 import { instrumentFastify } from "../src/fastify.js";
 import { instrumentHono } from "../src/hono.js";
-import { anonymizeIp, applyIpPolicy, isIpHeader, resolveIpPolicy, type IpOptions } from "../src/ip.js";
+import { anonymizeIp, applyIpPolicy, resolveIpPolicy, type IpOptions } from "../src/ip.js";
 import { instrumentKoa } from "../src/koa.js";
 import { ApiLensModule } from "../src/nestjs.js";
 import { Redactor, serializeHeaders } from "../src/sanitize.js";
@@ -148,25 +148,8 @@ describe("IP policy", () => {
   });
 });
 
+// The names and values are in ip-headers-cross-sdk.test.ts.
 describe("forwarding headers", () => {
-  it.each([
-    "x-forwarded-for", "forwarded", "x-forwarded", "forwarded-for", "x-original-forwarded-for",
-    "x-vercel-forwarded-for", "x-vercel-proxied-for", "x-real-ip", "x-client-ip", "client-ip",
-    "x-cluster-client-ip", "cf-connecting-ip", "cf-connecting-ipv6", "cf-pseudo-ipv4", "true-client-ip",
-    "fastly-client-ip", "fly-client-ip", "do-connecting-ip", "x-nf-client-connection-ip",
-    "x-appengine-user-ip", "x-azure-clientip", "x-azure-socketip", "x-envoy-external-address",
-    "cloudfront-viewer-address", "x-remote-addr", "remote_addr", "x-originating-ip",
-  ])("recognises %s", (name) => {
-    expect(isIpHeader(name)).toBe(true);
-  });
-
-  it.each([
-    "host", "user-agent", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "x-request-id",
-    "x-vercel-ip-country", "cf-ipcountry", "x-membership", "x-zip", "content-type",
-  ])("leaves %s alone", (name) => {
-    expect(isIpHeader(name)).toBe(false);
-  });
-
   const headers = {
     "X-Forwarded-For": ["203.0.113.42, 2001:db8:1:2::9", "unknown"],
     Forwarded: 'for=203.0.113.42;proto=https, for="[2001:db8:1:2::9]:4711"',

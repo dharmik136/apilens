@@ -128,6 +128,8 @@ export function anonymizeIp(raw: string): string {
 // `forwarded`, `x-forwarded-for`, `x-vercel-proxied-for`; any `...-ip`
 // (`x-real-ip`, `cf-connecting-ip`, `x-azure-clientip`, `cf-pseudo-ipv4`);
 // any `...-addr` / `...-address` (`x-remote-addr`, `cloudfront-viewer-address`).
+// The same rule as the Python and Java SDKs, held together by the shared table
+// `tests/data/ip_headers.json`.
 const IP_HEADER =
   /^(?:x-)?forwarded$|(?:forwarded|proxied)-for|(?:^|-|client|socket)ip(?:v?[46])?$|-ip-addr(?:ess)?$|(?:^|-)(?:client|external|peer|remote|source|viewer)-?addr(?:ess)?$/;
 
