@@ -2,7 +2,7 @@
 // role: `GET /traffic/summary`, `/traffic/timeseries` and `/traffic/endpoints` answer what
 // `/__fake/traffic` seeded, per environment; `/__fake/query-down` makes them answer 503. No email
 // is sent by any test here.
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";

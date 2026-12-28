@@ -394,6 +394,8 @@ services:
       # Public URL SDKs and OpenTelemetry exporters send events to, for the
       # onboarding and API key setup snippets.
       APILENS_PUBLIC_INGEST_URL: ${APILENS_PUBLIC_INGEST_URL:-http://localhost:8080}
+      # Other hosts the pages may load images and fonts from (browsers block the rest).
+      APILENS_CSP_EXTRA_HOSTS: ${APILENS_CSP_EXTRA_HOSTS:-}
     ports:
       - "${APILENS_BIND_ADDR:+${APILENS_BIND_ADDR}:}${APILENS_WEB_PORT:-3000}:3000"
     tmpfs:

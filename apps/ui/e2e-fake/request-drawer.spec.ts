@@ -1,8 +1,9 @@
 // Explore request drawer (#588) against the fake identity (e2e-fake/fake-identity.ts), which plays
 // the query role: `GET /requests` answers the rows `/__fake/requests` seeded for shop, and
 // `GET /requests/{id}` the row with that id merged with its `detail`. No email is sent by any test here.
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { type Locator, type Page, expect, test } from "@playwright/test";
+import { expectSmoothScroll } from "./scroll-speed";
 
 const IDENTITY = "http://localhost:18080";
 const PAGE = "/project/shop/explore";
@@ -249,24 +250,7 @@ test("renders a 64 KB body collapsed and virtualised, without jank", async ({ pa
   expect(Date.now() - started).toBeLessThan(2000);
   expect(await lines.count()).toBeLessThan(120);
 
-  const frames = await panel(page)
-    .locator(".rd-json__scroll")
-    .evaluate(async (el) => {
-      const times: number[] = [];
-      const max = el.scrollHeight - el.clientHeight;
-      let last = performance.now();
-      for (let i = 1; i <= 60; i++) {
-        el.scrollTop = (max * i) / 60;
-        await new Promise((r) => requestAnimationFrame(() => r(null)));
-        const t = performance.now();
-        times.push(t - last);
-        last = t;
-      }
-      return times.sort((a, b) => a - b);
-    });
-  const median = frames[Math.floor(frames.length / 2)];
-  console.log(`64 KB body scroll: median frame ${median.toFixed(1)} ms over ${frames.length} frames`);
-  expect(median).toBeLessThan(20);
+  await expectSmoothScroll(panel(page).locator(".rd-json__scroll"), "64 KB body");
   await expect(lines.last()).toHaveText("}");
   expect(await lines.count()).toBeLessThan(120);
 

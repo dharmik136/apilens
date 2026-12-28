@@ -3,7 +3,7 @@
 // passes axe's colour-contrast check in both themes. No email is sent by any test here.
 //
 // Screenshots of every core page in both themes: `THEME_SHOTS=<dir> pnpm test:e2e:fake theme`.
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";

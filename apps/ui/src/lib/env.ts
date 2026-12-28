@@ -96,3 +96,19 @@ export function env(): ServerEnv {
   cached ??= Object.freeze(parseEnv(process.env));
   return cached;
 }
+
+/** `https://host`, `https://*.host` or `http://host:port`: what a policy accepts as another host. */
+const ORIGIN = /^https?:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*(:\d+)?\/?$/i;
+
+/**
+ * `APILENS_CSP_EXTRA_HOSTS`: other origins the dashboard's pages may load images and fonts from
+ * and send requests to, separated by spaces or commas. Never scripts (`lib/security-headers.ts`).
+ */
+export function cspExtraHosts(source: Source = process.env): string[] {
+  const hosts = (source.APILENS_CSP_EXTRA_HOSTS ?? "").split(/[\s,]+/).filter(Boolean);
+  const bad = hosts.find((h) => !ORIGIN.test(h));
+  if (bad !== undefined) {
+    throw new EnvError("APILENS_CSP_EXTRA_HOSTS", `must list origins such as https://avatars.example.com, got "${bad}"`);
+  }
+  return hosts;
+}

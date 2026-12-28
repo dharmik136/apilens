@@ -1,8 +1,9 @@
 // Explore request log (#585) and its filters (#586) against the fake identity (e2e-fake/fake-identity.ts), which plays the
 // query role: `GET /requests` answers what `/__fake/requests` seeded for shop; `/__fake/query-down`
 // makes it answer 503. No email is sent by any test here.
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { type Page, expect, test } from "@playwright/test";
+import { expectSmoothScroll } from "./scroll-speed";
 
 const IDENTITY = "http://localhost:18080";
 const PAGE = "/project/shop/explore";
@@ -156,24 +157,7 @@ test("renders 200 rows virtualised and scrolls them at frame rate", async ({ pag
   expect(rendered).toBeGreaterThan(5);
   expect(rendered).toBeLessThan(50);
 
-  // Scroll through all 200 rows over ~1 s, a step per frame, timing each frame.
-  const frames = await grid(page).evaluate(async (el) => {
-    const times: number[] = [];
-    const max = el.scrollHeight - el.clientHeight;
-    let last = performance.now();
-    for (let i = 1; i <= 60; i++) {
-      el.scrollTop = (max * i) / 60;
-      await new Promise((r) => requestAnimationFrame(() => r(null)));
-      const t = performance.now();
-      times.push(t - last);
-      last = t;
-    }
-    return times.sort((a, b) => a - b);
-  });
-  const median = frames[Math.floor(frames.length / 2)];
-  const p95 = frames[Math.floor(frames.length * 0.95)];
-  console.log(`request log scroll: median frame ${median.toFixed(1)} ms, p95 ${p95.toFixed(1)} ms over ${frames.length} frames`);
-  expect(median).toBeLessThan(20);
+  await expectSmoothScroll(grid(page), "request log");
 
   await expect(rowAt(page, 199)).toBeVisible();
   await expect(rowAt(page, 0)).toHaveCount(0);

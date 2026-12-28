@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 
 	"github.com/apilens/apilens/internal/controlplane/authz"
 	"github.com/apilens/apilens/internal/controlplane/identity"
@@ -70,23 +71,75 @@ func (s *Service) ingestStatus(ctx context.Context, _ *ingestStatusInput) (*inge
 	if !ok {
 		return nil, identity.Err(identity.CodeUnauthenticated)
 	}
-	where, args := tenantFilter(t.ProjectID, "")
 	qctx, cancel := queryCtx(ctx)
 	defer cancel()
-	var (
-		count, count1h uint64
-		first, last    time.Time
-	)
-	err := s.ch.QueryRow(qctx, `SELECT count(), min(timestamp), max(timestamp), countIf(timestamp >= ?)
-		FROM api_requests WHERE `+where,
-		append([]any{s.now().UTC().Add(-time.Hour)}, args...)...).Scan(&count, &first, &last, &count1h)
+	out := &ingestStatusOutput{Body: IngestStatus{Quota: s.quota}}
+	first, last, err := s.requestHours(qctx, t.ProjectID)
 	if err != nil {
 		return nil, internalError("ingest status", err)
 	}
-	out := &ingestStatusOutput{Body: IngestStatus{Received: count > 0, Count1h: count1h, Quota: s.quota}}
-	if count > 0 {
-		first, last = first.UTC(), last.UTC()
-		out.Body.FirstAt, out.Body.LastAt = &first, &last
+	hourAgo := s.now().UTC().Add(-time.Hour)
+	if last.After(hourAgo) {
+		last = hourAgo
 	}
+	newest, err := s.readRequestSpan(qctx, t.ProjectID, hourAgo, "timestamp >= ?", last)
+	if err != nil {
+		return nil, internalError("ingest status", err)
+	}
+	if newest.count == 0 {
+		return out, nil
+	}
+	oldest, err := s.readRequestSpan(qctx, t.ProjectID, hourAgo, "timestamp < ?", first.Add(24*time.Hour))
+	if err != nil {
+		return nil, internalError("ingest status", err)
+	}
+	out.Body.Received, out.Body.Count1h = true, newest.count1h
+	out.Body.FirstAt, out.Body.LastAt = &oldest.first, &newest.last
 	return out, nil
+}
+
+// requestHours are the hours of a project's first and last request, zero
+// Unix time without any. They come from the hourly rollup, so that a project's
+// status, read on every visit, does not go through all of its requests. The
+// rollup outlives the requests: the first hour is never before the oldest
+// request of the table, which ClickHouse knows from its parts without a scan.
+func (s *Service) requestHours(ctx context.Context, project uuid.UUID) (first, last time.Time, err error) {
+	where, args := tenantFilter(project, "")
+	if err := s.ch.QueryRow(ctx, `SELECT min(bucket), max(bucket) FROM api_requests_1h WHERE `+where, args...).
+		Scan(&first, &last); err != nil {
+		return first, last, err
+	}
+	var kept time.Time
+	if err := s.ch.QueryRow(ctx, `SELECT min(timestamp) FROM api_requests`).Scan(&kept); err != nil {
+		return first, last, err
+	}
+	if first.Before(kept) {
+		first = kept
+	}
+	return first, last, nil
+}
+
+// requestSpan is a set of requests: how many, how many of them in the last
+// hour, and the times of the first and last.
+type requestSpan struct {
+	count, count1h uint64
+	first, last    time.Time
+}
+
+// readRequestSpan reads the requests that match bound, a condition on their time,
+// or all of the project's requests when none does. So a bound only decides how
+// much is read: the last request after it is the project's last, the first
+// request before it is the project's first.
+func (s *Service) readRequestSpan(ctx context.Context, project uuid.UUID, hourAgo time.Time, bound string, at time.Time) (requestSpan, error) {
+	where, args := tenantFilter(project, "")
+	q := `SELECT count(), min(timestamp), max(timestamp), countIf(timestamp >= ?) FROM api_requests WHERE ` + where
+	args = append([]any{hourAgo}, args...)
+	var out requestSpan
+	err := s.ch.QueryRow(ctx, q+` AND `+bound, append(append([]any{}, args...), at)...).
+		Scan(&out.count, &out.first, &out.last, &out.count1h)
+	if err == nil && out.count == 0 {
+		err = s.ch.QueryRow(ctx, q, args...).Scan(&out.count, &out.first, &out.last, &out.count1h)
+	}
+	out.first, out.last = out.first.UTC(), out.last.UTC()
+	return out, err
 }

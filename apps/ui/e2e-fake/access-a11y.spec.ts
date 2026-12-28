@@ -4,7 +4,7 @@
 // state labels measured at 4.5:1 or better, form-control borders at 3:1 or better, every target at
 // least 24x24 px, and the dialogs working from the keyboard alone. No email is sent.
 // Screenshots: `ACCESS_A11Y_SHOTS=<dir> pnpm test:e2e:fake access-a11y`.
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";

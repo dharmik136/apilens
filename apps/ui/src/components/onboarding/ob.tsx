@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Logo } from "@/components/logo";
 import { authLinks, extLink } from "@/lib/links";
 import { emailInitials } from "@/lib/remembered-account";
@@ -93,6 +93,15 @@ function AuthNav() {
 }
 
 /**
+ * Pressing a button or a link under the form leaves the focus in the form's field. A field that is
+ * checked when it is left would show its error during the press, and push the button down and away
+ * from the pointer before the click.
+ */
+function keepFocus(e: MouseEvent) {
+  if ((e.target as Element).closest("a, button")) e.preventDefault();
+}
+
+/**
  * The auth and onboarding frame: the top bar, then one 384px column on the page's own background.
  * Everything in the column shares one left and one right edge: heading, field, a full-width
  * primary button, and the quiet action under it as plain text on the same left edge. The
@@ -130,8 +139,16 @@ export function ObShell({ title, lead, account, busy, children, actions, below, 
             ) : null}
           </header>
           <div className="sx-body">{children}</div>
-          {actions ? <div className="sx-actions">{actions}</div> : null}
-          {below ? <p className="sx-small">{below}</p> : null}
+          {actions ? (
+            <div className="sx-actions" onMouseDown={keepFocus}>
+              {actions}
+            </div>
+          ) : null}
+          {below ? (
+            <p className="sx-small" onMouseDown={keepFocus}>
+              {below}
+            </p>
+          ) : null}
         </div>
       </main>
     </div>
@@ -186,12 +203,3 @@ export function ObWay({ icon, label, hint, onClick, href, disabled }: { icon: Ob
     </button>
   );
 }
-
-/** A provider logo. Without `label` it is decorative: the button around it already names it. */
-export const Brand = ({ src, label }: { src: string; label?: string }) => (
-  <span
-    className="al-brand"
-    style={{ ["--src" as string]: `url(https://cdn.jsdelivr.net/npm/simple-icons@13.21.0/icons/${src}.svg)`, width: 16, height: 16 }}
-    {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
-  />
-);

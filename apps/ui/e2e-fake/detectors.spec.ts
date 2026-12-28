@@ -1,7 +1,7 @@
 // Detectors (project settings) against the fake identity (e2e-fake/fake-identity.ts), which plays
 // the Detectors API: Error burn is on until an admin turns it off, and writes answer 403 without
 // alerts.manage. `/__fake/sections` plays the Detectors switch.
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = `http://localhost:${process.env.FAKE_IDENTITY_PORT ?? 18080}`;

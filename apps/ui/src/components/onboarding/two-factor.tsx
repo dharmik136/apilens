@@ -82,6 +82,10 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   const [wrong, setWrong] = useState(0);
   /** What identity still allows for this pending sign-in. */
   const [left, setLeft] = useState(MAX_TWO_FACTOR_ATTEMPTS);
+  /** The same number, for an answer that arrives after the render that asked. */
+  const leftNow = useRef(MAX_TWO_FACTOR_ATTEMPTS);
+  /** The check on load, and whether the form may be used after it. A code waits for it: its answer would undo the count. */
+  const check = useRef<Promise<boolean>>(Promise.resolve(true));
   /** Wrong authenticator codes in a row (a backup code or any other answer breaks the run). */
   const [streak, setStreak] = useState(0);
   /** The notice the person closed; it stays closed until a different one is due. */
@@ -104,27 +108,29 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    void checkTwoFactor().then((status) => {
-      if (!live) return;
+    check.current = checkTwoFactor().then((status) => {
+      if (!live) return false;
       if (status.kind === "expired") {
         clearPending();
         setPhase("expired");
-        return;
+        return false;
       }
       if (status.kind === "signed_in") {
         // A trusted browser: no second step this time. Stay busy until the next page loads.
         settlePending();
         leaveFlow(status.next);
-        return;
+        return false;
       }
       setPhase("active");
       if (status.kind === "active") {
+        leftNow.current = status.attemptsLeft;
         setLeft(status.attemptsLeft);
         setTrustAllowed(status.trustAllowed);
         setRecovery(status.recovery ?? null);
         // The form goes dead when the pending sign-in does.
         if (status.expiresIn > 0) timer = setTimeout(() => setPhase("expired"), status.expiresIn * 1000);
       }
+      return true;
     });
     return () => {
       live = false;
@@ -143,6 +149,7 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
     if (!body || sending) return;
     setSending(true);
     setProblem(null);
+    if (!(await check.current)) return; // timed out, or already signed in: the page is on its way
     const res = await exchangeTwoFactor(trustAllowed && trust ? { ...body, trust_browser: true } : body);
     switch (res.kind) {
       case "signed_in": {
@@ -168,7 +175,8 @@ export function TwoFactor({ next: asked }: { next?: string | null }) {
     }
     setSending(false);
     if (res.kind === "invalid_code" || res.kind === "code_used" || res.kind === "backup_code_used") {
-      const n = left - 1;
+      const n = leftNow.current - 1;
+      leftNow.current = n;
       setWrong((w) => w + 1);
       setLeft(n);
       // A reused code is right, so it says nothing about the phone's clock.

@@ -213,12 +213,14 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "checks": names})
 }
 
-// Handler returns the full handler chain (metrics, panic recovery, wrapper).
+// Handler returns the full handler chain (browser headers, metrics, panic
+// recovery, wrapper).
 func (s *Server) Handler() http.Handler {
 	var h http.Handler = s.mux
 	for i := len(s.mws) - 1; i >= 0; i-- {
 		h = s.mws[i](h)
 	}
+	h = browserHeaders(h)
 	h = s.instrument(h)
 	h = recoverer(s.logger, h)
 	if s.wrap != nil {

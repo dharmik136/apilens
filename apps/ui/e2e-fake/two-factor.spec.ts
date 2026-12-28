@@ -160,6 +160,22 @@ test("the fifth wrong code goes back to sign-in with a notice, keeping next", as
   expect(await cookie(page, SESSION_COOKIE)).toBeUndefined();
 });
 
+test("a code sent while the page still checks the sign-in counts", async ({ page }) => {
+  // The server's answer to the check is from before the first code, and arrives late.
+  await page.route("**/api/auth/2fa/status", async (route) => {
+    const response = await route.fetch();
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.fulfill({ response });
+  });
+  const key = await toTwoFactor(page, "/project/acme/requests");
+  for (const left of [4, 3]) {
+    await codeInput(page).fill(wrongCode(key));
+    await expect(problem(page)).toHaveText(`Wrong code. ${left} attempts left.`);
+    await checked(page);
+    await expect(codeInput(page)).toHaveValue("");
+  }
+});
+
 test("reloading the page does not give the attempts back", async ({ page }) => {
   const key = await toTwoFactor(page, "/project/acme/requests");
   await codeInput(page).fill(wrongCode(key));

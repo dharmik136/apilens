@@ -274,7 +274,9 @@ func SpiceDB(t *testing.T) config.AuthzConfig {
 	t.Helper()
 	ctx := context.Background()
 	c, err := testcontainers.Run(ctx, SpiceDBImage,
-		testcontainers.WithCmd("serve", "--grpc-preshared-key="+SpiceDBKey, "--datastore-engine=memory"),
+		// Without quantization a check made without a ZedToken may read a
+		// revision from before the test's own last write, up to 5 seconds old.
+		testcontainers.WithCmd("serve", "--grpc-preshared-key="+SpiceDBKey, "--datastore-engine=memory", "--datastore-revision-quantization-interval=0s"),
 		testcontainers.WithExposedPorts("50051/tcp"),
 		testcontainers.WithWaitStrategy(wait.ForListeningPort("50051/tcp").WithStartupTimeout(time.Minute)))
 	testcontainers.CleanupContainer(t, c)

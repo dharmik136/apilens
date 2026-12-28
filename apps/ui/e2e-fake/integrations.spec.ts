@@ -2,7 +2,7 @@
 // which serves shop with its repository link (`GET|PATCH /projects/shop`, 403 on PATCH without
 // `project.update`, invalid_request with the API's reason for a refused link). No email is sent by
 // any test here.
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";

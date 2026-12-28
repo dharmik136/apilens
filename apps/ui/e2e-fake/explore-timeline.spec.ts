@@ -3,7 +3,7 @@
 // log's seed by from/to. A click on a bar or a drag across bars selects a range, and the menu it
 // opens zooms the chart and the log to it (`?from=&to=`).
 // No email is sent by any test here.
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./axe";
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
