@@ -32,12 +32,14 @@ const SIGNED_IN = [
   "/org/acme/projects/new",
   "/project/shop/traffic",
   "/project/shop/explore",
-  "/project/shop/endpoints/GET/%2Forders%2F%7Bid%7D",
+  "/project/shop/incidents?view=all",
+  "/project/shop/incidents/1",
+  "/project/shop/incidents/rules",
+  "/project/shop/incidents/rules/new",
   "/project/shop/connect",
   "/project/shop/access",
   "/project/shop/access/activity",
-  "/project/shop/no-such-view",
-  ...["", "/environments", "/sdk", "/capture", "/privacy", "/retention", "/ingest", "/usage", "/integrations", "/danger"].map((s) => `/project/shop/settings${s}`),
+  ...["", "/environments", "/sdk", "/capture", "/privacy", "/retention", "/ingest", "/usage", "/integrations", "/alerts", "/detectors", "/health-checks", "/danger"].map((s) => `/project/shop/settings${s}`),
   ...["", "/security", "/sessions", "/preferences", "/danger"].map((s) => `/settings${s}`),
   "/onboarding/welcome",
   "/onboarding/name",
@@ -45,6 +47,8 @@ const SIGNED_IN = [
   "/passkey-offer",
   "/two-factor-required",
 ];
+
+const NOT_FOUND = "/project/shop/no-such-view";
 
 /** Collects what the browser says it blocked: scripts, styles, images, requests, in frames too. */
 function blockedOn(page: Page): string[] {
@@ -59,6 +63,11 @@ async function open(page: Page, path: string) {
   const res = await page.goto(path);
   expect(res?.status(), path).toBeLessThan(500);
   await page.waitForLoadState("networkidle");
+}
+
+async function post(path: string, body: unknown) {
+  const res = await fetch(`${IDENTITY}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  expect(res.status, path).toBe(204);
 }
 
 async function signIn(page: Page, next: string) {
@@ -77,9 +86,54 @@ test("no signed-out page needs more than the policy allows", async ({ page }) =>
 
 test("no signed-in page needs more than the policy allows", async ({ page }) => {
   test.setTimeout(300_000);
+  // One open incident, and the settings sections that are off until an install has them.
+  await post("/__fake/alerts", { reset: true });
+  await post("/__fake/sections", { incidents: true, notification_channels: true, detectors: true });
+  await post("/__fake/alerts", { rule: { name: "Checkout 5xx", metric: "server_errors" } });
+  await post("/__fake/alerts", { trigger: { rule: "Checkout 5xx", value: 12, minutes_ago: 30 } });
+  try {
+    const blocked = blockedOn(page);
+    const missing = page.getByRole("heading", { name: "That page doesn’t exist." });
+    await signIn(page, "/organizations");
+    for (const path of SIGNED_IN) {
+      await open(page, path);
+      await expect(missing, path).toHaveCount(0);
+    }
+    await page.goto("/project/shop/incidents/rules");
+    const rule = page.locator('a[href^="/project/shop/incidents/rules/"]:not([href$="/new"])').first();
+    await open(page, (await rule.getAttribute("href")) ?? "");
+    await expect(missing).toHaveCount(0);
+    await open(page, NOT_FOUND);
+    await expect(missing).toBeVisible();
+    expect(blocked).toEqual([]);
+  } finally {
+    await post("/__fake/sections", {});
+    await post("/__fake/alerts", { reset: true });
+  }
+});
+
+// Chrome applies `form-action` to every redirect after a form is sent, so a sign-in that left the
+// dashboard that way would stop at the identity provider.
+test("signing in with SSO and with Google leaves the dashboard and comes back", async ({ page }) => {
   const blocked = blockedOn(page);
-  await signIn(page, "/organizations");
-  for (const path of SIGNED_IN) await open(page, path);
+  await page.goto("/sign-in");
+  await page.getByLabel("Work email").fill("ada@acme.example.com");
+  await page.getByLabel("Work email").press("Enter");
+  await expect(page.getByRole("heading", { name: "Fake IdP sign-in" })).toBeVisible();
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.waitForURL((url) => url.port !== new URL(IDENTITY).port && !url.pathname.startsWith("/auth/"));
+  expect((await page.context().cookies()).some((c) => c.name === "apilens_session")).toBe(true);
+
+  await page.context().clearCookies();
+  await page.goto("/sign-in-sso");
+  await page.getByRole("textbox").fill("ada@acme.example.com");
+  await page.getByRole("textbox").press("Enter");
+  await expect(page.getByRole("heading", { name: "Fake IdP sign-in" })).toBeVisible();
+
+  await page.route("**/api/v1/auth/google/start*", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Google</h1>" }));
+  await page.goto("/sign-in");
+  await page.getByRole("link", { name: "Continue with Google" }).click();
+  await expect(page.getByRole("heading", { name: "Google", exact: true })).toBeVisible();
   expect(blocked).toEqual([]);
 });
 
@@ -96,9 +150,10 @@ test("the theme switch works after the page has refreshed, and backup codes prin
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
   await page.goto("/settings/security");
-  await page.getByRole("button", { name: "Turn on" }).click();
+  await page.getByRole("button", { name: "Set up" }).click();
   const dialog = page.getByRole("dialog");
   const secret = (await dialog.getByTestId("tf-secret").textContent())?.replace(/\s/g, "") ?? "";
+  await dialog.getByRole("button", { name: "Next" }).click();
   await dialog.getByLabel("6-digit code").fill(generateSync({ secret }));
   await dialog.getByRole("button", { name: "Print" }).click();
   await expect(page.locator("iframe[aria-hidden='true']")).toHaveCount(0);
