@@ -149,18 +149,20 @@ async function seedConsumers(summary?: { consumers: number; new: number; returni
 /** Keeps the sidebar open; folded, it shows its links only while hovered. */
 const openSidebar = (page: Page) => page.addInitScript(() => localStorage.setItem("apilens.sidebar.mode", "expanded"));
 
-/** Forgets every saved endpoint setting (#600) and puts back shop's one app. */
-async function resetSettings() {
-  await fetch(`${IDENTITY}/__fake/endpoint`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ project: "shop", method: "GET", path: "/orders/{id}", tabs: {} }),
-  });
-  await fetch(`${IDENTITY}/__fake/apps`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ apps: [] }) });
+/** Clicks the middle of a cell, whatever lies on top there, as a person would. */
+async function clickCell(page: Page, row: number, column: string) {
+  const cell = endpointRows(page).nth(row).locator(`td[data-label="${column}"]`);
+  await cell.scrollIntoViewIfNeeded();
+  const box = await cell.boundingBox();
+  if (!box) throw new Error(`the ${column} cell has no box`);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
 
+/** Puts back shop's one app. */
+const resetApps = () => fetch(`${IDENTITY}/__fake/apps`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ apps: [] }) });
+
 test.afterEach(async () => {
-  await resetSettings();
+  await resetApps();
   await queryDown(false);
   // Other specs read shop's traffic from the requests the fake edge stored.
   await seed({});
@@ -278,15 +280,14 @@ test("opens an endpoint's requests in Explore from its row, keeping the scope", 
   await expect(link).toHaveAttribute("href", "/project/shop/explore?range=7d&method=POST&path=%2Fcharge");
   // The link covers its row: a click anywhere on the row follows it, but for the error counts and
   // p95, which open their own requests in Explore (#977).
-  const row = endpointRows(page).nth(1);
-  await row.scrollIntoViewIfNeeded();
-  const cell = await row.getByRole("cell").nth(2).boundingBox();
-  if (!cell) throw new Error("the Requests cell has no box");
-  await page.mouse.click(cell.x + cell.width / 2, cell.y + cell.height / 2);
-  await page.waitForURL((url) => url.pathname === "/project/shop/explore" && url.searchParams.has("filter"));
-  const scope = new URL(page.url()).searchParams;
-  expect(scope.get("range")).toBe("7d");
-  expect(scope.getAll("filter")).toEqual(["method:eq:POST", "path:eq:/charge"]);
+  for (const column of ["Requests", "Method"]) {
+    await clickCell(page, 1, column);
+    await page.waitForURL((url) => url.pathname === "/project/shop/explore" && url.searchParams.has("filter"));
+    const scope = new URL(page.url()).searchParams;
+    expect(scope.get("range")).toBe("7d");
+    expect(scope.getAll("filter")).toEqual(["method:eq:POST", "path:eq:/charge"]);
+    await page.goBack();
+  }
 });
 
 test("filters by range and environment, kept in the URL", async ({ page }) => {
@@ -648,141 +649,6 @@ test("on a phone the declared routes stay folded until opened (#1003)", async ({
   expect(await tooWide(page)).toEqual(FITS);
 });
 
-// The endpoint row menu (#600) ---------------------------------------------------------------
-
-const rowMenu = (page: Page, ep: string) => page.getByRole("menu", { name: `Settings for ${ep}` });
-
-async function openRowMenu(page: Page, ep: string) {
-  await endpointsTable(page).getByRole("button", { name: `Settings for ${ep}` }).click();
-  const menu = rowMenu(page, ep);
-  await expect(menu).toBeVisible();
-  // The settings load when the menu opens.
-  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toBeEnabled();
-  return menu;
-}
-
-test("the row menu marks 404 as expected and takes it back", async ({ page }) => {
-  await seed();
-  await signIn(page);
-  const trigger = endpointsTable(page).getByRole("button", { name: "Settings for GET /orders/{id}" });
-  await expect(trigger).toHaveAttribute("aria-haspopup", "menu");
-  await expect(trigger).toHaveAttribute("aria-expanded", "false");
-
-  let menu = await openRowMenu(page, "GET /orders/{id}");
-  await expect(trigger).toHaveAttribute("aria-expanded", "true");
-  await expect(menu.getByRole("menuitemcheckbox")).toHaveText(["Mark 404 as expected", "Exclude from metrics"]);
-  await expect(menu.getByRole("menuitem", { name: /^Response time threshold/ })).toContainText("App default");
-  const a11y = await new AxeBuilder({ page }).include(".org-pop").analyze();
-  expect(a11y.violations).toEqual([]);
-
-  const mark = menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" });
-  await expect(mark).toHaveAttribute("aria-checked", "false");
-  await mark.click();
-  await expect(menu).toBeHidden();
-  await expect(trigger).toBeFocused();
-  await expect(page.getByRole("status").filter({ hasText: "GET /orders/{id} no longer counts 404 responses as client errors." })).toBeVisible();
-
-  menu = await openRowMenu(page, "GET /orders/{id}");
-  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toHaveAttribute("aria-checked", "true");
-  await menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "GET /orders/{id} counts 404 responses as client errors again." })).toBeVisible();
-  menu = await openRowMenu(page, "GET /orders/{id}");
-  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toHaveAttribute("aria-checked", "false");
-  await page.keyboard.press("Escape");
-  await expect(menu).toBeHidden();
-});
-
-test("the row menu sets the response time threshold in a small form", async ({ page }) => {
-  await seed();
-  await signIn(page);
-  const menu = await openRowMenu(page, "POST /charge");
-  await menu.getByRole("menuitem", { name: /^Response time threshold/ }).click();
-  const form = page.getByRole("dialog", { name: "Response time threshold for POST /charge" });
-  await expect(form).toBeVisible();
-  const field = form.getByRole("textbox", { name: "Response time threshold (ms)" });
-  await expect(field).toBeFocused();
-  await expect(field).toHaveValue("");
-
-  await field.fill("0");
-  await form.getByRole("button", { name: "Save threshold" }).click();
-  await expect(form.getByRole("alert")).toHaveText("Enter whole milliseconds from 1 to 600,000, or leave it empty for the app default.");
-  await expect(field).toHaveAttribute("aria-invalid", "true");
-
-  await field.fill("1500");
-  await form.getByRole("button", { name: "Save threshold" }).click();
-  await expect(form).toBeHidden();
-  await expect(page.getByRole("status").filter({ hasText: "POST /charge counts requests slower than 1,500 ms as slow." })).toBeVisible();
-
-  // Reopened, the menu and its form show the saved threshold.
-  const again = await openRowMenu(page, "POST /charge");
-  await expect(again.getByRole("menuitem", { name: /^Response time threshold/ })).toContainText("1,500 ms");
-  await again.getByRole("menuitem", { name: /^Response time threshold/ }).click();
-  await expect(page.getByRole("textbox", { name: "Response time threshold (ms)" })).toHaveValue("1500");
-  await page.getByRole("button", { name: "Back" }).click();
-  await expect(rowMenu(page, "POST /charge")).toBeVisible();
-});
-
-test("the row menu excludes an endpoint from metrics", async ({ page }) => {
-  await seed();
-  await signIn(page);
-  const menu = await openRowMenu(page, "POST /charge");
-  await menu.getByRole("menuitemcheckbox", { name: "Exclude from metrics" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "POST /charge is excluded from metrics." })).toBeVisible();
-  // The table reads itself again and leaves the endpoint out.
-  await expect(endpointsTable(page).locator("tbody tr")).toHaveCount(1);
-  await expect(endpointsTable(page).getByRole("link", { name: "POST /charge" })).toHaveCount(0);
-
-  // Its endpoint page says so and can include it again.
-  await page.goto(allEnvs("/project/shop/endpoints/POST/%2Fcharge"));
-  await expect(page.locator(".ep-badge")).toHaveText("Excluded from dashboards");
-});
-
-test("the row menu is read-only without capture.manage", async ({ page }) => {
-  await seed();
-  const res = await fetch(`${IDENTITY}/__fake/handoff`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ next: PAGE, capabilities: ["project.read"] }),
-  });
-  const { code } = (await res.json()) as { code: string };
-  await page.goto(`/auth/callback?code=${code}`);
-  await page.waitForURL((url) => url.pathname === PAGE);
-  await endpointsTable(page).getByRole("button", { name: "Settings for GET /orders/{id}" }).click();
-  const menu = rowMenu(page, "GET /orders/{id}");
-  await expect(menu.getByText("Only project admins can change endpoint settings.")).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: /^Response time threshold/ })).toContainText("App default");
-  for (const item of await menu.getByRole("menuitemcheckbox").all()) await expect(item).toBeDisabled();
-  await expect(menu.getByRole("menuitem", { name: /^Response time threshold/ })).toBeDisabled();
-});
-
-test("the row menu picks the app when the project has several", async ({ page }) => {
-  const shop = "7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b";
-  const billing = "8a2d3b4c-5e6f-4a71-9bac-1d2e3f4a5b6c";
-  await fetch(`${IDENTITY}/__fake/apps`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ apps: [{ id: shop, slug: "shop", name: "Shop" }, { id: billing, slug: "billing", name: "Billing" }] }),
-  });
-  await seed();
-  await signIn(page);
-  let menu = await openRowMenu(page, "GET /orders/{id}");
-  await expect(menu.getByRole("menuitemradio")).toHaveText(["Shop", "Billing"]);
-  await expect(menu.getByRole("menuitemradio", { name: "Shop" })).toHaveAttribute("aria-checked", "true");
-  await menu.getByRole("menuitemradio", { name: "Billing" }).click();
-  await expect(menu.getByRole("menuitemradio", { name: "Billing" })).toHaveAttribute("aria-checked", "true");
-  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toBeEnabled();
-  await menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "no longer counts 404 responses" })).toBeVisible();
-
-  // Saved for Billing only.
-  menu = await openRowMenu(page, "GET /orders/{id}");
-  await expect(menu.getByRole("menuitemradio", { name: "Billing" })).toHaveAttribute("aria-checked", "true");
-  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toHaveAttribute("aria-checked", "true");
-  await menu.getByRole("menuitemradio", { name: "Shop" }).click();
-  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toBeEnabled();
-  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toHaveAttribute("aria-checked", "false");
-});
-
 // The app filter and App column (#976) -------------------------------------------------------
 
 const SHOP = "7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b";
@@ -817,14 +683,26 @@ test("filters by app, All apps by default, with an App column whose rows open sc
   // A row is one app's endpoint: its link is that app's.
   await expect(endpointsTable(page).getByRole("link", { name: "/charge", exact: true })).toHaveAttribute("href", `/project/shop/explore?range=24h&app=${BILLING}&method=POST&path=%2Fcharge`);
 
+  // Each cell's ⋯ button sits in its cell and opens its own menu, over the row's link.
   await drawn(page);
+  for (const [field, item] of [["Method", "Show only POST"], ["Endpoint", "Show only this endpoint"], ["App", "Show only this app"]]) {
+    await rows.nth(1).hover();
+    const button = rows.nth(1).getByRole("button", { name: `Actions for ${field}` });
+    const b = await button.boundingBox();
+    const cell = await rows.nth(1).locator(`td[data-label="${field}"]`).boundingBox();
+    expect(b && cell && b.x >= cell.x && b.x + b.width <= cell.x + cell.width + 1 && b.y >= cell.y - 1 && b.y + b.height <= cell.y + cell.height + 1, `the ${field} button is in its cell`).toBe(true);
+    await button.click();
+    await expect(page.getByRole("menu", { name: `Actions for ${field}` }).getByRole("menuitem", { name: item })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+
   await scopeSelect(page, "App").click();
   const apps = page.getByRole("dialog", { name: "Apps" });
   await expect(apps.locator(".exs-name")).toHaveText(["Shop", "Billing"]);
   await apps.getByRole("link", { name: /^Billing/ }).click();
   await page.waitForURL(new RegExp(`app=${BILLING}`));
   await expect(scopeSelect(page, "App")).toHaveAccessibleName("App: Billing");
-  await expect(totals(page)).toHaveText(/^4,200 requests · 1\.4% errors · 1\.82 s p95/);
+  await expect(totals(page)).toHaveText(/^4,200 requests · 1\.43% errors · 1\.82 s p95/);
   // One app in scope: its rows only, and no App column to repeat it.
   await expect(endpointsTable(page).getByRole("columnheader")).toHaveText(["Method", "Endpoint", "Requests", "4xx", "5xx", "p95", "Apdex"]);
   await expect(rows).toHaveCount(1);
@@ -836,11 +714,4 @@ test("filters by app, All apps by default, with an App column whose rows open sc
   // Another range keeps the app.
   await pickRange(page, "Last 7 days");
   await page.waitForURL((url) => `${url.pathname}${url.search}` === `/project/shop/traffic?range=7d&env=all&app=${BILLING}`);
-});
-
-test("the row menu opens on its row's app (#976)", async ({ page }) => {
-  await seedTwoApps();
-  await signIn(page);
-  await endpointsTable(page).getByRole("button", { name: "Settings for POST /charge" }).click();
-  await expect(rowMenu(page, "POST /charge").getByRole("menuitemradio", { name: "Billing" })).toHaveAttribute("aria-checked", "true");
 });
