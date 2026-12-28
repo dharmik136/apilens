@@ -2,7 +2,7 @@ module github.com/apilens/apilens
 
 go 1.27.0
 
-toolchain go1.27.3
+toolchain go1.27.5
 
 // Keep the JS workspace out of `go ./...` package patterns.
 ignore (
