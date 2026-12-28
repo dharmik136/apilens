@@ -103,8 +103,14 @@ type IntegrationsConfig struct {
 
 // ServerConfig configures the shared HTTP server.
 type ServerConfig struct {
-	Addr              string        `koanf:"addr"`
-	AdminAddr         string        `koanf:"admin_addr"` // pprof; empty disables
+	Addr string `koanf:"addr"`
+	// AdminAddr is a second listener for operators, serving /metrics and
+	// pprof without authentication: keep it off public networks. Empty
+	// disables it.
+	AdminAddr string `koanf:"admin_addr"`
+	// PublicMetrics serves /metrics on Addr too. Set it to false where Addr
+	// is reachable by the public and scrape AdminAddr instead.
+	PublicMetrics     bool          `koanf:"public_metrics"`
 	ReadHeaderTimeout time.Duration `koanf:"read_header_timeout"`
 	ReadTimeout       time.Duration `koanf:"read_timeout"`
 	WriteTimeout      time.Duration `koanf:"write_timeout"`
@@ -506,6 +512,7 @@ func Defaults() map[string]any {
 		"target":                           []string{"all"},
 		"server.addr":                      ":8080",
 		"server.admin_addr":                "",
+		"server.public_metrics":            true,
 		"server.read_header_timeout":       "5s",
 		"server.read_timeout":              "30s",
 		"server.write_timeout":             "45s", // outlasts sink.retry_window so ack=flush can still answer 503

@@ -233,6 +233,8 @@ See [`helm/apilens/README.md`](helm/apilens/README.md). The chart expects extern
 ## Security notes
 
 - Terminate TLS in front of ports 8080 and 3000 with Caddy, nginx or a cloud load balancer. APILens itself serves plain HTTP. Use https public URLs so the dashboard session cookie is `Secure`.
+- `/metrics` (Prometheus) is served without authentication on port 8080 by default. If that port is public, set `APILENS_SERVER__PUBLIC_METRICS=false`, set `APILENS_SERVER__ADMIN_ADDR=:9090` and scrape `apilens:9090/metrics` from the compose network. The admin listener also serves pprof, so never publish its port. The Helm chart has `metrics.public` and `metrics.adminPort` for the same.
+- `/readyz` names the checks that failed; their errors are in the `apilens` log (`readiness check failed`).
 - The APILens containers:
   - run as UID 65532 with a read-only root filesystem;
   - drop all Linux capabilities and set `no-new-privileges`;

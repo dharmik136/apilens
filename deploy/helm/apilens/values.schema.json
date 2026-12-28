@@ -249,7 +249,11 @@
     "defaultTopologySpread": { "type": "boolean" },
     "metrics": {
       "type": "object",
-      "properties": { "podAnnotations": { "type": "boolean" } }
+      "properties": {
+        "podAnnotations": { "type": "boolean" },
+        "public": { "type": "boolean", "description": "server.public_metrics: serve /metrics on port 8080." },
+        "adminPort": { "type": "integer", "minimum": 0, "maximum": 65535, "not": { "const": 8080 }, "description": "server.admin_addr port: /metrics and pprof; 0 = off." }
+      }
     }
   },
   "required": ["image", "roles", "externalClickHouse"]

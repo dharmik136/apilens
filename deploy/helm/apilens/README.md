@@ -93,6 +93,9 @@ helm install apilens oci://ghcr.io/apilens/charts/apilens --version <x.y.z>
 | `ingress.*` | disabled | `ingestHost` routes to the `ingress.ingestRole` Service (and `/api/v1/auth` to the `identity` Service when that role is enabled); `webHost` routes to the dashboard |
 | `podDisruptionBudget` | `maxUnavailable: 1` | Created for roles with more than 1 replica, or with an HPA |
 | `defaultTopologySpread` | `true` | Best-effort spread of pods across zones and nodes |
+| `metrics.public` | `true` | Serve `/metrics` on port 8080, which the Service and the ingress expose. Set it to `false` with a public ingress |
+| `metrics.adminPort` | `0` (off) | Second container port serving `/metrics` and pprof without authentication (e.g. `9090`). Not on any Service or ingress, but reachable by other pods: restrict it with a NetworkPolicy |
+| `metrics.podAnnotations` | `true` | `prometheus.io/*` scrape annotations, for `metrics.adminPort` when it is set, else port 8080 |
 
 `values.schema.json` validates role names and value shapes. Settings without a dedicated value (token TTLs, rate limits) go through `config`, e.g. `APILENS_IDENTITY__ACCESS_TOKEN_TTL: 15m`.
 

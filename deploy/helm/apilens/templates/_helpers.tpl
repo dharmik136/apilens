@@ -182,6 +182,8 @@ Chart-managed keys first; entries in .Values.config override them. */}}
 {{- define "apilens.configData" -}}
 {{- $base := dict
   "APILENS_SERVER__ADDR" ":8080"
+  "APILENS_SERVER__ADMIN_ADDR" (ternary (printf ":%d" (int .Values.metrics.adminPort)) "" (gt (int .Values.metrics.adminPort) 0))
+  "APILENS_SERVER__PUBLIC_METRICS" (toString (dig "public" true .Values.metrics))
   "APILENS_POSTGRES__MAX_CONNS" (toString .Values.externalPostgres.maxConns)
   "APILENS_CLICKHOUSE__ADDR" (join "," .Values.externalClickHouse.addr)
   "APILENS_CLICKHOUSE__DATABASE" .Values.externalClickHouse.database

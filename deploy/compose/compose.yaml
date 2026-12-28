@@ -48,6 +48,10 @@ x-spicedb-env: &spicedb-env
 x-apilens-env: &apilens-env
   APILENS_LOG__LEVEL: ${APILENS_LOG_LEVEL:-info}
   APILENS_LOG__FORMAT: json
+  # /metrics on the published API port; an admin listener (/metrics and pprof)
+  # for scrapers on the compose network.
+  APILENS_SERVER__PUBLIC_METRICS: ${APILENS_SERVER__PUBLIC_METRICS:-true}
+  APILENS_SERVER__ADMIN_ADDR: ${APILENS_SERVER__ADMIN_ADDR:-}
   APILENS_POSTGRES__URL: postgres://apilens:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/apilens?sslmode=disable
   APILENS_CLICKHOUSE__ADDR: clickhouse:9000
   APILENS_CLICKHOUSE__DATABASE: apilens
