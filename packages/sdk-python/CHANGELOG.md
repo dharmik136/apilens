@@ -8,6 +8,9 @@
   client, with its app id, environment, `capture_logs` level and
   `mask_log_record`; an app with `capture_logs="off"` ships none. Logs
   written outside a request still go to the app configured last.
+- Fixed: two apps with the same URL, app id and environment but different API
+  keys shared one metadata report, so the second project never got one and
+  the first could list the second app's routes. Each key now has its own.
 
 ## 0.5.0 (2026-12-24)
 
