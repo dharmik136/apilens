@@ -16,7 +16,7 @@ export function ReleaseCauseBlock({ project, release, apps, tz, suspect }: { pro
   const app = apps.find((a) => a.id === release.app_id)?.name ?? null;
   const rows = reasonRows(release.reasons);
   // Its requests in Explore: this build has no page for a release.
-  const conds = [makeCond("release", "eq", release.version), makeCond("app", "eq", release.app_id), makeCond("env", "eq", release.environment)].filter((c) => c !== null);
+  const conds = [makeCond("release", "eq", release.version), release.app_id ? makeCond("app", "eq", release.app_id) : null, makeCond("env", "eq", release.environment)].filter((c) => c !== null);
   const before = release.previous?.version ?? "Before";
   return (
     <section className="inc-section inc-release" aria-labelledby="inc-release-h">

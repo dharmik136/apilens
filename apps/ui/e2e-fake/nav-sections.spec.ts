@@ -29,6 +29,8 @@ test("the rail lists Incidents with its open count, then the pages by area", asy
   await openIncidents(page, 2);
   await signIn(page, "/project/shop/traffic");
   const pages = page.getByRole("complementary", { name: "Sidebar" }).getByRole("navigation", { name: "Pages" });
+  // Folded to icons until hovered, which shows the pages of the open area.
+  await pages.hover();
   await expect(pages.getByRole("link")).toHaveText([/Incidents\s*2/, "Explore", "Traffic"]);
   await page.screenshot({ path: test.info().outputPath("rail-sections.png") });
 });

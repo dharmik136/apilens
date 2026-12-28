@@ -133,6 +133,13 @@ async function addChannel(page: Page) {
   await expect(form.getByRole("status")).toHaveText("Added On-call.");
 }
 
+/** Why `href` opens no page, or null. A route with a loading state streams its not-found page with a 200, so the body is read too. */
+async function deadLink(page: Page, href: string): Promise<string | null> {
+  const res = await page.request.get(href);
+  if (res.status() >= 400) return `${res.status()} ${href}`;
+  return (await res.text()).includes("NEXT_HTTP_ERROR_FALLBACK;404") ? `not found ${href}` : null;
+}
+
 test("every link on the Alerts pages opens a page", async ({ page }) => {
   test.setTimeout(180_000);
   await signIn(page, "/project/shop/settings/alerts");
@@ -146,10 +153,13 @@ test("every link on the Alerts pages opens a page", async ({ page }) => {
     }
   }
   expect([...links.keys()]).toEqual(expect.arrayContaining([expect.stringMatching(/\/explore\?/), "/project/shop/incidents/1", "/project/shop/settings/alerts"]));
+  // The check itself: pages this build does not have, with and without a loading state.
+  expect(await deadLink(page, "/project/shop/errors")).not.toBeNull();
+  expect(await deadLink(page, "/project/shop/access/members")).not.toBeNull();
   const dead: string[] = [];
   for (const [href, from] of links) {
-    const res = await page.request.get(href);
-    if (res.status() >= 400) dead.push(`${res.status()} ${href} (on ${from})`);
+    const why = await deadLink(page, href);
+    if (why) dead.push(`${why} (on ${from})`);
   }
   expect(dead).toEqual([]);
 });
