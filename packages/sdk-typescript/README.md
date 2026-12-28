@@ -675,6 +675,8 @@ JS-only client options:
 |-------|---------|-------------|
 | `fetchImpl` | global `fetch` | The `fetch` used for every ingest call (proxies, custom agents, tests). |
 | `logger` | `console` | `{ debug, info, warn, error }` the SDK logs to. |
+| `captureIp` | `true` | `false` sends no client IP at all. See [client IP privacy](#client-ip-privacy). |
+| `anonymizeIp` | `false` | Truncate client IPs in-process: IPv4 to /24, IPv6 to /48. See [client IP privacy](#client-ip-privacy). |
 | `client` | — | Middleware option: an `ApiLensClient` you built, used instead of building one. |
 
 ### Capture profiles
@@ -934,8 +936,8 @@ the parsed values and `resolveConfig(config)` the effective config.
 | `APILENS_EXCLUDE_USER_AGENTS` | `excludeUserAgents` | list, **added to** the code value | none |
 | `APILENS_DEFAULT_EXCLUSIONS` | `defaultExclusions` | bool | `true` |
 | `APILENS_SAMPLE_RATE` | `sampleRate` | number 0–1 | `1` |
-| `APILENS_CAPTURE_IP` | — | not read by the JS SDK (the client IP is always captured) | — |
-| `APILENS_ANONYMIZE_IP` | — | not read by the JS SDK | — |
+| `APILENS_CAPTURE_IP` | `captureIp` | bool; `false` wins over code | `true` |
+| `APILENS_ANONYMIZE_IP` | `anonymizeIp` | bool; `true` wins over code | `false` |
 | `APILENS_CAPTURE_SPANS` | `captureSpans` | bool; `false` wins over code | `true` |
 | `APILENS_CAPTURE_DB_SPANS` | — | not read by the JS SDK; set `captureDbSpans` in code | — |
 | `APILENS_CAPTURE_LOGS` | `captureLogs` | `errors`, `warning`, `info`, `debug` or `off` | `errors` |
@@ -1339,6 +1341,39 @@ invocation.
   default). Disable body capture entirely with `captureProfile: "metadata"`,
   `requestLogging.capturePayloads: false` or `maxPayloadBytes: 0`.
 - **TLS always.** The runtime's `fetch` verifies the ingest certificate.
+
+### Client IP privacy
+
+```js
+useApiLens(app, {
+  apiKey: process.env.APILENS_API_KEY,
+  appId: "orders-api",
+  anonymizeIp: true, // IPv4 truncated to /24, IPv6 to /48
+  // captureIp: false, // no client IP is sent at all; wins over anonymizeIp
+});
+```
+
+The IP is taken from the first `X-Forwarded-For` entry, then `X-Real-IP`, then
+the framework's client address. With `anonymizeIp`, `203.0.113.42` is sent as
+`203.0.113.0` and `2001:db8:85a3:8d3::1` as `2001:db8:85a3::`; IPv4-mapped IPv6
+is treated as IPv4, and a value that is not a valid IP is dropped.
+`APILENS_CAPTURE_IP=false` and `APILENS_ANONYMIZE_IP=true` tighten this per
+deployment and cannot loosen what is configured in code. Both options work in
+every adapter and on `ApiLensClient`, where they also apply to the `ip_address`
+you pass to `client.capture()`.
+
+The options also cover captured **headers that carry an address**:
+`X-Forwarded-For`, `Forwarded`, and headers named like `X-Real-IP`,
+`CF-Connecting-IP`, `True-Client-IP` or `CloudFront-Viewer-Address`. With
+`captureIp: false` their value is `[redacted]`; with `anonymizeIp` each address
+in the list is truncated and anything else in it, such as a `Forwarded`
+element, is `[redacted]`. Add a proxy header with another name to
+`redactHeaders`.
+
+Not covered: an address your app itself puts in a URL, a body, a consumer id, a
+log, an error message or the `request_headers` it passes to `client.capture()`.
+`sampleOnRequest`, `getConsumer` and the mask callbacks run in your process and
+still see the full address.
 
 ---
 

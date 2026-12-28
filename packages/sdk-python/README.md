@@ -1406,6 +1406,20 @@ exit. In Kubernetes, `terminationGracePeriodSeconds` (default 30 s) must exceed
   `redact_headers` and `redact_body_fields` (Django: `APILENS_REDACT_*`) add
   your own patterns on top — they extend the defaults, never replace them.
   Patterns are compiled once per middleware, never per request.
+- **Client IP.** `capture_ip=False` sends no client IP; `anonymize_ip=True`
+  truncates IPv4 to /24 and IPv6 to /48 (`203.0.113.42` is sent as
+  `203.0.113.0`). `APILENS_CAPTURE_IP=false` and `APILENS_ANONYMIZE_IP=true` win
+  over code. Both options also cover captured headers that carry an address:
+  `X-Forwarded-For`, `Forwarded`, and headers named like `X-Real-IP`,
+  `CF-Connecting-IP`, `True-Client-IP` or `CloudFront-Viewer-Address`. With
+  `capture_ip=False` their value is `[redacted]`; with `anonymize_ip=True` each
+  address in the list is truncated and anything else in it, such as a
+  `Forwarded` element, is `[redacted]`. Add a proxy header with another name to
+  `redact_headers`. Not covered: an address your app itself puts in a URL, a
+  body, a consumer id, a log or an error message, and the span attributes sent
+  through the [OpenTelemetry exporter](#opentelemetry-interoperability).
+  `sample_on_request` and the mask callbacks run in your process and still see
+  the full address.
 - **Body mask callbacks** handle what field patterns can't (form-encoded, XML,
   free text). `mask_request_body(info, body)` gets an `apilens.RequestInfo`
   (`method`, `path`, `raw_path`, `headers`, `content_type`) and

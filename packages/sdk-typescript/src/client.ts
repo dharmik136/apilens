@@ -9,6 +9,7 @@ import {
 } from "./utils.js";
 import { detectCommit, detectRelease } from "./release.js";
 import { loadEnvConfig, resolveConfig } from "./env.js";
+import { applyIpPolicy, resolveIpPolicy } from "./ip.js";
 import { shared } from "./shared.js";
 import { exceptionContent, markReported, truncateHeadTail } from "./exception.js";
 import { installConsoleCapture, normalizeCaptureLogs, quietLogger, registerLogClient } from "./logs.js";
@@ -164,6 +165,9 @@ type RequiredConfig = {
   captureLogs: CaptureLogs;
   /** Whether `console.*` calls are shipped as app logs. */
   captureConsole: boolean;
+  /** Effective client IP policy: options and environment combined. */
+  captureIp: boolean;
+  anonymizeIp: boolean;
   retryBackoffBaseMs: number;
   retryBackoffMaxMs: number;
   enabled: boolean;
@@ -912,6 +916,7 @@ class ApiLensClient {
       captureUnhandled: config.captureUnhandled !== false,
       captureLogs: normalizeCaptureLogs(config.captureLogs),
       captureConsole: config.captureConsole === true,
+      ...resolveIpPolicy(config),
       retryBackoffBaseMs: Math.max(
         toNonNegativeInt(config.retryBackoffBaseMs, 250),
         1,
@@ -1203,6 +1208,9 @@ class ApiLensClient {
     this.stampRelease(record);
     // Which process served it, so latency splits per instance (D14).
     record.instance_id = this.instanceId;
+    // Here and not only in the adapters: every record passes through, also
+    // one the app built itself.
+    record.ip_address = applyIpPolicy(record.ip_address, this.config);
 
     // The remote policy only narrows: it can drop the record, sample it out
     // or strip detail, never add any back. Its rate is decided from the

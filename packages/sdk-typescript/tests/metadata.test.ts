@@ -195,6 +195,8 @@ describe("metadata report contract", () => {
       max_payload_bytes: 8192,
       default_exclusions: true,
       sample_rate: 0.5,
+      capture_ip: true,
+      anonymize_ip: false,
       compress: false,
       callbacks: {
         get_consumer: true,

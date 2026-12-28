@@ -27,12 +27,12 @@ from .client._sanitize import (
     RequestInfo,
     capture_body,
     lower_headers,
-    serialize_headers,
 )
 from .client import ApiLensClient, ApiLensConfig
 from .client.middleware import (
     _apply_consumer,
     _consumer_ctx,
+    _headers_json,
     _is_error,
     _maybe_record_error,
     _read_consumer,
@@ -484,7 +484,7 @@ class ApiLensDjangoMiddleware:
         )
         if capture_headers:
             try:
-                ctx.request_headers = serialize_headers(request_headers, redactor=self.redactor)
+                ctx.request_headers = _headers_json(self, request_headers)
             except Exception:
                 ctx.request_headers = ""
         # Read now (before the view consumes the stream); masked after the
@@ -599,7 +599,7 @@ class ApiLensDjangoMiddleware:
                 capture_headers = allow_headers
                 if allow_headers:
                     try:
-                        ctx.request_headers = serialize_headers(request_headers, redactor=self.redactor)
+                        ctx.request_headers = _headers_json(self, request_headers)
                     except Exception:
                         ctx.request_headers = ""
                 capture_response_body = allow_response_body
@@ -626,7 +626,7 @@ class ApiLensDjangoMiddleware:
                     response_payload = ""
             if response is not None and capture_headers and kept:
                 try:
-                    response_headers = serialize_headers(response_header_map, redactor=self.redactor)
+                    response_headers = _headers_json(self, response_header_map)
                 except Exception:
                     response_headers = ""
             try:

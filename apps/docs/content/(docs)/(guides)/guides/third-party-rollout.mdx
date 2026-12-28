@@ -92,12 +92,11 @@ What each profile still sends matters more than what it turns off. **Every profi
 </Warning>
 
 <Warning>
-**Seen in review.** With `APILENS_CAPTURE_IP=false`, the record's IP was empty but the request's `x-forwarded-for` header still carried the client address, because headers are captured under `redacted`. If the IP may not be stored, also add `^x-forwarded-for$`, `^x-real-ip$`, `^forwarded$` and any CDN header such as `^cf-connecting-ip$` or `^true-client-ip$` to `redact_headers`, or run `metadata`.
+**Seen in review.** With `APILENS_CAPTURE_IP=false` and an older SDK, the record's IP was empty but the request's `x-forwarded-for` header still carried the client address, because headers are captured under `redacted`. The IP options now cover forwarding headers in every SDK ([Client IP](/getting-started/data-privacy#client-ip)). If the IP may not be stored and the service is on Python 0.5.0 or older, also add `^x-forwarded-for$`, `^x-real-ip$`, `^forwarded$` and any CDN header such as `^cf-connecting-ip$` or `^true-client-ip$` to `redact_headers`, or run `metadata`. In every SDK, a proxy header with an unusual name needs its own pattern.
 </Warning>
 
 Notes per SDK:
 
-- **TypeScript** has no IP options: the client IP is always sent in full ([Client IP](/getting-started/data-privacy#client-ip)). If the intake says the IP may not be stored, record that as an open item for the reviewer before phase 5.
 - **Java** has no `capture_content_types`; the [content-type list](/getting-started/data-privacy#which-bodies-are-captured) is fixed.
 - **Python** captures 400 and 422 validation errors (FastAPI, Litestar, Django Ninja) as `loc`, `msg` and `type`, without the rejected value. The 422 **response body** is another matter: FastAPI and Pydantic echo each rejected value under an `input` key, which no name-based pattern for the original field catches. For those frameworks, add `^input$` to the body-field patterns in phase 3.
 
@@ -108,7 +107,7 @@ Set the posture with environment variables, not code, so it can be tightened wit
 **Checklist**
 
 - [ ] Profile per environment chosen from the table and written in the intake ([Capture profiles](/getting-started/data-privacy#capture-profiles)).
-- [ ] Client IP decision made: full, `APILENS_ANONYMIZE_IP=true` or `APILENS_CAPTURE_IP=false` ([Client IP](/getting-started/data-privacy#client-ip)); forwarding headers added to `redact_headers` when the IP may not be stored.
+- [ ] Client IP decision made: full, `APILENS_ANONYMIZE_IP=true` or `APILENS_CAPTURE_IP=false` ([Client IP](/getting-started/data-privacy#client-ip)); forwarding headers the IP options do not cover added to `redact_headers` when the IP may not be stored.
 - [ ] Error-log decision made: on, masked with `mask_log_record` (Python), or off with `APILENS_CAPTURE_SPANS=false` ([Masking error-trace logs](/getting-started/data-privacy#masking-error-trace-logs)).
 - [ ] Python services: validation errors kept or turned off (`APILENS_CAPTURE_VALIDATION_ERRORS`), and `^input$` noted for the manifest on FastAPI and Pydantic 422 responses ([Data privacy](/getting-started/data-privacy#what-is-captured-per-request)).
 - [ ] Routes marked "exclude" in the inventory turned into `exclude_paths` regexes, minus those the [default exclusions](/sdk-reference/exclusions#default-exclusions) already drop ([Exclusions](/sdk-reference/exclusions)).
