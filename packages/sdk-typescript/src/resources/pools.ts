@@ -8,6 +8,7 @@
  * weakly, so tracking never keeps an ended pool alive. No pool, no `pools`.
  */
 
+import { shared } from "../shared.js";
 import type { Collector, ResourcePool, ResourcesBlock } from "./types.js";
 import { GaugeAcc, compact } from "./window.js";
 
@@ -27,8 +28,9 @@ type Entry = {
   max?: number;
 };
 
-const entries: Entry[] = [];
-const tracked = new WeakSet<object>();
+// One list per process: the build whose hooks find a pool may not be the client's.
+const entries = shared("pools", (): Entry[] => []);
+const tracked = shared("trackedPools", () => new WeakSet<object>());
 
 function num(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;

@@ -147,6 +147,12 @@ export function buildClient(config: ApiLensExpressConfig = {}): ApiLensClient {
   if (config.client instanceof ApiLensClient) {
     return config.client;
   }
+  // Each entry point and build bundles its own `ApiLensClient` class, so a client
+  // made by another one is not an `instanceof`: it is recognised as the live client.
+  const live = ApiLensClient.current();
+  if (live && config.client === live) {
+    return live;
+  }
 
   return new ApiLensClient({
     apiKey: config.apiKey || config.api_key || config.clientId || config.client_id,
