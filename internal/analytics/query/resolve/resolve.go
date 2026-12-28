@@ -175,6 +175,10 @@ func (r *Query) window(t spec.Time, now time.Time) error {
 	// Nothing older than the longest-kept source exists: cut the window there.
 	keep := time.Duration(0)
 	for _, s := range r.Dataset.Sources {
+		if s.Retention == 0 { // kept forever
+			keep = 0
+			break
+		}
 		keep = max(keep, s.Retention)
 	}
 	if oldest := now.Add(-keep); keep > 0 && r.From.Before(oldest) {
