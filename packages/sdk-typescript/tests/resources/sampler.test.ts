@@ -121,13 +121,34 @@ describe("window and collectors", () => {
   it("backs off while one sample costs more than 0.1 % of a core", () => {
     const { sampler, clock } = manual([fake("runtime", () => {})]);
     clock.cost = 40; // 40 ms per sample: over the 15 ms budget of 15 s, then the 30 ms of 30 s
-    sampler.start();
+    sampler.start(); // not judged, see below
+    sampler.sampleNow();
     expect(sampler.intervalMs).toBe(30_000);
     sampler.sampleNow();
     expect(sampler.intervalMs).toBe(60_000);
     clock.cost = 0;
     sampler.sampleNow();
     expect(sampler.intervalMs).toBe(30_000);
+  });
+
+  it("reports the first sample, cold at app start, without backing off over it", () => {
+    vi.useFakeTimers();
+    try {
+      let n = 0;
+      const { sampler, clock } = manual([fake("runtime", () => {
+        n += 1;
+      })], { timers: true });
+      clock.cost = 40; // over the 15 ms budget
+      sampler.start();
+      expect(sampler.drain()?.sampler_cost_us).toBe(40_000);
+      expect(sampler.intervalMs).toBe(15_000);
+      clock.cost = 1;
+      vi.advanceTimersByTime(15_000); // the second sample is on time
+      expect(n).toBe(2);
+      sampler.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never samples faster than 15 s", () => {
