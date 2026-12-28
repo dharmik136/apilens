@@ -3,13 +3,16 @@ package ai.apilens.logging;
 import ai.apilens.ApiLensClient;
 import java.beans.PropertyChangeListener;
 import java.time.Instant;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Appender;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Configuration;
+import org.apache.logging.log4j.core.config.LoggerConfig;
 import org.apache.logging.log4j.core.config.Property;
 import org.apache.logging.log4j.message.MapMessage;
 import org.apache.logging.log4j.message.Message;
@@ -22,7 +25,8 @@ import org.apache.logging.log4j.message.Message;
  *
  * <p>Spring Boot attaches it to the root logger automatically when Log4j2 is the logging system
  * ({@code apilens.capture-logs}); in other apps call {@link #attach(ApiLensClient, CaptureLogs)}.
- * It is re-attached when Log4j2 reloads its configuration.
+ * It is re-attached when Log4j2 reloads its configuration. Log4j2 keeps one appender per name, so
+ * a second client's appender in the same context is named {@code APILENS-2}, and so on.
  */
 public class ApiLensLog4j2Appender extends AbstractAppender {
   public static final String NAME = "APILENS";
@@ -35,6 +39,7 @@ public class ApiLensLog4j2Appender extends AbstractAppender {
   private LoggerContext attachedTo;
   private PropertyChangeListener reattach;
   private volatile boolean detaching;
+  private volatile String name = NAME;
 
   /** An appender that ships ERROR and above ({@link CaptureLogs#ERRORS}). */
   public ApiLensLog4j2Appender(ApiLensClient client) {
@@ -45,6 +50,12 @@ public class ApiLensLog4j2Appender extends AbstractAppender {
     super(NAME, null, null, true, Property.EMPTY_ARRAY);
     this.client = client;
     this.mode = mode == null ? CaptureLogs.ERRORS : mode;
+  }
+
+  /** {@link #NAME}, numbered when another client's appender has that name in the same context. */
+  @Override
+  public String getName() {
+    return name;
   }
 
   /** The lowest level this appender ships. */
@@ -90,7 +101,10 @@ public class ApiLensLog4j2Appender extends AbstractAppender {
   public void detach() {
     if (attachedTo != null) {
       attachedTo.removePropertyChangeListener(reattach);
-      attachedTo.getConfiguration().getRootLogger().removeAppender(NAME);
+      LoggerConfig root = attachedTo.getConfiguration().getRootLogger();
+      if (root.getAppenders().get(name) == this) {
+        root.removeAppender(name);
+      }
       attachedTo.updateLoggers();
       attachedTo = null;
     }
@@ -111,8 +125,14 @@ public class ApiLensLog4j2Appender extends AbstractAppender {
   }
 
   private void addTo(Configuration configuration) {
-    if (configuration.getRootLogger().getAppenders().containsKey(NAME)) {
-      return;
+    Map<String, Appender> attached = configuration.getRootLogger().getAppenders();
+    for (Appender other : attached.values()) {
+      if (other instanceof ApiLensLog4j2Appender appender && appender.client == client) {
+        return;
+      }
+    }
+    for (int i = 2; attached.containsKey(name); i++) {
+      name = NAME + "-" + i;
     }
     configuration.addAppender(this);
     configuration.getRootLogger().addAppender(this, threshold(mode), null);
