@@ -21,7 +21,7 @@ GitHub runs schedules only for workflows that are on the repository's default br
 
 On a pull request, the `Detect changes` job compares the changed files with a list of paths per job, and only the affected jobs run. A change to `ci.yml` runs all of them. The merge queue and pushes to a branch always run everything.
 
-`ci-passed` waits for every job and fails if one failed or was cancelled. Skipped jobs are fine. It is the only check that has to be required.
+`ci-passed` waits for every job and fails if a blocking job failed or was cancelled. Skipped jobs are fine. It is the only check that has to be required.
 
 A new commit on a pull request cancels the checks still running for the previous one.
 
@@ -35,7 +35,7 @@ A new commit on a pull request cancels the checks still running for the previous
 | Protobuf | Same as Go | `buf` lint, format and, on pull requests, breaking changes against the base branch |
 | Generated code is up to date | Same as Go | `task gen` leaves no difference |
 | Web UI | `apps/ui/` | Typecheck, unit tests and build |
-| Web UI browser tests | `apps/ui/` | Playwright specs in `apps/ui/e2e-fake`, against a fake identity server |
+| Web UI browser tests | `apps/ui/` | Playwright specs in `apps/ui/e2e-fake`, against a fake identity server. Non-blocking for now: read a red shard, but it does not hold up a merge |
 | Docs site | `apps/docs/`, `api/openapi/` | Typecheck and build, including the light and dark screenshot check |
 | Python SDK | `packages/sdk-python/` | Tests on Python 3.10 to 3.14 |
 | TypeScript SDK, Browser SDK | `packages/sdk-typescript/`, `packages/sdk-browser/` | Typecheck, tests and build |
