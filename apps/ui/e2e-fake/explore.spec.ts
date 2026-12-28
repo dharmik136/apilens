@@ -336,7 +336,8 @@ test("filters from a deep link, edits them in the bar and keeps them in the URL"
   await expect(cell(page, 0, "path")).toHaveText("/charge");
   await expect(footer(page)).toHaveText("Showing 1 of 1 request");
   await expect(facets(page).getByRole("checkbox", { name: "POST" })).toBeChecked();
-  await expect(facets(page).getByRole("checkbox", { name: "GET" })).not.toBeChecked();
+  // Method counts the values the other filters leave: only the POST failed.
+  await expect(facets(page).getByRole("checkbox", { name: "GET" })).toHaveCount(0);
   await expect(legend(page).getByRole("button", { name: /^Error/ })).toHaveAttribute("aria-pressed", "true");
 
   // The poll reads the same filters: a new GET row does not show up.
