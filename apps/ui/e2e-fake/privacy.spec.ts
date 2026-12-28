@@ -65,7 +65,7 @@ test("an editor adds patterns, sees them in the tester and saves", async ({ page
 
 test("a viewer sees the lists read-only and can still use the tester", async ({ page }) => {
   await signIn(page, ["project.read"]);
-  await expect(page.getByText("You can see this policy. Only project owners, admins and members can change it.")).toBeVisible();
+  await expect(page.getByText("You can see this policy. Only project admins and editors can change it.")).toBeVisible();
   await expect(form(page).getByRole("button", { name: "Save" })).toHaveCount(0);
   await expect(form(page).getByRole("button", { name: "Add pattern" })).toHaveCount(0);
   const body = tester(page).getByLabel("Body");
