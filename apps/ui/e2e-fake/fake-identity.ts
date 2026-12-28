@@ -218,6 +218,8 @@
 //   GET  /api/v1/requests/facets?project=&field=   Explore's facet counts (#1052): the seeded rows in the
 //                                                  window under every `filter=` condition but the field's,
 //                                                  counted per value, `limit` from `offset` with `has_more`; `/__fake/facets-down` makes them 503
+//   GET  /api/v1/requests/fields?project=          the query parameters and JSON body fields of the seeded rows,
+//                                                  most seen first, narrowed by method, path, namespace and search
 //   (requests, timeline and facets all honour `filter=field:op:value` conditions, #1052)
 //   GET  /api/v1/project?project=shop              shop's apps (#598): one app `shop` unless seeded
 //   GET|PUT /api/v1/apps/{id}/capture-policy       the app's capture policy (#598): everything captured
@@ -3383,6 +3385,51 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
     const values = all.slice(offset, offset + limit);
     return send(res, 200, { field, values, has_more: all.length > offset + limit });
+  }
+  // The fields Explore's filter bar suggests, as `GET /requests/fields` answers them: the query
+  // parameters and the JSON body fields of the seeded rows, the most seen first.
+  if (req.method === "GET" && path === "/api/v1/requests/fields") {
+    const user = signedInUser(req);
+    if (!user) return problem(res, 401, "unauthenticated");
+    const slug = url.searchParams.get("project") ?? "";
+    if (slug !== PROJECT && createdProjects.get(slug)?.owner !== user) return problem(res, 404, "not_found");
+    if (queryDown.has(slug)) return problem(res, 503, "unavailable");
+    const method = (url.searchParams.get("method") ?? "").toUpperCase();
+    const route = url.searchParams.get("path") ?? "";
+    const namespace = url.searchParams.get("namespace") ?? "";
+    const search = (url.searchParams.get("search") ?? "").toLowerCase();
+    const limit = Math.min(200, Number(url.searchParams.get("limit") ?? 100) || 100);
+    const fields = new Map<string, { numeric: boolean; seen: number; last_seen: string }>();
+    for (const r of requestsSeed.get(slug) ?? []) {
+      if ((method && r.method !== method) || (route && r.path !== route)) continue;
+      const found = new Map<string, boolean>();
+      const add = (name: string, numeric: boolean) => found.set(name, (found.get(name) ?? true) && numeric);
+      const walk = (name: string, v: unknown) => {
+        if (Array.isArray(v)) for (const x of v) walk(`${name}[]`, x);
+        else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(`${name}.${k}`, x);
+        else add(name, typeof v === "number");
+      };
+      for (const k of new URLSearchParams(String(r.raw_path ?? "").split("?")[1] ?? "").keys()) add(`query.${k}`, false);
+      const sent = (r.detail as { request?: Record<string, unknown> } | undefined)?.request;
+      for (const [name, body] of [["body", sent?.request_body], ["response", sent?.response_body]] as const) {
+        try {
+          const v: unknown = JSON.parse(String(body ?? ""));
+          if (v && typeof v === "object") walk(name, v);
+        } catch {
+          // not JSON: no fields
+        }
+      }
+      const at = String(r.timestamp);
+      for (const [name, numeric] of found) {
+        const cur = fields.get(name);
+        fields.set(name, { numeric: numeric && (cur?.numeric ?? true), seen: (cur?.seen ?? 0) + 1, last_seen: cur && cur.last_seen > at ? cur.last_seen : at });
+      }
+    }
+    const out = [...fields.entries()]
+      .filter(([name]) => (!namespace || name.startsWith(`${namespace}.`)) && name.toLowerCase().includes(search))
+      .map(([field, v]) => ({ field, type: v.numeric ? "number" : "string", seen: v.seen, last_seen: v.last_seen }))
+      .sort((x, y) => y.seen - x.seen || x.field.localeCompare(y.field));
+    return send(res, 200, { fields: out.slice(0, limit) });
   }
   // The Explore timeline (#587), as `GET /requests/timeline` answers it: the seeded rows inside the
   // window (the range ending now, narrowed by from/to) counted per bucket by status class. The

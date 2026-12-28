@@ -71,11 +71,39 @@ async function signIn(page: Page, next = PAGE) {
   const { code } = (await res.json()) as { code: string };
   await page.goto(`/auth/callback?code=${code}`);
   await page.waitForURL((url) => url.pathname === new URL(next, "http://x").pathname);
+  // The filters are drawn in the browser only: once they are there, the page answers clicks and keys.
+  await expect(page.locator(".exf")).toBeAttached();
 }
 
 const grid = (page: Page) => page.getByRole("grid", { name: "Requests" });
-const bodyRows = (page: Page) => grid(page).locator(".ex-spacer [role=row]");
+const bodyRows = (page: Page) => grid(page).locator(".exl-body [role=row]");
 const rowAt = (page: Page, i: number) => grid(page).locator(`[data-index="${i}"]`);
+const cell = (page: Page, i: number, col: string) => rowAt(page, i).locator(`.exl-cell--${col}`);
+const footer = (page: Page) => page.locator(".exl-foot p");
+const live = (page: Page) => page.getByRole("button", { name: "Live", exact: true });
+const facets = (page: Page) => page.getByRole("region", { name: "Filters" });
+const legend = (page: Page) => page.getByRole("group", { name: "Filter by level" });
+const pills = (page: Page) => page.getByRole("list", { name: "Active filters" }).getByRole("listitem");
+const toolbar = (page: Page) => page.getByRole("toolbar", { name: "Explore", exact: true });
+const bar = (page: Page) => toolbar(page).getByRole("combobox");
+const options = (page: Page) => toolbar(page).getByRole("option");
+const sidebar = (page: Page) => page.getByRole("navigation", { name: "Pages" });
+
+const search = (page: Page) => new URL(page.url()).search;
+const conditions = (page: Page) => new URL(page.url()).searchParams.getAll("filter").sort();
+const expectConditions = (page: Page, conds: string[]) => expect.poll(() => conditions(page)).toEqual([...conds].sort());
+
+/** Picks `field` and "is" in the filter bar, by keyboard, so the bar asks for a value. */
+async function startFilter(page: Page, field: string) {
+  await bar(page).fill(field);
+  await bar(page).press("Enter");
+  await expect(page.getByRole("combobox", { name: `Operator for ${field}` })).toBeFocused();
+  await bar(page).press("Enter");
+  await expect(page.getByRole("combobox", { name: `Value for ${field}` })).toBeFocused();
+}
+
+/** "28 Dec 26 10:04:05", as the Time column shows it. */
+const STAMP = /^\d\d [A-Z][a-z]{2} \d\d \d\d:\d\d:\d\d$/;
 
 test.afterEach(async () => {
   await queryDown(false);
@@ -83,35 +111,46 @@ test.afterEach(async () => {
   await seedApps([]);
 });
 
-test("shows each request's time, method, path, status, latency, consumer and size", async ({ page }) => {
+test("shows each request's time, status, method, endpoint, latency, consumer and size", async ({ page }) => {
   await seed(ROWS);
   await signIn(page);
-  await expect(page.getByRole("heading", { level: 1, name: "Explore" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Explore" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { level: 1, name: "API requests" })).toBeVisible();
+  await sidebar(page).hover();
+  await expect(sidebar(page).getByRole("link", { name: "Explore" })).toHaveAttribute("aria-current", "page");
+  await page.mouse.move(900, 5);
 
-  await expect(grid(page).getByRole("columnheader")).toHaveText(["Time (UTC)", "App", "Method", "Path", "Status", "Latency", "Consumer", "Size"]);
+  // One app and one environment: those columns would only repeat themselves, so they are left out.
+  await expect(grid(page).getByRole("columnheader")).toHaveText(["Status class", "Time (UTC)", "Status", "Method", "Endpoint", "Latency", "Consumer", "Size"]);
   await expect(bodyRows(page)).toHaveCount(3);
-  await expect(rowAt(page, 0).getByRole("gridcell")).toHaveText([/^\d\d:\d\d:\d\d\.\d{3}$/, "Shop", "GET", "/orders/1000", "200", "42 ms", "Acme Corp", "1.2 KB"]);
-  await expect(rowAt(page, 1).getByRole("gridcell")).toHaveText([/^\d\d:\d\d:\d\d\.\d{3}$/, "Shop", "POST", "/charge", "502", "2.48 s", "–", "88 B"]);
-  await expect(rowAt(page, 2).getByRole("gridcell")).toHaveText([/^\d\d:\d\d:\d\d\.\d{3}$/, "Shop", "GET", "/orders/1002Sampled out", "404", "640 ms", "c_beta", "0 B"]);
+  await expect(rowAt(page, 0).getByRole("gridcell")).toHaveText(["", STAMP, "200", "GET", "/orders/1000", "42 ms", "Acme Corp", "1.2 KB"]);
+  await expect(rowAt(page, 1).getByRole("gridcell")).toHaveText(["", STAMP, "502", "POST", "/charge", "2.48 s", "–", "88 B"]);
+  await expect(rowAt(page, 2).getByRole("gridcell")).toHaveText(["", STAMP, "404", "GET", "/orders/1002Sampled out", "640 ms", "c_beta", "0 B"]);
 
-  // Status and latency carry meaning in color: 4xx and 5xx differ, slow and frustrated differ.
-  const color = (sel: string) => grid(page).locator(sel).first().evaluate((el) => getComputedStyle(el).color);
-  expect(await color(".ex-status--4xx")).not.toBe(await color(".ex-status--5xx"));
-  expect(await color(".ex-status--2xx")).not.toBe(await color(".ex-status--5xx"));
-  expect(await color(".ex-lat--slow")).not.toBe(await color(".ex-lat--frustrated"));
-  await expect(rowAt(page, 1).locator(".ex-lat--frustrated")).toHaveAttribute("title", "Slower than 2 s");
+  // Status and latency carry meaning in color: 2xx, 4xx and 5xx differ, slow and frustrated differ.
+  const css = (i: number, sel: string, prop: "color" | "backgroundColor") => rowAt(page, i).locator(sel).evaluate((el, p) => getComputedStyle(el)[p], prop);
+  const all = (sel: string, prop: "color" | "backgroundColor") => Promise.all([0, 1, 2].map((i) => css(i, sel, prop)));
+  expect(new Set(await all(".exl-dot", "backgroundColor")).size).toBe(3);
+  expect(new Set(await all(".exl-status", "color")).size).toBe(3);
+  expect(await css(2, ".exl-lat--slow", "color")).not.toBe(await css(1, ".exl-lat--frustrated", "color"));
+  await expect(rowAt(page, 2).locator(".exl-lat--slow")).toHaveAttribute("title", "Slower than 500 ms");
+  await expect(rowAt(page, 1).locator(".exl-lat--frustrated")).toHaveAttribute("title", "Slower than 2 s");
+  await expect(rowAt(page, 1).locator(".exl-dot")).toHaveAttribute("title", "502 Bad Gateway");
   await expect(rowAt(page, 0).locator("time")).toHaveAttribute("datetime", String(ROWS[0].timestamp));
-  await expect(page.getByText("The newest 3 requests in the last 1 hour, newest first.")).toBeVisible();
+  await expect(footer(page)).toHaveText("Showing 3 of 3 requests");
 
-  const a11y = await new AxeBuilder({ page }).include(".ex").analyze();
+  const a11y = await new AxeBuilder({ page }).include(".exr").include(".exf").analyze();
   expect(a11y.violations).toEqual([]);
 });
 
 test("renders 200 rows virtualised and scrolls them at frame rate", async ({ page }) => {
   await seed(Array.from({ length: 200 }, (_, i) => row(i)));
   await signIn(page);
+  // The log reads 100 rows at a time: scroll to the end once, so all 200 are loaded.
+  await expect(grid(page)).toHaveAttribute("aria-rowcount", "101");
+  await grid(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect(grid(page)).toHaveAttribute("aria-rowcount", "201");
+  await grid(page).evaluate((el) => el.scrollTo(0, 0));
+  await expect(rowAt(page, 0)).toBeVisible();
   // Only the rows in view (plus overscan) are in the DOM.
   const rendered = await bodyRows(page).count();
   expect(rendered).toBeGreaterThan(5);
@@ -151,6 +190,11 @@ test("moves between rows with the keyboard and leaves ⌘K to the switcher", asy
   await expect(rowAt(page, 1)).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(rowAt(page, 0)).toBeFocused();
+  // End goes to the last loaded row, which loads the next page; End again reaches its end.
+  await page.keyboard.press("End");
+  await expect(rowAt(page, 99)).toBeFocused();
+  await expect(rowAt(page, 99)).toBeInViewport();
+  await expect(grid(page)).toHaveAttribute("aria-rowcount", "201");
   await page.keyboard.press("End");
   await expect(rowAt(page, 199)).toBeFocused();
   await expect(rowAt(page, 199)).toBeInViewport();
@@ -164,60 +208,85 @@ test("moves between rows with the keyboard and leaves ⌘K to the switcher", asy
   await expect(page.getByRole("dialog", { name: "Switch scope" })).toBeVisible();
 });
 
-test("walks back past the newest 200 with Older, live only on the newest page", async ({ page }) => {
+test("walks back past the newest 100 by scrolling, and stays live", async ({ page }) => {
   await seed(Array.from({ length: 230 }, (_, i) => row(i, { trace_id: `t${i}`, timestamp: ago(i + 1) })));
   await signIn(page);
-  await expect(grid(page)).toHaveAttribute("aria-rowcount", "201");
-  await expect(page.locator(".ex-foot p")).toHaveText(/^The newest 200 requests/);
-  const pages = page.getByRole("navigation", { name: "Request log pages" });
-  await pages.getByRole("link", { name: "Older" }).click();
-  await expect(page).toHaveURL(/cursor=/);
-  await expect(grid(page)).toHaveAttribute("aria-rowcount", "31");
-  await expect(page.locator(".ex-foot p")).toHaveText(/^Requests 201–230 from the newest .* Live updates run on the newest page only\.$/);
-  await expect(page.locator(".ex-live__state")).toHaveText("Older page, not live");
-  await expect(page.getByRole("button", { name: "Pause" })).toHaveCount(0);
-  await expect(pages.locator("[aria-disabled=true]", { hasText: "Older" })).toHaveCount(1);
+  await expect(grid(page)).toHaveAttribute("aria-rowcount", "101");
+  await expect(footer(page)).toHaveText("Showing 100 of 230 requests");
+  const toEnd = () => grid(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await toEnd();
+  await expect(footer(page)).toHaveText("Showing 200 of 230 requests");
+  // The next page joins below: the rows in view stay where they are.
+  await expect(rowAt(page, 99)).toBeInViewport();
+  await toEnd();
+  await expect(footer(page)).toHaveText("Showing 230 of 230 requests");
+  await toEnd();
+  await expect(cell(page, 229, "path")).toHaveText("/orders/1229");
+  await expect(rowAt(page, 229)).toBeInViewport();
+  await expect(live(page)).toHaveAttribute("aria-pressed", "true");
 
-  await page.getByRole("link", { name: "Back to newest" }).click();
-  await expect(page).not.toHaveURL(/cursor=/);
-  await expect(grid(page)).toHaveAttribute("aria-rowcount", "201");
-  await expect(page.locator(".ex-live__state")).toHaveText("Live");
+  await grid(page).evaluate((el) => el.scrollTo(0, 0));
+  await expect(cell(page, 0, "path")).toHaveText("/orders/1000");
 });
 
-test("reads the log again every 5 s while live, and not while paused", async ({ page }) => {
+test("reads the log again every 10 s while live, and not while paused", async ({ page }) => {
+  await page.clock.install();
   await seed(ROWS);
   await signIn(page);
   await expect(bodyRows(page)).toHaveCount(3);
-  await expect(page.locator(".ex-live__state")).toHaveText("Live");
+  await expect(live(page)).toHaveAttribute("aria-pressed", "true");
+  let reads = 0;
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/api/projects/shop/requests") reads++;
+  });
 
-  await seed([row(9, { timestamp: ago(1), raw_path: "/orders/new", trace_id: "tnew" }), ...ROWS]);
-  await expect(bodyRows(page)).toHaveCount(4, { timeout: 8_000 });
-  await expect(rowAt(page, 0).getByRole("gridcell").nth(3)).toHaveText("/orders/new");
-
-  await page.getByRole("button", { name: "Pause" }).click();
-  await expect(page.locator(".ex-live__state")).toHaveText("Paused");
-  await seed(Array.from({ length: 6 }, (_, i) => row(i)));
-  await page.waitForTimeout(6_000);
+  const fresh = row(9, { timestamp: ago(1), raw_path: "/orders/new", trace_id: "tnew" });
+  await seed([fresh, ...ROWS]);
+  await page.clock.fastForward(10_000);
   await expect(bodyRows(page)).toHaveCount(4);
-  await page.getByRole("button", { name: "Resume" }).click();
-  await expect(bodyRows(page)).toHaveCount(6, { timeout: 8_000 });
+  await expect(cell(page, 0, "path")).toHaveText("/orders/new");
+  expect(reads).toBe(1);
+
+  await live(page).click();
+  await expect(live(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(live(page)).toHaveText("Paused");
+  await seed([row(8, { timestamp: ago(0), raw_path: "/orders/newer", trace_id: "tnewer" }), fresh, ...ROWS]);
+  await page.clock.fastForward(30_000);
+  await page.waitForTimeout(1_000);
+  expect(reads).toBe(1);
+  await expect(bodyRows(page)).toHaveCount(4);
+
+  // Live again: the newer row joins on top, and the ones from before are dimmed.
+  await live(page).click();
+  await expect(live(page)).toHaveAttribute("aria-pressed", "true");
+  await page.clock.fastForward(10_000);
+  await expect(bodyRows(page)).toHaveCount(5);
+  await expect(cell(page, 0, "path")).toHaveText("/orders/newer");
+  await expect(rowAt(page, 0)).not.toHaveClass(/is-old/);
+  await expect(grid(page).locator("[role=row].is-old")).toHaveCount(4);
 });
 
 test("switches the range, kept in the URL", async ({ page }) => {
   await seed(ROWS);
   await signIn(page);
-  const ranges = page.getByRole("navigation", { name: "Time range" });
-  await expect(ranges.getByRole("link", { name: "1h" })).toHaveAttribute("aria-current", "page");
-  await ranges.getByRole("link", { name: "24h" }).click();
-  await page.waitForURL(/range=24h/);
-  await expect(ranges.getByRole("link", { name: "24h" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByText("The newest 3 requests in the last 24 hours, newest first.")).toBeVisible();
+  await facets(page).getByRole("button", { name: "Time range: Last 24 hours" }).click();
+  const range = page.getByRole("dialog", { name: "Time range" });
+  await expect(range.getByRole("radio", { name: "Last 24 hours" })).toBeChecked();
+  await range.getByRole("radio", { name: "Last 1 hour" }).click();
+  await page.waitForURL((u) => u.search === "?range=1h");
+  await expect(facets(page).getByRole("button", { name: "Time range: Last 60 minutes" })).toBeVisible();
+  await expect(pills(page).first()).toHaveText("Last 60 minutes");
+  await expect(footer(page)).toHaveText("Showing 3 of 3 requests");
+
+  await page.getByRole("button", { name: "Reset time range to the last 24 hours" }).click();
+  await page.waitForURL((u) => u.search === "");
+  await expect(pills(page).first()).toHaveText("Last 24 hours");
 });
 
 test("says so when there are no requests in the range", async ({ page }) => {
   await seed([]);
   await signIn(page, `${PAGE}?range=6h`);
-  await expect(page.getByRole("status").filter({ hasText: "No requests in the last 6 hours." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "No requests in the last 6 hours" })).toBeVisible();
   await expect(grid(page)).toHaveCount(0);
 });
 
@@ -228,16 +297,23 @@ test("says so when the query API cannot answer, with a way to try again", async 
   const alert = page.getByRole("alert").filter({ hasText: "We couldn’t load requests just now." });
   await expect(alert).toBeVisible();
   await queryDown(false);
-  await alert.getByRole("link", { name: "Try again" }).click();
+  await alert.getByRole("button", { name: "Retry" }).click();
   await expect(bodyRows(page)).toHaveCount(3);
 });
 
 test("keeps the rows it has when a poll fails", async ({ page }) => {
+  await page.clock.install();
   await seed(ROWS);
   await signIn(page);
   await expect(bodyRows(page)).toHaveCount(3);
   await queryDown(true);
-  await expect(page.getByRole("status").filter({ hasText: "Couldn’t refresh the log." })).toBeVisible({ timeout: 8_000 });
+  await page.clock.fastForward(10_000);
+  const stale = page.getByRole("status").filter({ hasText: "Couldn’t refresh. These are the last rows we read." });
+  await expect(stale).toBeVisible();
+  await expect(bodyRows(page)).toHaveCount(3);
+  await queryDown(false);
+  await stale.getByRole("button", { name: "Retry" }).click();
+  await expect(stale).toHaveCount(0);
   await expect(bodyRows(page)).toHaveCount(3);
 });
 
@@ -251,230 +327,223 @@ test("fits a phone without sideways scrolling", async ({ page }) => {
 });
 
 test("filters from a deep link, edits them in the bar and keeps them in the URL", async ({ page }) => {
+  await page.clock.install();
   await seed(ROWS);
-  // A shared link reproduces the filtered view: the chips, the form and the rows.
+  // A shared link from before the filter bar reproduces the filtered view: the pills, the panel and the rows.
   await signIn(page, `${PAGE}?range=6h&method=POST&status=5xx`);
-  const chips = page.getByRole("list", { name: "Active filters" });
-  await expect(chips.getByRole("listitem").filter({ hasNot: page.getByRole("button", { name: "Clear all" }) })).toHaveText(["Method POST", "Status 5xx"]);
+  await expect(pills(page)).toHaveText(["Last 6 hours", "Method=POST", "Status=5xx"]);
   await expect(bodyRows(page)).toHaveCount(1);
-  await expect(rowAt(page, 0).getByRole("gridcell").nth(3)).toHaveText("/charge");
-  await expect(page.getByText("The newest request in the last 6 hours matching the filters, newest first.")).toBeVisible();
-
-  // Status 5xx is a segment of the visible row; only Method sits under More filters.
-  await expect(page.getByRole("group", { name: "Status" }).getByRole("button", { name: "5xx" })).toHaveAttribute("aria-pressed", "true");
-  const toggle = page.getByRole("button", { name: "More filters (1)" });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
-  await expect(page.getByLabel("Status codes", { exact: true })).toHaveValue("5xx");
-  await expect(page.getByLabel("Method", { exact: true })).toHaveValue("POST");
+  await expect(cell(page, 0, "path")).toHaveText("/charge");
+  await expect(footer(page)).toHaveText("Showing 1 of 1 request");
+  await expect(facets(page).getByRole("checkbox", { name: "POST" })).toBeChecked();
+  await expect(facets(page).getByRole("checkbox", { name: "GET" })).not.toBeChecked();
+  await expect(legend(page).getByRole("button", { name: /^Error/ })).toHaveAttribute("aria-pressed", "true");
 
   // The poll reads the same filters: a new GET row does not show up.
   await seed([row(9, { timestamp: ago(1), raw_path: "/orders/new", trace_id: "tnew" }), ...ROWS]);
-  await page.waitForTimeout(6_000);
+  const polled = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/projects/shop/requests");
+  await page.clock.fastForward(10_000);
+  expect((await polled).ok()).toBe(true);
   await expect(bodyRows(page)).toHaveCount(1);
+  await expect(cell(page, 0, "path")).toHaveText("/charge");
 
-  // An invalid status says why and leaves the URL alone; a valid one applies once typing pauses.
-  await page.getByLabel("Status codes", { exact: true }).fill("9xx");
-  await expect(page.getByText("Codes (404), classes (4xx) or ranges (500-503)")).toBeVisible();
+  // An invalid status says why and leaves the URL alone; a valid one applies.
+  const entries = await page.evaluate(() => history.length);
+  const before = search(page);
+  await page.getByRole("button", { name: "Edit filter: Status is 5xx" }).click();
+  await expect(bar(page)).toHaveValue("5xx");
+  await bar(page).fill("9xx");
+  await bar(page).press("Enter");
+  await expect(bar(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(bar(page)).toHaveAccessibleDescription("A code (404), a class (4xx) or a range (500-503).");
   await page.waitForTimeout(800);
-  expect(new URL(page.url()).searchParams.get("status")).toBe("5xx");
-  await page.getByLabel("Status codes", { exact: true }).fill("4XX, 5xx");
-  await page.waitForURL((u) => u.searchParams.get("status") === "4xx,5xx");
-  await expect(page.getByRole("group", { name: "Status" }).getByRole("button", { name: "Errors" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByLabel("Method", { exact: true })).toHaveValue("POST");
+  expect(search(page)).toBe(before);
+  await bar(page).fill("4XX, 5xx");
+  await bar(page).press("Enter");
+  await expectConditions(page, ["method:eq:POST", "status:eq:4xx,5xx"]);
+  await expect(legend(page).getByRole("button", { name: /^Warning/ })).toHaveAttribute("aria-pressed", "true");
   expect(new URL(page.url()).searchParams.get("range")).toBe("6h");
 
-  // A picker applies at once.
-  await page.getByLabel("Method", { exact: true }).selectOption("GET");
-  await page.waitForURL((u) => u.searchParams.get("method") === "GET");
+  // The side panel applies at once.
+  await page.keyboard.press("Escape");
+  await facets(page).getByText("GET", { exact: true }).hover();
+  await facets(page).getByRole("button", { name: "Only GET" }).click();
+  await expectConditions(page, ["method:eq:GET", "status:eq:4xx,5xx"]);
   await expect(bodyRows(page)).toHaveCount(1);
-  await expect(rowAt(page, 0).getByRole("gridcell").nth(4)).toHaveText("404");
+  await expect(cell(page, 0, "status")).toHaveText("404");
+  // Edits replace the page's history entry, so Back leaves the page instead of undoing each edit.
+  expect(await page.evaluate(() => history.length)).toBe(entries);
 
-  // Back and forward move through the filtered views, and the form follows.
-  await page.goBack();
-  await page.waitForURL((u) => u.searchParams.get("method") === "POST");
-  await expect(page.getByLabel("Method", { exact: true })).toHaveValue("POST");
-  await expect(page.getByLabel("Status codes", { exact: true })).toHaveValue("4xx,5xx");
-  await page.goForward();
-  await page.waitForURL((u) => u.searchParams.get("method") === "GET");
-  await expect(page.getByLabel("Method", { exact: true })).toHaveValue("GET");
-
-  // Removing a chip clears that filter only; Clear all clears every one.
-  await chips.getByRole("button", { name: "Remove filter: Method GET" }).click();
-  await page.waitForURL((u) => !u.searchParams.has("method") && u.searchParams.get("status") === "4xx,5xx");
-  await expect(page.getByLabel("Method", { exact: true })).toHaveValue("");
-  await expect(bodyRows(page)).toHaveCount(2);
-  await chips.getByRole("button", { name: "Clear all" }).click();
+  // The sidebar's link starts over with the range kept; Back and Forward move between the two views.
+  await sidebar(page).hover();
+  await sidebar(page).getByRole("link", { name: "Explore" }).click();
+  await page.mouse.move(900, 5);
   await page.waitForURL((u) => u.search === "?range=6h");
-  await expect(page.getByRole("list", { name: "Active filters" })).toHaveCount(0);
-  await expect(page.getByLabel("Status codes", { exact: true })).toHaveValue("");
+  await expect(bodyRows(page)).toHaveCount(4);
+  await page.goBack();
+  await expectConditions(page, ["method:eq:GET", "status:eq:4xx,5xx"]);
+  await expect(facets(page).getByRole("checkbox", { name: "GET" })).toBeChecked();
+  await expect(bodyRows(page)).toHaveCount(1);
+  await page.goForward();
+  await page.waitForURL((u) => u.search === "?range=6h");
+  await expect(bodyRows(page)).toHaveCount(4);
+  await page.goBack();
+  await expect(bodyRows(page)).toHaveCount(1);
+
+  // Removing a pill clears that filter only; Clear clears every one.
+  await page.getByRole("button", { name: "Remove filter: Method is GET" }).click();
+  await expectConditions(page, ["status:eq:4xx,5xx"]);
+  await expect(bodyRows(page)).toHaveCount(2);
+  await toolbar(page).getByRole("button", { name: "Clear", exact: true }).click();
+  await page.waitForURL((u) => u.search === "?range=6h");
+  await expect(pills(page)).toHaveText(["Last 6 hours"]);
   await expect(bodyRows(page)).toHaveCount(4);
 
-  const a11y = await new AxeBuilder({ page }).include(".ex").analyze();
+  const a11y = await new AxeBuilder({ page }).include(".exr").include(".exf").analyze();
   expect(a11y.violations).toEqual([]);
 });
 
-async function post(path: string, body: unknown) {
-  const res = await fetch(`${IDENTITY}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  expect(res.status).toBe(204);
-}
+test("the filter bar takes what the log shows and suggests endpoints, consumers and fields by keyboard", async ({ page }) => {
+  await seed([...ROWS, row(3, { raw_path: "/orders/1003?expand=items" })]);
+  await signIn(page);
+  await expect(bodyRows(page)).toHaveCount(4);
 
-test("Path and Consumer take what the log shows and suggest endpoints and consumers by keyboard", async ({ page }) => {
-  await seed(ROWS);
-  // The endpoints list (one row per app: the same route twice) and the consumers the fields suggest.
-  const endpoint = (method: string, path: string) => ({ app_id: "a", method, path, requests: 1, client_errors: 0, server_errors: 0, error_rate: 0, p50_ms: 1, p95_ms: 1 });
-  await post("/__fake/traffic", {
-    project: "shop",
-    envs: { "": { summary: {}, points: [], endpoints: [endpoint("GET", "/orders/{id}"), endpoint("POST", "/charge"), endpoint("GET", "/orders/{id}")] } },
-  });
-  await post("/__fake/consumers", {
-    project: "shop",
-    consumers: [
-      { consumer_id: "c_acme", consumer_name: "Acme Corp", consumer_group: "", requests: 2 },
-      { consumer_id: "c_beta", consumer_name: "", consumer_group: "", requests: 1 },
-    ],
-  });
-  try {
-    await signIn(page);
-    await expect(bodyRows(page)).toHaveCount(3);
-    // Search (always in view) takes the path or URL and suggests endpoints and consumers (#985);
-    // Consumer sits under More filters.
-    await page.getByRole("button", { name: "More filters" }).click();
-    const path = page.getByRole("combobox", { name: "Search" });
-    const consumer = page.getByRole("combobox", { name: "Consumer" });
+  // A raw URL copied from the log finds its request.
+  await bar(page).fill("/orders/1002");
+  await expect(options(page).filter({ hasText: "Endpoint contains “/orders/1002”" })).toHaveCount(1);
+  await bar(page).press("Enter");
+  await expectConditions(page, ["path:contains:/orders/1002"]);
+  await expect(bodyRows(page)).toHaveCount(1);
+  await expect(cell(page, 0, "path")).toHaveText("/orders/1002Sampled out");
+  await toolbar(page).getByRole("button", { name: "Clear", exact: true }).click();
+  await page.waitForURL((u) => u.search === "");
 
-    // A raw URL copied from the log finds its request.
-    await path.fill("/orders/1002");
-    await page.waitForURL((u) => u.searchParams.get("path") === "/orders/1002");
-    await expect(bodyRows(page)).toHaveCount(1);
-    await expect(rowAt(page, 0).getByRole("gridcell").nth(3)).toHaveText("/orders/1002Sampled out");
-    await path.press("Escape");
-    await path.fill("");
-    await page.waitForURL((u) => !u.searchParams.has("path"));
+  // A consumer's name, as the Consumer column shows it, finds its requests.
+  await bar(page).fill("consumer:Acme Corp");
+  await bar(page).press("Enter");
+  await expectConditions(page, ["consumer:eq:Acme Corp"]);
+  await expect(bodyRows(page)).toHaveCount(2);
+  await expect(cell(page, 0, "consumer")).toHaveText("Acme Corp");
+  await toolbar(page).getByRole("button", { name: "Clear", exact: true }).click();
+  await page.waitForURL((u) => u.search === "");
 
-    // A consumer's name, as the Consumer column shows it, finds its requests.
-    await consumer.fill("Acme Corp");
-    await page.waitForURL((u) => u.searchParams.get("consumer_id") === "Acme Corp");
-    await expect(bodyRows(page)).toHaveCount(1);
-    await expect(rowAt(page, 0).getByRole("gridcell").nth(6)).toHaveText("Acme Corp");
-    await consumer.press("Escape");
-    await expect(consumer).toHaveAttribute("aria-expanded", "false");
+  // Suggestions by keyboard: Escape closes the list, ↓ opens it and moves, Enter picks.
+  await bar(page).focus();
+  await bar(page).press("Escape");
+  await expect(bar(page)).toHaveAttribute("aria-expanded", "false");
+  await bar(page).press("ArrowDown");
+  await expect(bar(page)).toHaveAttribute("aria-expanded", "true");
+  await startFilter(page, "Endpoint");
+  await expect(options(page)).toHaveText(["/orders/{id}3", "/charge1"]);
+  await bar(page).pressSequentially("char");
+  await expect(options(page)).toHaveText(["“char”", "/charge1"]);
+  await bar(page).press("ArrowDown");
+  await expect(options(page).nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(bar(page)).toHaveAttribute("aria-activedescendant", (await options(page).nth(1).getAttribute("id")) ?? "");
+  await bar(page).press("Enter");
+  await expectConditions(page, ["path:eq:/charge"]);
+  await expect(bodyRows(page)).toHaveCount(1);
+  await toolbar(page).getByRole("button", { name: "Clear", exact: true }).click();
+  await page.waitForURL((u) => u.search === "");
 
-    // Suggestions by keyboard: ↓ opens and moves, Enter picks; the route sets method and path.
-    await path.focus();
-    await path.press("ArrowDown");
-    const paths = page.getByRole("listbox", { name: "Search suggestions" });
-    await expect(path).toHaveAttribute("aria-expanded", "true");
-    await expect(paths.getByRole("option")).toHaveText(["GET/orders/{id}", "POST/charge", "ConsumerAcme Corpc_acme", "Consumerc_beta"]);
-    await path.pressSequentially("char");
-    await expect(paths.getByRole("option")).toHaveText(["POST/charge"]);
-    await path.press("ArrowDown");
-    await expect(paths.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
-    await expect(path).toHaveAttribute("aria-activedescendant", (await paths.getByRole("option").first().getAttribute("id")) ?? "");
-    await path.press("Enter");
-    await page.waitForURL((u) => u.searchParams.get("path") === "/charge" && u.searchParams.get("method") === "POST");
-    await expect(path).toHaveAttribute("aria-expanded", "false");
-    await expect(page.getByLabel("Method", { exact: true })).toHaveValue("POST");
+  // A consumer picked by name filters by its id; the pill reads its name, as the log does.
+  await startFilter(page, "Consumer");
+  await bar(page).pressSequentially("acme");
+  await expect(options(page)).toHaveText(["“acme”", "Acme Corp2"]);
+  const a11y = await new AxeBuilder({ page }).include(".exp").analyze();
+  expect(a11y.violations).toEqual([]);
+  await bar(page).press("ArrowDown");
+  await bar(page).press("Enter");
+  await expectConditions(page, ["consumer:eq:c_acme"]);
+  await expect(pills(page)).toHaveText(["Last 24 hours", "Consumer=Acme Corp"]);
+  await expect(bodyRows(page)).toHaveCount(2);
+  await toolbar(page).getByRole("button", { name: "Clear", exact: true }).click();
+  await page.waitForURL((u) => u.search === "");
 
-    // A consumer picked by name filters by its id; the chip reads its name, as the log does.
-    await page.getByRole("list", { name: "Active filters" }).getByRole("button", { name: "Clear all" }).click();
-    await page.waitForURL((u) => u.search === "");
-    await consumer.focus();
-    await consumer.pressSequentially("acme");
-    const consumers = page.getByRole("listbox", { name: "Consumer suggestions" });
-    await expect(consumers.getByRole("option")).toHaveText(["Acme Corpc_acme"]);
-    const a11y = await new AxeBuilder({ page }).include(".ex-filters").analyze();
-    expect(a11y.violations).toEqual([]);
-    await consumer.press("ArrowDown");
-    await consumer.press("Enter");
-    await page.waitForURL((u) => u.searchParams.get("consumer_id") === "c_acme");
-    await expect(consumer).toHaveValue("c_acme");
-    await expect(page.getByRole("list", { name: "Active filters" }).getByRole("listitem").first()).toHaveText("Consumer Acme Corp");
-    await expect(bodyRows(page)).toHaveCount(1);
-  } finally {
-    await post("/__fake/traffic", { project: "shop", envs: {} });
-    await post("/__fake/consumers", { project: "shop", consumers: [] });
-  }
+  // The query parameters of the project's requests are fields too.
+  await bar(page).fill("expand");
+  await expect(options(page)).toHaveText(["Endpoint contains “expand”", "query.expandQuery · text"]);
 });
 
-test("the visible row filters by Status segment, search, environment and app; 5xx rows are tinted (#985)", async ({ page }) => {
-  await seed(ROWS, ["production", "staging"]);
-  await post("/__fake/consumers", { project: "shop", consumers: [{ consumer_id: "c_acme", consumer_name: "Acme Corp", consumer_group: "", requests: 2 }] });
-  try {
-    await signIn(page);
-    await expect(bodyRows(page)).toHaveCount(3);
+test("the legend, the Level filter and the scope selects narrow the log; failed rows stand out (#985)", async ({ page }) => {
+  await seed([...ROWS, row(3, { environment: "staging" })], ["production", "staging"]);
+  await signIn(page);
+  await expect(bodyRows(page)).toHaveCount(4);
 
-    // Search, Status, Environment and App are in view without opening anything.
-    const status = page.getByRole("group", { name: "Status" });
-    await expect(status.getByRole("button")).toHaveText(["All", "Errors", "4xx", "5xx"]);
-    await expect(status.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("combobox", { name: "Search" })).toBeVisible();
-    await expect(page.getByLabel("Environment", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "More filters" })).toHaveAttribute("aria-expanded", "false");
+  // Level, the filter bar, Environment and App are in view without opening anything.
+  const level = (name: RegExp) => legend(page).getByRole("button", { name });
+  await expect(legend(page).getByRole("button")).toHaveText(["Success2", "Warning1", "Error1"]);
+  await expect(legend(page).getByRole("button", { pressed: true })).toHaveCount(0);
+  await expect(bar(page)).toBeVisible();
+  const scope = page.getByRole("group", { name: "Scope" });
+  await expect(scope.getByRole("button", { name: "App: All apps" })).toBeVisible();
+  await expect(scope.getByRole("button", { name: "Environment: All environments" })).toBeVisible();
 
-    // A failed (5xx) row carries a faint tint; a successful one does not.
-    const bg = (i: number) => rowAt(page, i).evaluate((el) => getComputedStyle(el).backgroundColor);
-    const ok = await bg(0);
-    const failed = await bg(1);
-    expect(failed).not.toBe(ok);
+  // A failed (5xx) row's dot and badge are filled in another color than a successful one's.
+  const bg = (i: number, sel: string) => rowAt(page, i).locator(sel).evaluate((el) => getComputedStyle(el).backgroundColor);
+  for (const sel of [".exl-dot", ".exl-status"]) {
+    const failed = await bg(1, sel);
+    expect(failed).not.toBe(await bg(0, sel));
     expect(failed).not.toBe("rgba(0, 0, 0, 0)");
+  }
 
-    // Errors: 4xx and 5xx only, in the URL and the legend's quick filter agrees.
-    await status.getByRole("button", { name: "Errors" }).click();
-    await page.waitForURL((u) => u.searchParams.get("status") === "4xx,5xx");
+  // Warning and Error together: 4xx and 5xx only, in the URL, and the side panel agrees.
+  await level(/^Warning/).click();
+  await level(/^Error/).click();
+  await expectConditions(page, ["level:eq:warning", "level:eq:error"]);
+  await expect(bodyRows(page)).toHaveCount(2);
+  await expect(level(/^Error/)).toHaveAttribute("aria-pressed", "true");
+  await expect(level(/^Success/)).toHaveAttribute("aria-pressed", "false");
+  const box = (name: RegExp) => facets(page).getByRole("checkbox", { name });
+  await expect(box(/^warning/i)).toBeChecked();
+  await expect(box(/^error/i)).toBeChecked();
+  await expect(box(/^success/i)).not.toBeChecked();
+  // Error alone narrows to the server error.
+  await level(/^Warning/).click();
+  await expectConditions(page, ["level:eq:error"]);
+  await expect(bodyRows(page)).toHaveCount(1);
+  await expect(cell(page, 0, "status")).toHaveText("502");
+  // One code is part of its level.
+  await page.goto(`${PAGE}?status=404`);
+  await expect(bodyRows(page)).toHaveCount(1);
+  await expectConditions(page, ["status:eq:404"]);
+  await expect(box(/^warning/i)).toBeChecked({ indeterminate: true });
+  // Its level clears it.
+  await level(/^Warning/).click();
+  await expectConditions(page, []);
+  await expect(bodyRows(page)).toHaveCount(4);
+
+  // A whole condition can be typed at once.
+  await bar(page).fill("consumer:c_acme");
+  await bar(page).press("Enter");
+  await expectConditions(page, ["consumer:eq:c_acme"]);
+  await expect(bar(page)).toHaveValue("");
+  await expect(bodyRows(page)).toHaveCount(2);
+
+  // Environment applies at once.
+  await page.keyboard.press("Escape");
+  await scope.getByRole("button", { name: "Environment: All environments" }).click();
+  await page.getByRole("dialog", { name: "Environments" }).getByRole("checkbox", { name: /staging/ }).click();
+  await expectConditions(page, ["consumer:eq:c_acme", "env:eq:staging"]);
+  await expect(bodyRows(page)).toHaveCount(1);
+
+  for (const theme of ["light", "dark"] as const) {
+    await page.evaluate((t) => localStorage.setItem("theme", t), theme);
+    await page.goto(`${PAGE}?status=4xx,5xx`);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await expect(bodyRows(page)).toHaveCount(2);
-    await expect(status.getByRole("button", { name: "Errors" })).toHaveAttribute("aria-pressed", "true");
-    await expect(status.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
-    await expect(page.locator(".ex-tl__quick[aria-current=true]")).toContainText("All errors");
-    // 5xx narrows to the server error.
-    await status.getByRole("button", { name: "5xx" }).click();
-    await page.waitForURL((u) => u.searchParams.get("status") === "5xx");
-    await expect(bodyRows(page)).toHaveCount(1);
-    await expect(rowAt(page, 0).getByRole("gridcell").nth(5)).toHaveText("502");
-    // A code typed under More filters is no segment, and counts on the More filters button.
-    await page.goto(`${PAGE}?status=404`);
-    await expect(bodyRows(page)).toHaveCount(1);
-    await expect(status.getByRole("button", { pressed: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "More filters (1)" })).toBeVisible();
-    // All clears it.
-    await status.getByRole("button", { name: "All" }).click();
-    await page.waitForURL((u) => !u.searchParams.has("status"));
-    await expect(bodyRows(page)).toHaveCount(3);
-
-    // Search picks a consumer by name.
-    const search = page.getByRole("combobox", { name: "Search" });
-    await search.focus();
-    await search.pressSequentially("acme");
-    await expect(page.getByRole("listbox", { name: "Search suggestions" }).getByRole("option")).toHaveText(["ConsumerAcme Corpc_acme"]);
-    await search.press("ArrowDown");
-    await search.press("Enter");
-    await page.waitForURL((u) => u.searchParams.get("consumer_id") === "c_acme" && !u.searchParams.has("path"));
-    await expect(search).toHaveValue("");
-    await expect(bodyRows(page)).toHaveCount(1);
-
-    // Environment applies at once.
-    await page.getByLabel("Environment", { exact: true }).selectOption("staging");
-    await page.waitForURL((u) => u.searchParams.get("env") === "staging");
-
-    for (const theme of ["light", "dark"] as const) {
-      await page.evaluate((t) => localStorage.setItem("theme", t), theme);
-      await page.goto(`${PAGE}?status=4xx,5xx`);
-      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      await expect(bodyRows(page)).toHaveCount(2);
-      const a11y = await new AxeBuilder({ page }).include(".ex").analyze();
-      expect(a11y.violations).toEqual([]);
-    }
-  } finally {
-    await post("/__fake/consumers", { project: "shop", consumers: [] });
+    const a11y = await new AxeBuilder({ page }).include(".exr").include(".exf").analyze();
+    expect(a11y.violations).toEqual([]);
   }
 });
 
 test("says so when no request matches the filters, with a way to clear them", async ({ page }) => {
   await seed(ROWS);
   await signIn(page, `${PAGE}?path=%2Fnowhere`);
-  const status = page.getByRole("status").filter({ hasText: "No requests in the last 1 hour match these filters." });
+  const status = page.getByRole("status").filter({ hasText: "No requests match these filters" });
   await expect(status).toBeVisible();
-  await status.getByRole("link", { name: "Clear all filters" }).click();
+  await expect(status).toContainText("In the last 24 hours.");
+  await status.getByRole("button", { name: "Clear filters" }).click();
   await page.waitForURL((u) => u.search === "");
   await expect(bodyRows(page)).toHaveCount(3);
 });
@@ -497,44 +566,48 @@ test("filters by app, names each row's app and keeps the app in the URL", async 
   await signIn(page);
 
   // The App column names the app (never its id); with two environments the Env column shows too.
-  await expect(grid(page).getByRole("columnheader")).toHaveText(["Time (UTC)", "App", "Env", "Method", "Path", "Status", "Latency", "Consumer", "Size"]);
+  await expect(grid(page).getByRole("columnheader")).toHaveText(["Status class", "Time (UTC)", "Status", "Method", "Endpoint", "App", "Env", "Latency", "Consumer", "Size"]);
   await expect(bodyRows(page)).toHaveCount(3);
-  await expect(rowAt(page, 0).getByRole("gridcell").nth(1)).toHaveText("Shop");
-  await expect(rowAt(page, 1).getByRole("gridcell").nth(1)).toHaveText("Billing");
-  await expect(rowAt(page, 1).getByRole("gridcell").nth(2)).toHaveText("staging");
+  await expect(cell(page, 0, "app")).toHaveText("Shop");
+  await expect(cell(page, 1, "app")).toHaveText("Billing");
+  await expect(cell(page, 1, "env")).toHaveText("staging");
   // An app the project no longer lists is a dash, not an id.
-  await expect(rowAt(page, 2).getByRole("gridcell").nth(1)).toHaveText("–");
+  await expect(cell(page, 2, "app")).toHaveText("–");
   await expect(grid(page)).not.toContainText(BILLING);
 
-  // The picker lists the project's apps and applies at once.
-  // The App picker is in view, no need to open More filters (#985).
-  const picker = page.getByLabel("App", { exact: true });
-  await expect(picker.locator("option")).toHaveText(["All apps", "Shop", "Billing"]);
-  await picker.selectOption({ label: "Billing" });
-  await page.waitForURL((u) => u.searchParams.get("app") === BILLING);
+  // The App select lists the apps of the project's requests and applies at once, without opening the filters (#985).
+  const scope = page.getByRole("group", { name: "Scope" });
+  await scope.getByRole("button", { name: "App: All apps" }).click();
+  const picker = page.getByRole("dialog", { name: "Apps" });
+  await expect(picker.locator(".exs-name")).toHaveText(["Unknown app 00000000", "Shop", "Billing"]);
+  await picker.getByRole("checkbox", { name: /Billing/ }).click();
+  await expectConditions(page, [`app:eq:${BILLING}`]);
   await expect(bodyRows(page)).toHaveCount(1);
-  await expect(rowAt(page, 0).getByRole("gridcell").nth(4)).toHaveText("/invoices");
-  const chips = page.getByRole("list", { name: "Active filters" });
-  await expect(chips.getByRole("listitem").filter({ hasNot: page.getByRole("button", { name: "Clear all" }) })).toHaveText(["App Billing"]);
+  await expect(cell(page, 0, "path")).toHaveText("/invoices");
+  await expect(pills(page)).toHaveText(["Last 24 hours", "App=Billing"]);
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
 
   // The request drawer names the app too.
   await rowAt(page, 0).click();
-  await expect(page.getByRole("dialog").locator(".rd-dl")).toContainText("AppBilling");
+  const drawer = page.getByRole("dialog", { name: "Request details" });
+  await expect(drawer.getByRole("complementary", { name: "Request facts" })).toContainText("AppBilling");
   await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
 
   // The URL round-trips the filter: a fresh load of the link reproduces it.
+  await expect.poll(() => new URL(page.url()).searchParams.has("id")).toBe(false);
   const link = page.url();
   await page.goto(link);
   await expect(bodyRows(page)).toHaveCount(1);
-  await expect(chips.getByRole("listitem").filter({ hasNot: page.getByRole("button", { name: "Clear all" }) })).toHaveText(["App Billing"]);
-  await expect(page.getByRole("button", { name: "More filters", exact: true })).toBeVisible();
-  await expect(page.getByLabel("App", { exact: true })).toHaveValue(BILLING);
+  await expect(pills(page)).toHaveText(["Last 24 hours", "App=Billing"]);
+  await expect(scope.getByRole("button", { name: "App: Billing" })).toBeVisible();
 
-  // Removing the chip shows every app again.
-  await chips.getByRole("button", { name: "Remove filter: App Billing" }).click();
-  await page.waitForURL((u) => !u.searchParams.has("app"));
+  // Removing the pill shows every app again.
+  await page.getByRole("button", { name: "Remove filter: App is Billing" }).click();
+  await expectConditions(page, []);
   await expect(bodyRows(page)).toHaveCount(3);
 
-  const a11y = await new AxeBuilder({ page }).include(".ex").analyze();
+  const a11y = await new AxeBuilder({ page }).include(".exr").include(".exf").analyze();
   expect(a11y.violations).toEqual([]);
 });
