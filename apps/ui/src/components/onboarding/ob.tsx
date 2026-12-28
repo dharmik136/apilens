@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/logo";
-import { LINKS, extLink } from "@/lib/links";
+import { authLinks, extLink } from "@/lib/links";
 import { emailInitials } from "@/lib/remembered-account";
 import { SetupBar } from "@/components/shell/top-bar";
 import type { User } from "@/lib/identity";
@@ -71,19 +71,23 @@ export interface ObProps {
   user?: Pick<User, "name" | "email">;
 }
 
-/** The auth top bar: the logo on the left, the four public links on the right. */
+/** The auth top bar: the logo on the left, the links this install has set on the right. */
 function AuthNav() {
+  const links = authLinks();
   return (
     <header className="sx-nav">
       <a className="sx-logo" href="/" aria-label="APILens">
         <Logo height={28} />
       </a>
-      <nav className="sx-links" aria-label="APILens">
-        <a {...extLink(LINKS.terms)}>Terms</a>
-        <a {...extLink(LINKS.privacy)}>Privacy</a>
-        <a {...extLink(LINKS.help)}>Support</a>
-        <a {...extLink(LINKS.contact)}>Contact</a>
-      </nav>
+      {links.length ? (
+        <nav className="sx-links" aria-label="APILens">
+          {links.map((l) => (
+            <a key={l.label} {...extLink(l.href)}>
+              {l.label}
+            </a>
+          ))}
+        </nav>
+      ) : null}
     </header>
   );
 }

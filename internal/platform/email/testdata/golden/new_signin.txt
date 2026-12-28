@@ -23,4 +23,4 @@ Review sessions: https://app.example.com/settings/sessions
 --
 You're getting this because of a sign-in to your APILens account from a new device.
 Security settings: https://app.example.com/settings/security
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

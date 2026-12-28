@@ -20,4 +20,4 @@ Was it you? Wait. We'll email you again when you can finish.
 
 --
 You're getting this because of an account recovery request for your APILens account.
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

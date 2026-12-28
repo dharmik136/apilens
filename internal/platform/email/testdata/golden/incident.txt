@@ -22,4 +22,4 @@ Open INC-42: https://app.example.com/project/payments-api/incidents/42
 You're getting this because incidents in payments-api notify this address.
 Incident settings: https://app.example.com/project/payments-api/settings/alerts
 Stop these emails: https://app.example.com/unsubscribe/uns_8Hq1zR
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

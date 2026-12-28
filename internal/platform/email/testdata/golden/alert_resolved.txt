@@ -20,4 +20,4 @@ View incident: https://app.example.com/project/payments-api/incidents?event=0b9c
 You're getting this because you're on the “Checkout <errors>” alert rule in payments-api.
 Edit this rule: https://app.example.com/project/payments-api/incidents/rules/6f1c2a9e-0d4b-4f53-9a1e-2b7c8d9e0f11
 Stop these emails: https://app.example.com/unsubscribe/uns_5Jk2pQ
-APILens · API observability for teams · apilens.ai
+APILens · API observability for teams

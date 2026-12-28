@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   type PasskeyResult,
   conditionalMediationAvailable,
@@ -12,7 +12,7 @@ import {
   passkeysSupported,
   signInWithPasskey,
 } from "@/lib/auth/passkeys";
-import { LINKS, extLink } from "@/lib/links";
+import { agreementLinks, extLink } from "@/lib/links";
 import { rateLimitMessage, startEmail, startProblem } from "@/lib/email-start";
 import { useRetryAfter } from "@/lib/retry-after";
 import { entryEmailError, entryTypo, isEntryEmail } from "@/lib/entry-email";
@@ -136,6 +136,7 @@ export function SignIn({
   // The chooser (76:134, E1) while the device remembers an account and nobody asked for the field.
   const chooser = accounts.length > 0 && !useField;
   const signup = mode === "signup";
+  const agreement = agreementLinks();
   const emailErr = chooser ? null : entryEmailError(email, touched);
   const accountExists = signup && existing !== null && sameAddress(existing, email);
   const bad = emailErr !== null || accountExists;
@@ -611,10 +612,18 @@ export function SignIn({
         )
       }
       below={
-        signup ? (
+        signup && agreement.length ? (
           <>
-            By continuing you agree to the <a className="cp-link" {...extLink(LINKS.terms)}>Terms</a> and{" "}
-            <a className="cp-link" {...extLink(LINKS.privacy)}>Privacy Policy</a>.
+            By continuing you agree to the{" "}
+            {agreement.map((l, i) => (
+              <Fragment key={l.label}>
+                {i ? " and " : null}
+                <a className="cp-link" {...extLink(l.href)}>
+                  {l.label}
+                </a>
+              </Fragment>
+            ))}
+            .
           </>
         ) : undefined
       }
