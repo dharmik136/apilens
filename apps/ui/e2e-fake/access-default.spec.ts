@@ -38,8 +38,11 @@ const change = (page: Page) => card(page).getByRole("button", { name: "Change de
 
 /** Opens the choices with Change unless they are already open. */
 async function open(page: Page) {
+  const radios = card(page).getByRole("radio");
+  // The card can still be streaming in after a load: wait for it before asking which of the two it shows.
+  await expect(change(page).or(radios.first())).toBeVisible();
   if (await change(page).isVisible()) await change(page).click();
-  await expect(card(page).getByRole("radio")).toHaveCount(3);
+  await expect(radios).toHaveCount(3);
 }
 
 async function pick(page: Page, name: RegExp) {
