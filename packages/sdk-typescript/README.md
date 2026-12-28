@@ -580,7 +580,12 @@ adoption and the issues it introduced. No extra call is needed.
 Set the release in code, or leave it empty and let the SDK find it:
 
 ```ts
-new ApiLensClient({ apiKey: "...", release: "2026.12.14", commit: "4f2a9c1" });
+new ApiLensClient({
+  apiKey: "...",
+  baseUrl: "https://ingest.example.com/v1",
+  release: "2026.12.14",
+  commit: "4f2a9c1",
+});
 ```
 
 ### Release detection

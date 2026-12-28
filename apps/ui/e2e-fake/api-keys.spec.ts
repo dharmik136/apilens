@@ -150,7 +150,9 @@ test("creates a key and shows it once with copy", async ({ page, context }) => {
   const raw = await field.inputValue();
   expect(raw).toMatch(/^apl_live_[A-Za-z0-9_-]{20,}$/);
   await expect(dialog(page)).toContainText("Ingest, Read · Can create apps · expires");
-  // The environment to copy names the app with a placeholder and says the app appears on its own.
+  // The environment to copy has this install's ingest URL (APILENS_PUBLIC_INGEST_URL in
+  // playwright.fake.config.ts), names the app with a placeholder and says the app appears on its own.
+  await expect(dialog(page).locator("pre.ak-snippet")).toContainText("export APILENS_BASE_URL=http://localhost:8080/v1");
   await expect(dialog(page).locator("pre.ak-snippet")).toHaveText(new RegExp("APILENS_APP_ID=your-service-name$"));
   await expect(dialog(page)).toContainText("The app appears in Apps automatically when its first data arrives");
   await page.keyboard.press("Escape");

@@ -51,6 +51,7 @@ import {
   withRotated,
 } from "./api-keys";
 import type { ApiKey } from "./identity";
+import { INGEST_URL_PLACEHOLDER } from "./install";
 import { pageRedirect, parsePage, slicePage } from "./pagination";
 
 const NOW = Date.parse("2026-11-04T12:00:00Z");
@@ -285,16 +286,23 @@ describe("checkAppIds", () => {
 
 describe("revealSnippet", () => {
   const slugs = new Map([[A2, "orders"]]);
+  const ingest = "https://ingest.example.com";
 
-  it("shows the key and a placeholder app name to replace", () => {
-    expect(revealSnippet("apl_live_x", { canCreateApps: true, appIds: null }, slugs)).toBe(`export APILENS_API_KEY=apl_live_x\nexport APILENS_APP_ID=${APP_NAME_PLACEHOLDER}`);
+  it("shows the key, the install's ingest URL and a placeholder app name to replace", () => {
+    expect(revealSnippet("apl_live_x", { canCreateApps: true, appIds: null }, slugs, ingest)).toBe(
+      `export APILENS_API_KEY=apl_live_x\nexport APILENS_BASE_URL=https://ingest.example.com/v1\nexport APILENS_APP_ID=${APP_NAME_PLACEHOLDER}`,
+    );
     expect(revealAppHint({ canCreateApps: true, appIds: null })).toContain("The app appears in Apps automatically");
   });
 
   it("names an allowed app for a key limited to apps", () => {
-    expect(revealSnippet("k", { canCreateApps: false, appIds: [A2] }, slugs)).toBe("export APILENS_API_KEY=k\nexport APILENS_APP_ID=orders");
+    expect(revealSnippet("k", { canCreateApps: false, appIds: [A2] }, slugs, ingest)).toBe("export APILENS_API_KEY=k\nexport APILENS_BASE_URL=https://ingest.example.com/v1\nexport APILENS_APP_ID=orders");
     expect(revealAppHint({ canCreateApps: false, appIds: [A2] })).toContain("any other app name is rejected");
     expect(revealAppHint({ canCreateApps: false, appIds: null })).toContain("doesn’t create apps");
+  });
+
+  it("shows an address to replace, never leaves it out, when the ingest URL is not set", () => {
+    expect(revealSnippet("k", { canCreateApps: true, appIds: null }, slugs, "")).toContain(`export APILENS_BASE_URL=${INGEST_URL_PLACEHOLDER}/v1`);
   });
 });
 

@@ -443,7 +443,12 @@ adoption and the issues it introduced. No extra call is needed.
 Set the release in code (or `apilens.release` in Spring Boot), or leave it empty and let the SDK find it:
 
 ```java
-ApiLensConfig.builder().apiKey("...").release("2026.12.14").commit("4f2a9c1").build();
+ApiLensConfig.builder()
+    .apiKey("...")
+    .baseUrl("https://ingest.example.com/v1")
+    .release("2026.12.14")
+    .commit("4f2a9c1")
+    .build();
 ```
 
 ### Release detection

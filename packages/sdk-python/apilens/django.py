@@ -186,7 +186,8 @@ def _get_client_from_settings() -> ApiLensClient:
 class ApiLensDjangoMiddleware:
     """Django middleware for DRF + Django Ninja.
 
-    **Setup** — add to ``MIDDLEWARE`` and set the API key (``APILENS_APP_ID`` is optional)::
+    **Setup** — add to ``MIDDLEWARE`` and set the API key and ingest URL
+    (``APILENS_APP_ID`` is optional)::
 
         # settings.py
         MIDDLEWARE = [
@@ -194,6 +195,7 @@ class ApiLensDjangoMiddleware:
             "apilens.django.ApiLensDjangoMiddleware",
         ]
         APILENS_API_KEY = "apilens_xxx"   # project-level key from the dashboard
+        APILENS_BASE_URL = "https://ingest.example.com/v1"  # your ingest URL
         APILENS_APP_ID  = "my-django-app" # optional app name (else env APILENS_APP_ID /
                                           # OTEL_SERVICE_NAME, else the default app)
 
