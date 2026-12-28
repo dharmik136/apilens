@@ -164,6 +164,9 @@ public class ApiLensClient implements AutoCloseable {
 
   private volatile ScheduledExecutorService executor;
 
+  /** Whether this process already warned that no ingest address is set; reset in tests. */
+  static final AtomicBoolean NO_BASE_URL_WARNED = new AtomicBoolean();
+
   // ---- heartbeat / metadata state ----
   /** (base URL, app, environment) of every metadata report this process started. */
   private static final Set<String> METADATA_REPORTED = ConcurrentHashMap.newKeySet();
@@ -210,6 +213,11 @@ public class ApiLensClient implements AutoCloseable {
     // appId is optional (see ApiLensConfig#appId); say once which app the data goes to.
     LOGGER.info(config.describeAppChoice());
     URI.create(config.baseUrl());
+    if (config.missingBaseUrl() && NO_BASE_URL_WARNED.compareAndSet(false, true)) {
+      LOGGER.warning("API Lens has no ingest address, so it sends nothing. Set baseUrl "
+          + "(apilens.base-url in Spring, or the APILENS_BASE_URL environment variable) to your "
+          + "ingest URL, e.g. https://ingest.example.com/v1.");
+    }
 
     for (String reason : DROP_REASONS) {
       drops.put(reason, new AtomicLong());
@@ -837,7 +845,7 @@ public class ApiLensClient implements AutoCloseable {
    */
   @SuppressWarnings("unchecked")
   public boolean sendMetadata(Map<String, Object> payload) {
-    if (payload == null) {
+    if (payload == null || config.baseUrl().isEmpty()) {
       return false;
     }
     Map<String, Object> body = (Map<String, Object>) stripApiKeyFields(payload);

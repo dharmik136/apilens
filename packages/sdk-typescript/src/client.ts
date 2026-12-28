@@ -8,7 +8,7 @@ import {
   toNumber,
 } from "./utils.js";
 import { detectCommit, detectRelease } from "./release.js";
-import { resolveConfig } from "./env.js";
+import { loadEnvConfig, resolveConfig } from "./env.js";
 import { shared } from "./shared.js";
 import { exceptionContent, markReported, truncateHeadTail } from "./exception.js";
 import { installConsoleCapture, normalizeCaptureLogs, quietLogger, registerLogClient } from "./logs.js";
@@ -749,6 +749,20 @@ function normalizeRecord(
   };
 }
 
+// One warning per process, whichever entry points are loaded.
+const noBaseUrl = shared("noBaseUrl", () => ({ warned: false }));
+
+function warnNoBaseUrl(logger: Logger): void {
+  if (noBaseUrl.warned) {
+    return;
+  }
+  noBaseUrl.warned = true;
+  logger.warn?.(
+    "API Lens has no ingest address, so it sends nothing. Set baseUrl (or the APILENS_BASE_URL "
+    + "environment variable) to your ingest URL, e.g. https://ingest.example.com/v1.",
+  );
+}
+
 // The live client, shared by every entry point.
 const live = shared<{ client?: ApiLensClient }>("client", () => ({}));
 
@@ -844,14 +858,14 @@ class ApiLensClient {
     const app = resolveAppId(config.appId || config.app_id);
     // Explicit option > APILENS_* env var > default.
     config = resolveConfig(config);
+    // No default: without an address the client is off (see warnNoBaseUrl).
+    const baseUrl = String(config.baseUrl || config.base_url || loadEnvConfig().baseUrl || "").trim();
 
     this.config = {
       apiKey: String(config.apiKey || config.api_key || "").trim(),
       projectSlug: String(config.projectSlug || config.project_slug || "").trim(),
       appId: app.appId,
-      baseUrl: String(
-        config.baseUrl || config.base_url || "https://ingest.apilens.ai/v1",
-      ),
+      baseUrl,
       ingestPath: String(config.ingestPath || config.ingest_path || "requests"),
       tracesPath: String(config.tracesPath || "traces"),
       logsPath: String(config.logsPath || "logs"),
@@ -903,7 +917,7 @@ class ApiLensClient {
         toNonNegativeInt(config.retryBackoffMaxMs, 5000),
         1,
       ),
-      enabled: config.enabled !== false,
+      enabled: config.enabled !== false && baseUrl !== "",
       userAgent: String(config.userAgent || `apilens-js-sdk/${SDK_VERSION}`),
       fetchImpl: resolveFetch(config.fetchImpl),
       // Marked as the SDK's own, so app log capture never ships it.
@@ -913,6 +927,9 @@ class ApiLensClient {
 
     if (!isNonEmptyString(this.config.apiKey)) {
       throw new Error("apiKey is required");
+    }
+    if (config.enabled !== false && !baseUrl) {
+      warnNoBaseUrl(this.config.logger);
     }
     // projectSlug is optional: the API key is project-level, so the server
     // derives the project from the key. appId (optional) selects which app.
@@ -938,7 +955,7 @@ class ApiLensClient {
     });
 
     ApiLensClient.instance = this;
-    if (this.config.captureConsole && this.config.captureLogs !== "off") {
+    if (baseUrl && this.config.captureConsole && this.config.captureLogs !== "off") {
       installConsoleCapture();
     }
 
@@ -1533,7 +1550,8 @@ class ApiLensClient {
   }
 
   private heartbeatsEnabled(): boolean {
-    return this.config.sendHeartbeat && envFlagEnabled(ENV_SEND_HEARTBEAT);
+    return this.config.baseUrl !== "" && this.config.sendHeartbeat
+      && envFlagEnabled(ENV_SEND_HEARTBEAT);
   }
 
   /**
@@ -1793,6 +1811,9 @@ class ApiLensClient {
    * network errors like a batch; never throws.
    */
   public async sendMetadata(payload: Record<string, unknown>): Promise<boolean> {
+    if (!this.config.baseUrl) {
+      return false;
+    }
     let encoded: EncodedBody;
     try {
       encoded = await this.encodeBody(JSON.stringify(stripApiKeyFields(payload)));

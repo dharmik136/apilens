@@ -38,7 +38,7 @@ from apilens import ApiLensClient, ApiLensConfig
 from apilens.starlette import instrument_app
 
 app = Starlette(routes=[...])
-client = ApiLensClient(ApiLensConfig(api_key=os.environ["APILENS_API_KEY"]))
+client = ApiLensClient(ApiLensConfig(api_key=os.environ["APILENS_API_KEY"], base_url="https://ingest.example.com/v1"))
 instrument_app(app, client, app_id="search-api")
 ```
 
@@ -106,6 +106,7 @@ Any option in the [environment variable list](/sdk-reference/python-configuratio
 
 ```bash
 APILENS_API_KEY=apilens_...          # project key, from your secret store
+APILENS_BASE_URL=https://ingest.example.com/v1   # your ingest URL
 APILENS_APP_ID=search-api
 APILENS_ENVIRONMENT=production
 APILENS_CAPTURE_PROFILE=metadata     # metadata | redacted | full

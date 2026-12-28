@@ -418,6 +418,29 @@ jobs:
       - name: Test against a fake ingest
         run: packages/action-release/test/release_test.sh
 
+  no-default-ingest:
+    name: No built-in ingest address
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # An SDK, page or doc that names a hosted ingest sends an install's API key and
+      # telemetry there. The address always comes from the install's own settings.
+      - name: No file names the upstream ingest host
+        run: |
+          status=0
+          git grep -nIiE 'ingest[.]apilens[.]ai' || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "::error::These lines name the upstream ingest host. Use ingest.example.com in examples and no default in code."
+            exit 1
+          fi
+          # git grep exits 1 for "no match"; anything else means the check itself failed.
+          [ "$status" -eq 1 ]
+
   helm:
     name: Helm chart (lint, template)
     needs: changes
@@ -628,6 +651,7 @@ jobs:
       - sdk-browser
       - sdk-java
       - action-release
+      - no-default-ingest
       - helm
       - installer
       - e2e

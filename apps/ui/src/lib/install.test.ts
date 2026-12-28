@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   APP_NAME_COMMENT,
+  INGEST_URL_MISSING,
+  INGEST_URL_PLACEHOLDER,
   KEY_PLACEHOLDER,
   type Posture,
   appIdFor,
@@ -21,6 +23,14 @@ describe("ingest URLs", () => {
   it("adds the SDK path to APILENS_PUBLIC_INGEST_URL", () => {
     expect(sdkBaseUrl("http://localhost:8080")).toBe("http://localhost:8080/v1");
     expect(sdkBaseUrl("https://ingest.example.com/")).toBe("https://ingest.example.com/v1");
+  });
+
+  it("shows a placeholder that never resolves when the address is unknown", () => {
+    expect(sdkBaseUrl("")).toBe(`${INGEST_URL_PLACEHOLDER}/v1`);
+    expect(new URL(INGEST_URL_PLACEHOLDER).hostname).toMatch(/\.invalid$/);
+    for (const language of ["python", "node", "java"]) expect(code(language, { ingestUrl: "" }), language).toContain(`${INGEST_URL_PLACEHOLDER}/v1`);
+    expect(INGEST_URL_MISSING).toContain(INGEST_URL_PLACEHOLDER);
+    expect(INGEST_URL_MISSING).toContain("APILENS_PUBLIC_INGEST_URL");
   });
 
   it("uses the project slug as the app id", () => {

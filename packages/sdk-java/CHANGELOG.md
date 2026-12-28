@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Changed: there is no default ingest address. Set `apilens.base-url`,
+  `ApiLensConfig.builder().baseUrl(...)` or `APILENS_BASE_URL` to your ingest
+  URL. Without one the SDK sends nothing, starts no thread and logs one
+  warning. Apps that set an address are not affected.
 - Application logs (ADR 0025). `apilens.capture-logs` (env
   `APILENS_CAPTURE_LOGS`) now takes a level, the same as the Python and JS
   SDKs: `errors` (the default), `warning`, `info` or `debug`; `off` still

@@ -27,9 +27,18 @@ export function appIdFor(projectSlug: string): string {
   return projectSlug;
 }
 
+/**
+ * What the snippets show when `APILENS_PUBLIC_INGEST_URL` is not set. `.invalid` is reserved
+ * (RFC 2606) and never resolves, so a snippet pasted unchanged sends its key nowhere.
+ */
+export const INGEST_URL_PLACEHOLDER = "https://your-ingest-host.invalid";
+
+/** Shown next to the snippets while {@link INGEST_URL_PLACEHOLDER} stands in for the address. */
+export const INGEST_URL_MISSING = `This install’s ingest URL isn’t set. Replace ${INGEST_URL_PLACEHOLDER} in the code with the address your apps can reach it at. To fill it in for everyone, set APILENS_PUBLIC_INGEST_URL on the web service.`;
+
 /** Where the SDKs send requests: the edge's `/v1` (the v1 wire format). */
 export function sdkBaseUrl(ingestUrl: string): string {
-  return `${ingestUrl.replace(/\/+$/, "")}/v1`;
+  return `${(ingestUrl || INGEST_URL_PLACEHOLDER).replace(/\/+$/, "")}/v1`;
 }
 
 export interface Snippet {
@@ -44,7 +53,7 @@ export interface SnippetInput {
   /** The raw key while it is known; undefined renders {@link KEY_PLACEHOLDER}. */
   apiKey?: string;
   appId: string;
-  /** `APILENS_PUBLIC_INGEST_URL`, no trailing slash. */
+  /** `APILENS_PUBLIC_INGEST_URL`, no trailing slash; empty renders {@link INGEST_URL_PLACEHOLDER}. */
   ingestUrl: string;
   /** The SDK's capture profile; undefined renders {@link DEFAULT_POSTURE}. */
   posture?: Posture;

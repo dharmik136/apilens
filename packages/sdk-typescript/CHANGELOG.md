@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Changed: there is no default ingest address. Set `baseUrl` or
+  `APILENS_BASE_URL` to your ingest URL. Without one the SDK sends nothing,
+  starts no timer and logs one warning. Apps that set an address are not
+  affected.
 - Fixed: `captureException`, `currentTraceId()` and the other helpers
   imported from `apilens-js-sdk` did nothing next to an adapter imported from
   `apilens-js-sdk/express` (or `/fastify`, `/koa`, ...): every entry point

@@ -12,7 +12,7 @@ This page is the contract the Python, TypeScript and Java SDKs implement.
 
 ## Request
 
-`POST https://ingest.apilens.ai/v1/heartbeat` with the project API key in `X-API-Key` (scope `ingest`). The body is JSON and may be gzip or zstd encoded, like every ingest endpoint. It must not hold an `api_key` field at any depth; such a body is refused with `422`.
+`POST https://ingest.example.com/v1/heartbeat` with the project API key in `X-API-Key` (scope `ingest`). The body is JSON and may be gzip or zstd encoded, like every ingest endpoint. It must not hold an `api_key` field at any depth; such a body is refused with `422`.
 
 ```json
 {

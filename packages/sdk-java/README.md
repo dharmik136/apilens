@@ -8,6 +8,7 @@ it to your dashboard from a background thread that never blocks your request pat
 ```properties
 # application.properties of a Spring Boot app with apilens-java-sdk on the classpath
 apilens.api-key=${APILENS_API_KEY}
+apilens.base-url=https://ingest.example.com/v1
 apilens.app-id=orders-api
 ```
 
@@ -72,8 +73,9 @@ Spring WebFlux and Micrometer are picked up when your app already has them.
 | `appId` | *Optional.* Name of the app (service) you're instrumenting, e.g. `"orders-api"` or `"Orders API"` — the server normalizes it to a slug and creates apps it hasn't seen. Falls back to env `APILENS_APP_ID`, then `OTEL_SERVICE_NAME`; with none set, data goes to the project's default app. The choice is logged once at INFO, e.g. `APILens: app "orders-api" (from APILENS_APP_ID)`. | Any name you choose, or the app's page in the dashboard. |
 
 `projectSlug` is **optional** — you only pass it if you want the SDK to assert
-the key belongs to a specific project. `baseUrl` defaults to
-`https://ingest.apilens.ai/v1`.
+the key belongs to a specific project. `baseUrl`
+(or `apilens.base-url` or `APILENS_BASE_URL`) is your ingest URL. It has **no default**: without it the
+SDK sends nothing and logs one warning.
 
 > Keep the API key out of source. Read it from the environment (`APILENS_API_KEY`)
 > or your secrets manager.
@@ -84,6 +86,7 @@ the key belongs to a specific project. `baseUrl` defaults to
 
 ```properties
 apilens.api-key=${APILENS_API_KEY}
+apilens.base-url=https://ingest.example.com/v1
 apilens.app-id=orders-api
 apilens.capture-profile=metadata   # metadata | redacted | full
 ```
@@ -481,7 +484,7 @@ auto-configuration.
 |-------|---------|-------------|
 | `apiKey` | — (required) | Project-level API key. |
 | `projectSlug` | `""` | Optional. If set, the server validates the key belongs to it. |
-| `baseUrl` | `https://ingest.apilens.ai/v1` | Ingest endpoint. |
+| `baseUrl` | — | Your ingest URL. No default: nothing is sent without it. Also `APILENS_BASE_URL`. |
 | `environment` | `"production"` | Environment label (lower-cased). |
 | `batchSize` | `200` | Records per POST (also the flush trigger). Backend max is 1000. |
 | `maxBatchBytes` | `4 * 1024 * 1024` | Byte cap on one POST's JSON body (uncompressed). A batch is cut at `batchSize` records or `maxBatchBytes`, whichever comes first. Minimum 1 KB; keep it under the ingest edge's 16 MB limit. See [reliability](#reliability--performance). |
@@ -760,7 +763,7 @@ variable overrides `application.properties`.
 | `APILENS_APP_ID` | `appId` | string | `OTEL_SERVICE_NAME`, else `""` (default app) |
 | `APILENS_PROJECT_SLUG` | `projectSlug` | string | `""` |
 | `APILENS_ENVIRONMENT` | `environment` | string | `"production"` |
-| `APILENS_BASE_URL` | `baseUrl` | string | `https://ingest.apilens.ai/v1` |
+| `APILENS_BASE_URL` | `baseUrl` | string | — (nothing is sent without it) |
 | `APILENS_ENABLED` | `enabled` | bool | `true` |
 | `APILENS_CAPTURE_PROFILE` | `captureProfile` | `metadata`, `redacted` or `full` | none (= `full`) |
 | `APILENS_CAPTURE_HEADERS` | `captureHeaders` | bool | `true` |
@@ -824,7 +827,7 @@ description and default.
 | `apilens.api-key` | required | Project API key; auto-configuration is enabled only when it is set. |
 | `apilens.app-id` | empty | App name (optional; falls back to `APILENS_APP_ID`, then `OTEL_SERVICE_NAME`, then the project's default app). |
 | `apilens.project-slug` | empty | Optional project assertion. |
-| `apilens.base-url` | `https://ingest.apilens.ai/v1` | Ingest endpoint. |
+| `apilens.base-url` | — | Your ingest URL. No default: nothing is sent without it. |
 | `apilens.ingest-path` / `apilens.spans-path` / `apilens.logs-path` | `requests` / `traces` / `logs` | Paths under the base URL. |
 | `apilens.environment` | `production` | Environment label (lower-cased). |
 | `apilens.release` / `apilens.commit` | detected | Fall back to `APILENS_RELEASE` / `APILENS_COMMIT`, then the commit SHA your CI or platform sets. See [Release detection](#release-detection). |
@@ -894,6 +897,7 @@ import ai.apilens.RequestRecord;
 
 try (var client = new ApiLensClient(ApiLensConfig.builder()
     .apiKey(System.getenv("APILENS_API_KEY"))
+    .baseUrl("https://ingest.example.com/v1")
     .appId("orders-api")
     .build())) {
   client.capture(RequestRecord.builder()
@@ -1191,8 +1195,7 @@ Without auto-configuration, pass the callbacks to
 
 ### Network requirements
 
-The SDK only makes outbound HTTPS requests to `baseUrl`
-(`https://ingest.apilens.ai/v1` by default): `POST /requests`, `/traces`,
+The SDK only makes outbound HTTPS requests to `baseUrl`: `POST /requests`, `/traces`,
 `/logs`, `/heartbeat` and `/metadata`, authenticated with the `X-API-Key`
 header. Allow egress to that host on port 443. A custom CA (for a
 TLS-intercepting proxy) goes in `caBundlePath`.
@@ -1205,7 +1208,7 @@ TLS-intercepting proxy) goes in `caBundlePath`.
 1. Confirm `apilens.api-key` is set (the auto-configuration is skipped without
    it) and belongs to the expected project.
 2. Check which app the data goes to: the startup log line `APILens: app ...`.
-3. Confirm `apilens.base-url` is correct (default `https://ingest.apilens.ai/v1`).
+3. Confirm `apilens.base-url` is set and correct (there is no default).
 4. Raise the `apilens` `java.util.logging` logger to `FINE` (with Spring Boot:
    `logging.level.apilens=DEBUG`).
 5. Allow a few seconds for the batching interval before data shows up.

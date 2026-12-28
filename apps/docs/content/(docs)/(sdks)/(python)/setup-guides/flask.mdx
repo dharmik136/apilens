@@ -38,7 +38,7 @@ from apilens import ApiLensClient, ApiLensConfig
 from apilens.flask import instrument_flask
 
 app = Flask(__name__)
-client = ApiLensClient(ApiLensConfig(api_key=os.environ["APILENS_API_KEY"]))
+client = ApiLensClient(ApiLensConfig(api_key=os.environ["APILENS_API_KEY"], base_url="https://ingest.example.com/v1"))
 instrument_flask(app, client, app_id="storefront-api")
 ```
 
@@ -108,6 +108,7 @@ Any option in the [environment variable list](/sdk-reference/python-configuratio
 
 ```bash
 APILENS_API_KEY=apilens_...          # project key, from your secret store
+APILENS_BASE_URL=https://ingest.example.com/v1   # your ingest URL
 APILENS_APP_ID=storefront-api
 APILENS_ENVIRONMENT=production
 APILENS_CAPTURE_PROFILE=metadata     # metadata | redacted | full

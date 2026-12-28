@@ -7,7 +7,7 @@ import { type Page, expect, test } from "@playwright/test";
 const IDENTITY = "http://localhost:18080";
 const SDK = "/project/shop/settings/sdk";
 const SHOP = "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
-/** `APILENS_PUBLIC_INGEST_URL` as the UI renders it (the default). */
+/** `APILENS_PUBLIC_INGEST_URL` as playwright.fake.config.ts sets it. */
 const INGEST_URL = "http://localhost:8080";
 
 async function seedApps(apps: Record<string, unknown>[] = []) {

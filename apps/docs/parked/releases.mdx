@@ -86,7 +86,7 @@ value your API reports:
 ```ts
 init({
   key: "apl_pub_...",
-  endpoint: "https://ingest.apilens.ai",
+  endpoint: "https://ingest.example.com",
   release: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA, // or import.meta.env.VITE_RELEASE
 });
 ```
@@ -118,7 +118,7 @@ steps:
 | `version` | `${{ github.sha }}` | Release version. Use the value your SDK reports. |
 | `environment` | `""` | When set, a deploy is recorded too. |
 | `url` | commit page | Link shown on the release. |
-| `ingest-url` | `https://ingest.apilens.ai` | Set it for self-hosted apiLens. |
+| `ingest-url` | none | Your ingest URL. Without it the action sends nothing and warns. |
 | `commits` | `auto` | `auto` sends the commits since the previous release; `skip` sends none. |
 | `deployed-at` | now | Deploy time, RFC 3339. |
 
@@ -138,7 +138,7 @@ newest release of the app, so your CI knows where its commit range starts.
 an `environment`, records a deploy:
 
 ```bash
-curl -X POST https://ingest.apilens.ai/v1/releases \
+curl -X POST https://ingest.example.com/v1/releases \
   -H "X-API-Key: $APILENS_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{

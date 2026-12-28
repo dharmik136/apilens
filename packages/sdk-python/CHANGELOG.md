@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Changed: there is no default ingest address. Set `base_url` or
+  `APILENS_BASE_URL` (Django: the `APILENS_BASE_URL` setting) to your ingest
+  URL. Without one the SDK sends nothing, starts no thread and logs one
+  warning. Apps that set an address are not affected.
+- Added: `ApiLensConfig` and every adapter read `APILENS_BASE_URL` from the
+  environment when `base_url` is not set.
+
 ## 0.5.0 (2026-12-24)
 
 - Application logs (ADR 0025): `capture_logs` (`APILENS_CAPTURE_LOGS`) now

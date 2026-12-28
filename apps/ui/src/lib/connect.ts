@@ -71,15 +71,13 @@ export function isEnvironmentName(v: string): boolean {
   return /^[a-z0-9][a-z0-9_-]{0,62}$/.test(v);
 }
 
-/** Where the SDKs send by default; the snippet names `base_url` only for another ingest. */
-export const DEFAULT_SDK_BASE_URL = "https://ingest.apilens.ai/v1";
-
 export interface ConnectSnippetInput {
   framework: string;
   /** The raw key, or a placeholder when the user cannot create one. */
   apiKey: string;
   appName: string;
   environment: string;
+  /** `APILENS_PUBLIC_INGEST_URL`; every snippet names it, since the SDKs have no default address. */
   ingestUrl: string;
 }
 
@@ -97,13 +95,12 @@ const q = (s: string) => JSON.stringify(s);
 export function connectSnippet({ framework, apiKey, appName, environment, ingestUrl }: ConnectSnippetInput): ConnectSnippet {
   const fw = frameworkOf(framework);
   const base = sdkBaseUrl(ingestUrl);
-  const custom = base !== DEFAULT_SDK_BASE_URL;
   const key = q(apiKey);
   const app = q(appName);
   const env = q(environment);
   // Python clients built with ApiLensConfig (Flask, Starlette, Litestar, BlackSheep).
-  const pyClient = `client = ApiLensClient(ApiLensConfig(api_key=${key}, environment=${env}${custom ? `, base_url=${q(base)}` : ""}))`;
-  const nodeOpts = [`  apiKey: ${key},`, `  appId: ${app},`, `  environment: ${env},`, ...(custom ? [`  baseUrl: ${q(base)},`] : [])];
+  const pyClient = `client = ApiLensClient(ApiLensConfig(api_key=${key}, environment=${env}, base_url=${q(base)}))`;
+  const nodeOpts = [`  apiKey: ${key},`, `  appId: ${app},`, `  environment: ${env},`, `  baseUrl: ${q(base)},`];
   switch (fw.id) {
     case "fastapi":
       return {
@@ -117,7 +114,7 @@ export function connectSnippet({ framework, apiKey, appName, environment, ingest
           `    api_key=${key},`,
           `    app_id=${app},`,
           `    env=${env},`,
-          ...(custom ? [`    base_url=${q(base)},`] : []),
+          `    base_url=${q(base)},`,
           ")",
         ].join("\n"),
       };
@@ -134,7 +131,7 @@ export function connectSnippet({ framework, apiKey, appName, environment, ingest
           `APILENS_API_KEY = ${key}`,
           `APILENS_APP_ID = ${app}`,
           `APILENS_ENVIRONMENT = ${env}`,
-          ...(custom ? [`APILENS_BASE_URL = ${q(base)}`] : []),
+          `APILENS_BASE_URL = ${q(base)}`,
         ].join("\n"),
       };
     case "flask":
@@ -215,7 +212,7 @@ export function connectSnippet({ framework, apiKey, appName, environment, ingest
       return {
         install: "ai.apilens:apilens-java-sdk:0.1.0",
         file: "application.properties",
-        code: [`apilens.api-key=${apiKey}`, `apilens.app-id=${appName}`, `apilens.environment=${environment}`, ...(custom ? [`apilens.base-url=${base}`] : [])].join("\n"),
+        code: [`apilens.api-key=${apiKey}`, `apilens.app-id=${appName}`, `apilens.environment=${environment}`, `apilens.base-url=${base}`].join("\n"),
       };
     default:
       return { install: "", file: "", code: "" };

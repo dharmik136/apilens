@@ -64,6 +64,7 @@ The wizard writes the same few lines you can write yourself. With FastAPI, for e
     app.add_middleware(
         ApiLensMiddleware,
         api_key="apilens_xxx",       # better: os.environ["APILENS_API_KEY"]
+        base_url="https://ingest.example.com/v1",
         app_id="orders-api",         # your service's name, or set APILENS_APP_ID
         env="development",           # defaults to "production"
     )

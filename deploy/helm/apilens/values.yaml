@@ -342,6 +342,10 @@ web:
   # APILENS_PUBLIC_URL: origin users open the dashboard at. Empty = derived
   # from `ingress.webHost` (https when `ingress.tls` is set).
   publicUrl: ""
+  # APILENS_PUBLIC_INGEST_URL: address SDKs send events to, shown in the
+  # dashboard's install snippets. Empty = derived from `ingress.ingestHost`;
+  # with neither, the dashboard asks for it.
+  publicIngestUrl: ""
   extraEnv: []
 
 service:

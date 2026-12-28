@@ -56,7 +56,7 @@ Create the apiLens side before the code change, so the pull request can be teste
 
 ```bash
 # From a pod or instance of the service, staging first.
-curl -sS -o /dev/null -w '%{http_code}\n' https://ingest.apilens.ai/v1/health
+curl -sS -o /dev/null -w '%{http_code}\n' https://ingest.example.com/v1/health
 ```
 
 A `200` means egress works. A timeout means a firewall or allow-list change; a certificate error means a TLS-inspecting proxy, which needs [`ca_bundle_path`](/sdk-reference/delivery#proxies-and-custom-cas); a proxy goes in [`APILENS_PROXY`](/sdk-reference/delivery#proxies-and-custom-cas) (Python) or the runtime's own proxy settings.
@@ -262,6 +262,7 @@ And the deployment configuration, for example a Kubernetes manifest or `.env`, u
 
 ```bash
 APILENS_API_KEY=<from the secret manager>
+APILENS_BASE_URL=https://ingest.example.com/v1
 APILENS_APP_ID=orders-api
 APILENS_ENVIRONMENT=staging
 APILENS_CAPTURE_PROFILE=redacted

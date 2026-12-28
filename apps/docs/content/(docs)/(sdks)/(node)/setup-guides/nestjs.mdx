@@ -60,6 +60,7 @@ import { OrdersController } from "./orders.controller";
   imports: [
     ApiLensModule.forRoot({
       apiKey: process.env.APILENS_API_KEY,
+      baseUrl: "https://ingest.example.com/v1",
       appId: "storefront-api",   // your service's name; the app appears on first data
       environment: "production",
     }),
@@ -118,6 +119,7 @@ A string works too: `setConsumer(req, "acme-corp")`. Or pass one `getConsumer(re
 ```typescript
 ApiLensModule.forRoot({
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "storefront-api",
   captureProfile: "metadata",   // metadata | redacted | full
 }),
@@ -133,6 +135,7 @@ Only some options can be set from the environment. Precedence is **explicit opti
 
 ```bash
 APILENS_API_KEY=apilens_...          # project key, from your secret store
+APILENS_BASE_URL=https://ingest.example.com/v1   # your ingest URL
 APILENS_APP_ID=storefront-api
 APILENS_ENVIRONMENT=production
 APILENS_CAPTURE_PROFILE=metadata     # metadata | redacted | full

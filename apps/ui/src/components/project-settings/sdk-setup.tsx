@@ -6,7 +6,7 @@ import { CodeBlock } from "@/components/code-block";
 import { keysPath } from "@/lib/api-keys";
 import { formatAgo } from "@/lib/first-data";
 import type { IngestStatus } from "@/lib/identity";
-import { KEY_PLACEHOLDER, appIdFor, appNameNote } from "@/lib/install";
+import { INGEST_URL_MISSING, KEY_PLACEHOLDER, appIdFor, appNameNote } from "@/lib/install";
 import { LINKS, extLink } from "@/lib/links";
 import { formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
@@ -23,7 +23,7 @@ import "./sdk-setup.css";
 export interface SdkSetupLoad {
   apps: AppSetupStatus[] | null;
   ingest: IngestStatus | null;
-  /** `APILENS_PUBLIC_INGEST_URL`, where the snippets send data. */
+  /** `APILENS_PUBLIC_INGEST_URL`, where the snippets send data. Empty when it is not set. */
   ingestUrl: string;
 }
 
@@ -77,9 +77,7 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
           </div>
           <div>
             <dt>Ingest URL</dt>
-            <dd>
-              <code>{ingestUrl}</code>
-            </dd>
+            <dd>{ingestUrl ? <code>{ingestUrl}</code> : "Not set"}</dd>
           </div>
           <div>
             <dt>API key</dt>
@@ -88,6 +86,7 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
             </dd>
           </div>
         </dl>
+        {!ingestUrl ? <p className="sdk-note">{INGEST_URL_MISSING}</p> : null}
         <p className="sdk-note">
           Replace <code>{KEY_PLACEHOLDER}</code> with an ingest key. A key’s full value is shown once, when it’s created.{" "}
           {canCreateKey ? (

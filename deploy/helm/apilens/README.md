@@ -89,6 +89,7 @@ helm install apilens oci://ghcr.io/apilens/charts/apilens --version <x.y.z>
 | `web.*` | enabled | Web UI (`apps/ui`) |
 | `web.apiUrl` | `identity` Service if enabled, else `ingress.ingestRole` Service | `APILENS_API_URL`: backend base URL the UI server calls |
 | `web.publicUrl` | from `ingress.webHost` | `APILENS_PUBLIC_URL`: origin users open the dashboard at; set it when not using the chart's ingress |
+| `web.publicIngestUrl` | from `ingress.ingestHost` | `APILENS_PUBLIC_INGEST_URL`: address SDKs send events to, shown in the install snippets |
 | `ai.*` | disabled | Python AI/ML service (M4) |
 | `ingress.*` | disabled | `ingestHost` routes to the `ingress.ingestRole` Service (and `/api/v1/auth` to the `identity` Service when that role is enabled); `webHost` routes to the dashboard |
 | `podDisruptionBudget` | `maxUnavailable: 1` | Created for roles with more than 1 replica, or with an HPA |

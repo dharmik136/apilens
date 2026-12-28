@@ -10,12 +10,12 @@ import pytest
 from apilens.client.middleware import ApiLensASGIMiddleware, ApiLensWSGIMiddleware
 
 # Middlewares built by the test suite would otherwise register an atexit flush
-# for their (fake or real) clients and try to deliver leftovers to the default
-# ingest URL when pytest exits. Tests that exercise the hooks unset this.
+# for their (fake or real) clients and try to deliver leftovers to the ingest
+# URL when pytest exits. Tests that exercise the hooks unset this.
 os.environ.setdefault("APILENS_FLUSH_ON_SHUTDOWN", "false")
 
 # Likewise every middleware would start an app metadata report (POST
-# /v1/metadata) to the default ingest URL. test_metadata.py re-enables it.
+# /v1/metadata) to the ingest URL. test_metadata.py re-enables it.
 os.environ.setdefault("APILENS_SEND_METADATA", "false")
 
 # And every client with a registered app would send heartbeats (POST
@@ -26,6 +26,10 @@ os.environ.setdefault("APILENS_SEND_HEARTBEAT", "false")
 # shipping unrelated ERROR records to whichever stub client was built last.
 # test_log_handler.py turns it on explicitly.
 os.environ.setdefault("APILENS_CAPTURE_LOGS", "off")
+
+# There is no default ingest URL: a client without one is off. Give the clients
+# built here a closed local port. test_no_base_url.py unsets it.
+os.environ["APILENS_BASE_URL"] = "http://127.0.0.1:9/v1"
 
 # OTEL_SERVICE_NAME is an app_id fallback; a value from the developer's shell
 # would leak into every middleware built here. test_app_id.py sets it itself.

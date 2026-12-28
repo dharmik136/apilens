@@ -158,7 +158,7 @@ def _get_client_from_settings() -> ApiLensClient:
     cfg = ApiLensConfig(
         api_key=api_key,
         project_slug=project_slug,
-        base_url=_setting(settings, "BASE_URL", "https://ingest.apilens.ai/v1", env),
+        base_url=_setting(settings, "BASE_URL", "", env),
         environment=_setting(settings, "ENVIRONMENT", "production", env),
         release=str(getattr(settings, "APILENS_RELEASE", "") or ""),
         commit=str(getattr(settings, "APILENS_COMMIT", "") or ""),
