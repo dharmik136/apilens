@@ -41,6 +41,8 @@ A new commit on a pull request cancels the checks still running for the previous
 | TypeScript SDK, Browser SDK | `packages/sdk-typescript/`, `packages/sdk-browser/` | Typecheck, tests and build |
 | Java SDK | `packages/sdk-java/` | `mvn verify` |
 | Release action | `packages/action-release/` | Its tests against a fake ingest |
+| No built-in ingest address | Always | No file names a hosted ingest, and no doc, SDK README or the release action names a hosted dashboard or API |
+| Printed SDK install commands | `apps/ui/`, `packages/sdk-typescript/`, `packages/sdk-java/` | Runs the Node.js and Java install commands the dashboard prints, in clean containers |
 | Helm chart | `deploy/helm/` | `helm lint`, `helm template` and `ct lint` |
 | One-step installer | `deploy/compose/`, `deploy/docker/`, `deploy/install.sh` | shellcheck, then a real install and a re-run |
 | End-to-end | Go code, `apps/ui/`, `deploy/compose/`, `test/e2e/` | Starts the self-host stack, then runs the Go suite in `test/e2e` and the Playwright specs in `apps/ui/e2e` |
