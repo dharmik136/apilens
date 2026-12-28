@@ -25,8 +25,11 @@ async function openFrameworks(page: Page) {
 const block = (page: Page, title: string) => page.locator(".ins-code").filter({ has: page.locator(".hd", { hasText: title }) });
 
 async function choose(page: Page, language: string, framework: string) {
-  await page.getByRole("radiogroup", { name: "Language" }).getByRole("radio", { name: language, exact: true }).click();
-  await expect(page.getByRole("radiogroup", { name: "Framework" }).getByRole("radio", { name: framework })).toBeChecked();
+  // The tiles are on the page before React handles clicks, so click until the choice shows.
+  await expect(async () => {
+    await page.getByRole("radiogroup", { name: "Language" }).getByRole("radio", { name: language, exact: true }).click();
+    await expect(page.getByRole("radiogroup", { name: "Framework" }).getByRole("radio", { name: framework })).toBeChecked({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await page.getByRole("button", { name: "Continue" }).click();
 }
 
