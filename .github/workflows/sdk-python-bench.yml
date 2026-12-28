@@ -80,6 +80,23 @@ jobs:
             --max-sample-ms 1 --sample-ms-warn-only --max-core-pct 0.1 \
             --output resources-overhead.md --json resources-overhead.json
           cat resources-overhead.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Diagnose the sampler cost (temporary)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          py="$PWD/.venv/bin/python"
+          new="$PWD"
+          git fetch -q --depth=1 https://github.com/apilens/apilens.git 6e5085b1ee65b4dc65f5224ab0a1ee26e6e3dc60
+          git worktree add -q "$RUNNER_TEMP/base" FETCH_HEAD
+          old="$RUNNER_TEMP/base/packages/sdk-python"
+          cd "$RUNNER_TEMP"
+          for i in 1 2 3; do
+            for v in "$old" "$new"; do
+              echo "== imports $(PYTHONPATH="$v" "$py" -P -c 'import apilens; print(apilens.__file__)')"
+              sudo PYTHONPATH="$v" unshare --pid --fork --mount-proc "$py" "$v/benchmarks/resources_overhead.py" --iterations 600 2>&1 | grep -E 'us \||over'
+            done
+          done
+          true
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
