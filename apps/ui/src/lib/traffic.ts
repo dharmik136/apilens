@@ -39,6 +39,8 @@ export interface TrafficState {
   status?: string;
   /** Conditions on the endpoints table's numbers (`?m=p95:gt:500`): rows that don't meet them are left out. */
   metrics?: MetricCond[];
+  /** The endpoints table's order (`?sort=&dir=`), when the URL names one; every link keeps it. */
+  sort?: EndpointSort;
   /** The saved view the page is on (`?view=`, a UUID); every link keeps it, as Explore's do. */
   view?: string;
 }
@@ -89,6 +91,7 @@ export function parseTrafficQuery(params: SearchParams): TrafficState {
       const v = (first(params.status) ?? "").trim().toLowerCase();
       return v.length <= 256 && STATUS_RE.test(v) ? v : "";
     })(),
+    ...(ENDPOINT_SORT_KEYS.includes(first(params.sort) as EndpointSortKey) ? { sort: parseEndpointSort(params) } : {}),
     // Only a page on a saved view says so (TrafficState.view is optional).
     ...(VIEW_RE.test(first(params.view) ?? "") ? { view: first(params.view) ?? "" } : {}),
   };
@@ -140,6 +143,10 @@ export function trafficHref(project: string, q: Partial<TrafficState>): string {
   if (q.consumer) p.set("consumer", q.consumer);
   if (q.status) p.set("status", q.status);
   for (const m of q.metrics ?? []) p.append("m", metricParam(m));
+  if (q.sort) {
+    p.set("sort", q.sort.key);
+    p.set("dir", q.sort.dir);
+  }
   if (q.view) p.set("view", q.view);
   const all = p.toString();
   return `${projectHref(project, "traffic")}${all ? `?${all}` : ""}`;

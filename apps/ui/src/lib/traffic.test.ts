@@ -80,6 +80,11 @@ describe("parseTrafficQuery", () => {
 });
 
 describe("trafficHref and endpointHref", () => {
+  it("keeps the endpoints table's order", () => {
+    const q = parseTrafficQuery({ range: "6h", env: "production", sort: "p95", dir: "asc" });
+    expect(trafficHref("shop", { ...q, method: "GET" })).toBe("/project/shop/traffic?range=6h&env=production&method=GET&sort=p95&dir=asc");
+    expect(parseTrafficQuery({ sort: "nope" }).sort).toBeUndefined();
+  });
   it("leaves defaults out of the URL", () => {
     expect(trafficHref("shop", {})).toBe("/project/shop/traffic");
     // The range and an explicit "all environments" always travel (#993): a URL without them reads the smart defaults.
