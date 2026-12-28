@@ -72,9 +72,18 @@ func TestOpenTelemetryApps(t *testing.T) {
 	}
 }
 
+// needs skips the test on a computer without tool. CI has every tool, so there it goes on and fails.
+func needs(t *testing.T, tool string) {
+	t.Helper()
+	if _, err := exec.LookPath(tool); err != nil && os.Getenv("CI") == "" {
+		t.Skipf("%s is not installed", tool)
+	}
+}
+
 // wizardVariables is the text "Connect an app" prints, made by the dashboard's own code.
 func wizardVariables(t *testing.T, e env, app, environment string) string {
 	t.Helper()
+	needs(t, "node")
 	settings, _ := json.Marshal(map[string]string{"apiKey": e.key, "appName": app, "environment": environment, "ingestUrl": e.base})
 	cmd := exec.Command("node", "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e",
 		`const { otelVariables } = await import("../../apps/ui/src/lib/opentelemetry.ts"); process.stdout.write(otelVariables(JSON.parse(process.argv[1])));`,
@@ -98,6 +107,7 @@ func buildGoApp(t *testing.T) []string {
 // buildDotnetApp builds a copy, so bin and obj stay out of the checkout.
 func buildDotnetApp(t *testing.T) []string {
 	t.Helper()
+	needs(t, "dotnet")
 	src, out := t.TempDir(), t.TempDir()
 	if err := os.CopyFS(src, os.DirFS("testdata/opentelemetry/dotnet")); err != nil {
 		t.Fatal(err)
