@@ -1,0 +1,126 @@
+# Temporary: regenerates the lockfiles of this branch with the real tools. Removed before merge.
+name: Temporary lockfile regeneration
+
+on:
+  push:
+    branches: [fix/dependency-advisories]
+
+permissions: {}
+
+jobs:
+  lockfiles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: 0.13.5
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: go.mod, go.sum
+        run: |
+          go get golang.org/x/net@v0.64.0 github.com/andybalholm/brotli@v1.2.7
+          go mod tidy
+      - name: uv.lock
+        working-directory: packages/sdk-python
+        run: >
+          uv lock --upgrade-package django
+          --upgrade-package opentelemetry-api==1.45.2
+          --upgrade-package opentelemetry-sdk==1.45.2
+          --upgrade-package sqlparse==0.6.1
+      - name: pnpm-lock.yaml
+        run: |
+          sed -i 's|^  "vite@7": .*|  "semver@6": "^6.3.2"\n  "semver@7": "^7.8.6"\n  "vite@7": "^7.3.8"|' pnpm-workspace.yaml
+          # Exact first, so the lock keeps the smallest fixed version under the caret range.
+          sed -i 's|"hono": "^4.13.16"|"hono": "4.13.26"|' packages/sdk-typescript/package.json
+          pnpm install --lockfile-only
+          sed -i 's|"hono": "4.13.26"|"hono": "^4.13.26"|' packages/sdk-typescript/package.json
+          pnpm install --lockfile-only
+      - name: Diff
+        run: |
+          git --no-pager diff --stat
+          git --no-pager diff
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lockfiles
+          path: |
+            go.mod
+            go.sum
+            packages/sdk-python/uv.lock
+            packages/sdk-typescript/package.json
+            pnpm-lock.yaml
+            pnpm-workspace.yaml
+      - name: osv-scanner
+        if: always()
+        run: |
+          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.0
+          osv-scanner scan source --recursive .
+      - name: govulncheck
+        if: always()
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          govulncheck ./...
+
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: packages/sdk-java
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Verify with the new versions
+        run: |
+          mvn -B -ntp dependency:tree | grep -E 'netty|reactor|log4j|micrometer'
+          mvn -B -ntp verify
+      - name: Same classes on the versions Spring Boot 3.5 ships or the old pom had
+        if: always()
+        run: >
+          mvn -B -ntp surefire:test -Dlog4j2.version=2.24.3 -Dmicrometer.version=1.15.0
+          -Dtest='*Log4j2*,*Metrics*,*Logging*' -Dsurefire.failIfNoSpecifiedTests=false
+      - name: Cost of the first samples in fresh JVMs
+        if: always()
+        run: |
+          mvn -B -ntp -q dependency:build-classpath -Dmdep.outputFile=/tmp/cp
+          mkdir -p /tmp/probe
+          cat > /tmp/probe/Probe.java <<'J'
+          import ai.apilens.resources.*;
+          import java.time.Duration;
+          public class Probe {
+            public static void main(String[] a) throws Exception {
+              ResourceSampler s = new ResourceSampler(Duration.ofSeconds(15), DefaultCollectors.create(Fs.system(), new DataSourcePools(), true));
+              StringBuilder out = new StringBuilder("sampler_cost_us (budget 15000):");
+              for (int i = 0; i < 4; i++) { s.sampleNow(); out.append(' ').append(s.drain().get("sampler_cost_us")); Thread.sleep(200); }
+              System.out.println(out);
+            }
+          }
+          J
+          for i in 1 2 3; do java -cp "target/classes:$(cat /tmp/cp)" /tmp/probe/Probe.java; done
+          mkdir -p /tmp/out && javac -cp "target/classes:$(cat /tmp/cp)" -d /tmp/out /tmp/probe/Probe.java
+          for i in 1 2 3 4 5; do java -cp "/tmp/out:target/classes:$(cat /tmp/cp)" Probe; done
+          for i in 1 2 3; do taskset -c 0 java -cp "/tmp/out:target/classes:$(cat /tmp/cp)" Probe; done
+      - name: New tests without the fix (must fail)
+        if: always()
+        run: |
+          git checkout d52b3d9b -- src/main/java/ai/apilens/resources/ResourceSampler.java
+          if mvn -B -ntp test -Dtest=ResourceSamplerTest; then echo "::error::passed without the fix"; exit 1; fi
