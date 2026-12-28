@@ -44,7 +44,13 @@ from .client.middleware import (
 from .client._shutdown import DEFAULT_SHUTDOWN_TIMEOUT, env_flush_on_shutdown, register_atexit
 from .client._profile import effective_capture_locals, normalize_profile, profile_defaults
 from .client._validation import MAX_VALIDATION_BODY_BYTES, parse_validation_errors
-from .client.log_handler import bind_log_route, configure_log_route, normalize_capture_logs, unbind_log_route
+from .client.log_handler import (
+    REQUEST_ROUTE_ATTR,
+    bind_log_route,
+    configure_log_route,
+    normalize_capture_logs,
+    unbind_log_route,
+)
 from .client.spans import (
     configure_spans,
     env_spans_enabled,
@@ -388,6 +394,8 @@ class ApiLensDjangoMiddleware:
 
     def __call__(self, request):
         notify_request(self.client)
+        # For the ``django.request`` line Django logs once we have returned.
+        setattr(request, REQUEST_ROUTE_ATTR, self._log_route)
         log_token = bind_log_route(self._log_route)
         try:
             return self._handle(request)

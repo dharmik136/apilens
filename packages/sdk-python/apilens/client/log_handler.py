@@ -24,8 +24,8 @@ the app's logging configuration.
   are sent as the code location.
 * With several apps in one process there is still one handler. A record
   written while an app handles a request goes to that app's client, at that
-  app's level (:func:`bind_log_route`); anywhere else it goes to the app
-  configured last.
+  app's level (:func:`bind_log_route`), and so does Django's own line about a
+  4xx or 5xx response; anywhere else it goes to the app configured last.
 * Records from the SDK's own ``apilens`` loggers are ignored, and a record
   logged while the handler is already emitting is dropped, so the handler
   never recurses.
@@ -174,6 +174,23 @@ class _LogRoute:
         )
 
 
+# Django logs a returned 4xx / 5xx after every middleware has finished, with
+# the request as ``extra={"request": ...}``. The Django middleware leaves its
+# route on the request under this name.
+REQUEST_ROUTE_ATTR = "_apilens_log_route"
+
+
+def _request_route(record: logging.LogRecord) -> _LogRoute | None:
+    request = getattr(record, "request", None)
+    if request is None:
+        return None
+    try:
+        route = getattr(request, REQUEST_ROUTE_ATTR, None)
+    except Exception:  # whatever an app passes as ``extra={"request": ...}``
+        return None
+    return route if isinstance(route, _LogRoute) else None
+
+
 def bind_log_route(route: _LogRoute) -> contextvars.Token:
     """Send the logs written from here on to ``route``'s app; undo with
     :func:`unbind_log_route`."""
@@ -256,7 +273,7 @@ class ApiLensHandler(logging.Handler):
         current = self._current
         if current is None:  # attached by hand: one client, every record
             return self
-        route = current_app()
+        route = _request_route(record) or current_app()
         if route is not None:
             # A handler installed by hand for the app's client replaces the
             # settings of its middleware.

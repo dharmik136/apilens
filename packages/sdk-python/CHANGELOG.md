@@ -19,6 +19,9 @@
   while capture is disabled remotely, was sent through the client configured
   last. It now belongs to the app handling the request, and nothing is sent
   when that app is disabled or captures no spans.
+- Fixed: the `django.request` line Django logs for a 4xx or 5xx response, after
+  the middleware has returned, went to the app configured last. It now goes to
+  the Django app.
 
 ## 0.5.0 (2026-12-24)
 
