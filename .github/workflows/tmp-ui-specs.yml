@@ -25,7 +25,7 @@ jobs:
           - part: 1
             files: /two-factor-settings.spec /passkeys.spec /account-settings.spec /home-screen.spec /org-scope.spec /nav-sections.spec /create-org-project.spec /project-status.spec /project-danger.spec
           - part: 2
-            files: /project-settings-nav.spec /project-settings-a11y.spec /access.spec /capture.spec /environments.spec /integrations.spec /retention.spec /sdk-setup.spec
+            files: /project-settings-nav.spec /project-settings-a11y.spec /access.spec /capture.spec /environments.spec /integrations.spec /retention.spec /sdk-setup.spec /access-default.spec /privacy.spec
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,6 +57,24 @@ jobs:
         run: pnpm --filter ui test:e2e:fake $FILES
         env:
           FILES: ${{ matrix.files }}
+          NEXT_TELEMETRY_DISABLED: "1"
+      - name: Repeat the two specs that failed now and then
+        if: ${{ !cancelled() && matrix.part == 1 }}
+        run: pnpm --filter ui test:e2e:fake --repeat-each=8 /access-default.spec /privacy.spec
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+      # The alerts pages are in integration/wave-3; merged in this checkout only, nothing is pushed.
+      - name: Run the menu specs with the alerts pages
+        if: ${{ !cancelled() && matrix.part == 2 }}
+        run: |
+          git fetch --unshallow origin fix/ui-specs-settings
+          git fetch origin integration/wave-3
+          git -c user.name=ci -c user.email=ci@localhost merge -X theirs --no-edit FETCH_HEAD
+          sed -i 's/toHaveText(\["Explore", "Traffic"\])/toHaveText(["Incidents", "Explore", "Traffic"])/' apps/ui/e2e-fake/org-scope.spec.ts
+          grep -n '"Incidents", "Explore", "Traffic"' apps/ui/e2e-fake/org-scope.spec.ts
+          pnpm install --frozen-lockfile
+          pnpm --filter ui test:e2e:fake /nav-sections.spec /org-scope.spec /project-settings-nav.spec /project-settings-a11y.spec /integrations.spec /sdk-setup.spec
+        env:
           NEXT_TELEMETRY_DISABLED: "1"
       - name: Upload Playwright traces
         if: failure()
