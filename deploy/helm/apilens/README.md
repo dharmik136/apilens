@@ -31,9 +31,12 @@ Datastores are **not bundled**. Run Postgres, ClickHouse and Valkey with their o
    ```bash
    helm install apilens ./deploy/helm/apilens \
      --set secrets.existingSecret=apilens-creds \
+     --set image.tag=<version> --set web.image.tag=<version> \
      --set externalClickHouse.addr='{clickhouse-apilens:9000}' \
      --set externalValkey.addr='{valkey:6379}'
    ```
+
+   The tags are required; see [Images](#images).
 
 3. Sign in: open the dashboard and sign up with your email. With the default `email.provider=log` nothing is sent, and the sign-in code is in the `all` (or `identity`) pod log (`kubectl logs -l app.kubernetes.io/component=all --tail=-1 | grep "email (log provider"`). Onboarding then creates your organization and project. The install NOTES print these steps for your values.
 
@@ -49,11 +52,25 @@ The chart is published as an OCI artifact once releases are enabled:
 helm install apilens oci://ghcr.io/apilens/charts/apilens --version <x.y.z>
 ```
 
+### Images
+
+The chart runs two images, `apilens` and `web`; give both the same version. In a released chart the tags default to its `appVersion`. Between releases `appVersion` ends in `-dev`, no such image is published, and the chart fails to render until you set `image.tag` and `web.image.tag` (or the digests). To run a checkout, build and push your own images from its root:
+
+```bash
+docker build -f deploy/docker/Dockerfile -t <registry>/apilens:<version> .
+docker build -f apps/ui/Dockerfile -t <registry>/web:<version> .
+helm install ... --set imageRegistry=<registry> --set image.tag=<version> --set web.image.tag=<version>
+```
+
+If you loaded images tagged `0.1.0-dev` into your nodes yourself, set both tags to `0.1.0-dev` to keep using them when you upgrade the chart.
+
 ## Key values
 
 | Key | Default | Purpose |
 |---|---|---|
-| `image.repository` / `tag` / `digest` | `ghcr.io/apilens/apilens` / appVersion / — | `digest` takes precedence; pin it in production |
+| `imageRegistry` | — | Registry and namespace replacing `ghcr.io/apilens` in both images, for a fork or a mirror |
+| `image.repository` / `tag` / `digest` | `ghcr.io/apilens/apilens` / appVersion / — | `digest` takes precedence; pin it in production. `tag` or `digest` is required while the appVersion ends in `-dev` |
+| `web.image.repository` / `tag` / `digest` | `ghcr.io/apilens/web` / appVersion / — | The same for the dashboard |
 | `roles.<role>.enabled` | `all: true` | One Deployment and Service per enabled role |
 | `roles.<role>.replicas` | 1 (`edge`, `identity`, `api`: 2) | Ignored when `autoscaling.enabled` is true |
 | `roles.<role>.autoscaling` | disabled | Creates a CPU-based HPA |

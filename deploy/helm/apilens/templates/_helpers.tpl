@@ -49,12 +49,23 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 {{- end }}
 
-{{/* Image reference: repository@digest when a digest is set, else repository:tag. Call with (dict "image" .Values.image "root" $). */}}
+{{/* Image reference: repository@digest when a digest is set, else repository:tag. Call with (dict "image" .Values.image "root" $),
+plus "key" when the values key is not `image`. The tag defaults to the appVersion, which names published images only in a released chart:
+a -dev appVersion is refused for the project's own repositories instead of rendering a pod that cannot pull. */}}
 {{- define "apilens.imageRef" -}}
+{{- $repository := .image.repository }}
+{{- $ours := hasPrefix "ghcr.io/apilens/" $repository }}
+{{- if and $ours .root.Values.imageRegistry }}
+{{- $repository = printf "%s/%s" (trimSuffix "/" .root.Values.imageRegistry) (trimPrefix "ghcr.io/apilens/" $repository) }}
+{{- end }}
 {{- if .image.digest }}
-{{- printf "%s@%s" .image.repository .image.digest }}
+{{- printf "%s@%s" $repository .image.digest }}
 {{- else }}
-{{- printf "%s:%s" .image.repository (default .root.Chart.AppVersion .image.tag) }}
+{{- if and (not .image.tag) (hasSuffix "-dev" .root.Chart.AppVersion) $ours }}
+{{- $key := default "image" .key }}
+{{- fail (printf "set %s.tag or %s.digest: this chart is not a release, and no %s:%s image is published (see the chart README, Images)" $key $key $repository .root.Chart.AppVersion) }}
+{{- end }}
+{{- printf "%s:%s" $repository (default .root.Chart.AppVersion .image.tag) }}
 {{- end }}
 {{- end }}
 

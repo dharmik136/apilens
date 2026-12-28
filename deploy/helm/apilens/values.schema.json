@@ -46,6 +46,7 @@
   "properties": {
     "nameOverride": { "type": "string" },
     "fullnameOverride": { "type": "string" },
+    "imageRegistry": { "type": "string", "description": "Registry and namespace replacing ghcr.io/apilens, e.g. ghcr.io/acme." },
     "image": { "$ref": "#/definitions/image" },
     "imagePullSecrets": { "type": "array" },
     "roles": {

@@ -117,10 +117,12 @@ jobs:
               - .github/workflows/ci.yml
             helm:
               - 'deploy/helm/**'
+              - 'deploy/test/**'
               - .github/workflows/ci.yml
             compose:
               - 'deploy/compose/**'
               - 'deploy/install.sh'
+              - 'deploy/test/**'
               - 'deploy/docker/**'
               - 'apps/ui/Dockerfile'
               - .github/workflows/ci.yml
@@ -437,7 +439,9 @@ jobs:
       - name: helm lint
         run: helm lint --strict deploy/helm/apilens
       - name: helm template
-        run: helm template ci deploy/helm/apilens > /dev/null
+        run: helm template ci deploy/helm/apilens --set image.tag=1.2.3 --set web.image.tag=1.2.3 > /dev/null
+      - name: Image references
+        run: deploy/test/helm_images_test.sh
       - uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
         with:
           version: ${{ env.CT_VERSION }}
@@ -457,7 +461,13 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck
-        run: shellcheck -s sh deploy/install.sh
+        run: |
+          shellcheck -s sh deploy/install.sh
+          shellcheck deploy/test/*.sh
+      - name: Installer decisions (fake Docker)
+        run: deploy/test/install_test.sh
+      - name: Compose secrets and ports
+        run: deploy/test/compose_test.sh
       - name: Install from the checkout
         run: ./deploy/install.sh --build --email owner@example.com --org acme | tee install.log
       - name: The stack serves and the first owner can sign in
@@ -465,12 +475,28 @@ jobs:
           curl -fsS http://localhost:8080/readyz
           curl -fsS -o /dev/null http://localhost:3000/
           grep -q 'http://localhost:3000/verify?' install.log
+      - name: Ready covers the dashboard, and the ports are on loopback
+        working-directory: deploy/compose
+        run: |
+          test "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q web)")" = healthy
+          test "$(docker compose port web 3000)" = 127.0.0.1:3000
+          test "$(docker compose port apilens 8080)" = 127.0.0.1:8080
       - name: A re-run keeps the secrets
         run: |
           cp deploy/compose/.env env.before
           ./deploy/install.sh --build
           cmp deploy/compose/.env env.before
           test "$(stat -c %a deploy/compose/.env)" = 600
+      - name: A dashboard that does not serve is not ready
+        working-directory: deploy/compose
+        run: |
+          printf '%s\n' 'services:' '  web:' '    command: ["sleep", "600"]' \
+            '    healthcheck: {interval: 2s, retries: 3, start_period: 0s}' > "$RUNNER_TEMP/broken-web.yaml"
+          if docker compose -f compose.yaml -f "$RUNNER_TEMP/broken-web.yaml" up -d --wait --no-build web; then
+            echo "::error::up --wait succeeded although the dashboard does not serve"
+            exit 1
+          fi
+          test "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -aq web)")" = unhealthy
       - name: Logs on failure
         if: failure()
         working-directory: deploy/compose
@@ -500,6 +526,11 @@ jobs:
           cache: pnpm
       - name: Start stack
         run: $COMPOSE up -d --build --wait --wait-timeout 300 apilens web
+      # ci.env has no APILENS_BIND_ADDR, like an .env written before it existed.
+      - name: Ports stay on every interface without APILENS_BIND_ADDR
+        run: |
+          $COMPOSE port web 3000 | grep -Fx 0.0.0.0:3000
+          $COMPOSE port apilens 8080 | grep -Fx 0.0.0.0:8080
       - name: Seed a project and API key
         run: |
           out="$($COMPOSE run --rm --no-deps --entrypoint /apilens apilens seed | tail -n 1)"

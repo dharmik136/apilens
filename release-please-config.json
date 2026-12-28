@@ -29,6 +29,9 @@
         "packages/sdk-browser",
         "packages/sdk-java",
         "deploy/helm"
+      ],
+      "extra-files": [
+        { "type": "generic", "path": "deploy/helm/apilens/Chart.yaml" }
       ]
     },
     "deploy/helm/apilens": {
