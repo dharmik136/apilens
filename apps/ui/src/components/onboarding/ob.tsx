@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Logo } from "@/components/logo";
 import { LINKS, extLink } from "@/lib/links";
 import { emailInitials } from "@/lib/remembered-account";
@@ -89,6 +89,15 @@ function AuthNav() {
 }
 
 /**
+ * Pressing a button or a link under the form leaves the focus in the form's field. A field that is
+ * checked when it is left would show its error during the press, and push the button down and away
+ * from the pointer before the click.
+ */
+function keepFocus(e: MouseEvent) {
+  if ((e.target as Element).closest("a, button")) e.preventDefault();
+}
+
+/**
  * The auth and onboarding frame: the top bar, then one 384px column on the page's own background.
  * Everything in the column shares one left and one right edge: heading, field, a full-width
  * primary button, and the quiet action under it as plain text on the same left edge. The
@@ -126,8 +135,16 @@ export function ObShell({ title, lead, account, busy, children, actions, below, 
             ) : null}
           </header>
           <div className="sx-body">{children}</div>
-          {actions ? <div className="sx-actions">{actions}</div> : null}
-          {below ? <p className="sx-small">{below}</p> : null}
+          {actions ? (
+            <div className="sx-actions" onMouseDown={keepFocus}>
+              {actions}
+            </div>
+          ) : null}
+          {below ? (
+            <p className="sx-small" onMouseDown={keepFocus}>
+              {below}
+            </p>
+          ) : null}
         </div>
       </main>
     </div>

@@ -164,6 +164,7 @@ test("errors are tied to their field with aria-invalid and aria-describedby", as
   await expect(field).toHaveAccessibleDescription(/Enter a work email/);
   await expect(firstName).toHaveAttribute("aria-invalid", "true");
   await expect(firstName).toHaveAccessibleDescription("Enter your first name.");
+  await expect(firstName).toBeFocused();
 
   await openScreen(page, SIGN_IN);
   await page.getByLabel("Work email").fill("nope");
@@ -171,6 +172,23 @@ test("errors are tied to their field with aria-invalid and aria-describedby", as
   await expect(page.getByLabel("Work email")).toHaveAttribute("aria-invalid", "true");
   await expect(page.getByLabel("Work email")).toHaveAccessibleDescription(/Enter a work email/);
 });
+
+// The email is checked when its field is left, and its error pushes everything under it down.
+const WRONG_EMAIL: (AuthScreen & { typed?: string; link: string; opens: string })[] = [
+  { ...SIGN_IN, typed: "nope", link: "Create an account", opens: "Create your account" },
+  // Nothing typed: the empty field has the focus from the start.
+  { name: "recovery", path: "/auth/recovery", title: "Lost your device?", link: "sign in", opens: "Sign in to APILens" },
+  { name: "magic-link-problem", path: "/verify?token=ml_unknown", title: /^(Link expired|We couldn’t sign you in)$/, link: "sign in", opens: "Sign in to APILens" },
+];
+for (const s of WRONG_EMAIL) {
+  test(`${s.name}: a link under a wrong email opens on the first click`, async ({ page }) => {
+    await openScreen(page, s);
+    await expect(page.getByLabel("Work email")).toBeFocused();
+    if (s.typed) await page.getByLabel("Work email").fill(s.typed);
+    await page.getByRole("link", { name: s.link, exact: true }).click();
+    await expect(heading(page, s.opens)).toBeVisible();
+  });
+}
 
 test("buttons are at least 44 px tall at 390 px", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
