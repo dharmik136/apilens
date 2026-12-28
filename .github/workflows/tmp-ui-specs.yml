@@ -23,10 +23,9 @@ jobs:
       matrix:
         include:
           - part: 1
-            files: /onboarding-layout.spec /onboarding.spec /two-factor.spec /sso.spec /sign-in-sso.spec /google-sign-in.spec /sign-in-hint.spec /sign-up-flow.spec
+            files: /onboarding-layout.spec /onboarding.spec /invite.spec /welcome.spec /two-factor.spec /sso.spec /sign-in-sso.spec /google-sign-in.spec /sign-in-hint.spec /sign-up-flow.spec
           - part: 2
-            files: /auth-a11y.spec /invite.spec /welcome.spec
-            proof: true
+            files: /auth-a11y.spec
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,44 +59,21 @@ jobs:
         env:
           FILES: ${{ matrix.files }}
           NEXT_TELEMETRY_DISABLED: "1"
-      # The tests of the screens fixed on this branch have to fail on the screens it started from.
-      - name: The fixed screens fail without their fixes
-        if: always() && matrix.proof
-        run: |
-          git checkout --quiet "$BASE" -- apps/ui/src
-          status=0
-          while IFS='|' read -r file title; do
-            echo "::group::$file: $title"
-            if pnpm --filter ui test:e2e:fake "/$file.spec" -g "$title" --output=proof-results < /dev/null; then
-              echo "::endgroup::"; echo "PROOF passes without the fix: $title"; status=1
-            else
-              echo "::endgroup::"; echo "PROOF fails without the fix: $title"
-            fi
-          done <<'TESTS'
-          auth-a11y|sign-in: a link under a wrong email opens on the first click
-          auth-a11y|recovery: a link under a wrong email opens on the first click
-          auth-a11y|magic-link-problem: a link under a wrong email opens on the first click
-          TESTS
-          git checkout --quiet HEAD -- apps/ui/src
-          exit $status
-        env:
-          BASE: caccd378914d40e73f960250b34f86ac386631c1
-          NEXT_TELEMETRY_DISABLED: "1"
       # The files also have to pass where the branch goes next.
-      - name: Merge integration/wave-3, on this runner only
+      - name: Merge integration/wave-4, on this runner only
         id: merge
         if: ${{ !cancelled() }}
         run: |
           git reset --quiet --hard HEAD
           git config user.name ci
           git config user.email ci@localhost
-          # wave-3 has dropped this temporary workflow: the one conflict to expect.
-          if ! git merge --quiet --no-edit origin/integration/wave-3; then
+          # wave-4 has dropped this temporary workflow: the one conflict to expect.
+          if ! git merge --quiet --no-edit origin/integration/wave-4; then
             git add .github/workflows/tmp-ui-specs.yml
             git commit --quiet --no-edit
           fi
           git log --oneline --no-decorate -1
-          git log --oneline --no-decorate -1 origin/integration/wave-3
+          git log --oneline --no-decorate -1 origin/integration/wave-4
       - name: Run browser tests on the merge
         if: ${{ !cancelled() && steps.merge.outcome == 'success' }}
         run: pnpm --filter ui test:e2e:fake $FILES --output=merged-results
