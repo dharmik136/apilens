@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.IntToLongFunction;
 import org.junit.jupiter.api.Test;
 
 class ResourceSamplerTest {
@@ -241,6 +242,70 @@ class ResourceSamplerTest {
       sampler.sampleNow();
     }
     assertEquals(Duration.ofSeconds(15), sampler.effectiveInterval());
+  }
+
+  /** A collector whose sample number {@code n} (from 1) costs {@code costNanos(n)} of fake CPU time. */
+  static Collector costing(AtomicLong cpu, IntToLongFunction costNanos) {
+    AtomicInteger calls = new AtomicInteger();
+    return new Collector() {
+      @Override
+      public String name() {
+        return "runtime";
+      }
+
+      @Override
+      public String capability() {
+        return "runtime.jvm";
+      }
+
+      @Override
+      public boolean sample(Window window, long now) {
+        cpu.addAndGet(costNanos.applyAsLong(calls.incrementAndGet()));
+        return true;
+      }
+    };
+  }
+
+  @Test
+  void theThreadsWarmUpSampleDoesNotBackOff() throws Exception {
+    AtomicLong cpu = new AtomicLong();
+    // 200 ms once (class loading), then 10 µs.
+    ResourceSampler sampler = new ResourceSampler(Duration.ofSeconds(15),
+        List.of(costing(cpu, n -> n == 1 ? 200_000_000L : 10_000L)), System::nanoTime, cpu::get);
+    sampler.start();
+    try {
+      Map<String, Object> block = null;
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (block == null && System.nanoTime() < deadline) {
+        Thread.sleep(5);
+        block = sampler.drain();
+      }
+      assertNotNull(block, "the first sample is taken at once");
+      assertEquals(200_000L, block.get("sampler_cost_us"), "still reported");
+      assertEquals(List.of(), block.get("flags"));
+      assertEquals(Duration.ofSeconds(15), sampler.effectiveInterval());
+    } finally {
+      sampler.stop();
+    }
+  }
+
+  @Test
+  void theThreadBacksOffWhenSamplesStayExpensive() throws Exception {
+    AtomicLong cpu = new AtomicLong();
+    Duration interval = Duration.ofMillis(10);
+    ResourceSampler sampler = new ResourceSampler(interval,
+        List.of(costing(cpu, n -> 200_000_000L)), System::nanoTime, cpu::get);
+    sampler.start();
+    try {
+      Duration capped = interval.multipliedBy(ResourceSampler.MAX_BACKOFF);
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (!sampler.effectiveInterval().equals(capped) && System.nanoTime() < deadline) {
+        Thread.sleep(5);
+      }
+      assertEquals(capped, sampler.effectiveInterval());
+    } finally {
+      sampler.stop();
+    }
   }
 
   @Test

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed: the runtime resources sampler no longer starts backed off. Its first
+  sample includes one-time class loading, which could exceed the 0.1% budget,
+  double the first interval and flag the block `sampler_backoff`.
 - Application logs (ADR 0025). `apilens.capture-logs` (env
   `APILENS_CAPTURE_LOGS`) now takes a level, the same as the Python and JS
   SDKs: `errors` (the default), `warning`, `info` or `debug`; `off` still
