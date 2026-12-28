@@ -13,6 +13,10 @@ disappears from the list.
 * Django: connections are per thread, so ``used`` is the open connections of
   the alias across all threads; Django has no idle pool or maximum.
 
+Pools are reported per process, not per app. With several apps in one process
+every client reports all of them: a pool is often opened at import time or
+shared, so nothing says reliably which app it belongs to.
+
 No pool in use: no ``pools`` key at all.
 """
 

@@ -1235,6 +1235,12 @@ latency and errors can be split per instance next to its resources.
 - **Containers.** Every worker of a container sends the same `container`
   numbers with its `container_id`; APILens keeps one series per container and
   never adds the workers' RSS together.
+- **Several apps in one process.** Resources describe the process, so each
+  app's client reports all of it, including every database pool with its
+  database name or Django alias. The SDK cannot tell which app a pool belongs
+  to. If the apps report to projects that must not see each other's pools, turn
+  sampling off for them (`capture_resources=False`) or run them in separate
+  processes.
 - **Process list privacy.** Only `/proc/<pid>/stat`, `comm` and `cgroup` are
   read: never `cmdline`, `environ` or `cwd`, so a `--password=...` argument
   never leaves the host. Only processes in the SDK's own cgroup are listed,
