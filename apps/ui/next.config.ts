@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
   // The dev-mode "N" badge floats over the corner controls (avatar, sidebar toggle).
   devIndicators: false,
   env: linkEnv,
+  // The built assets. Everything else gets its security headers from src/proxy.ts.
+  headers: async () => [{ source: "/_next/:path*", headers: [{ key: "X-Content-Type-Options", value: "nosniff" }] }],
 };
 
 export default nextConfig;

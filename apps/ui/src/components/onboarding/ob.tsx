@@ -186,12 +186,3 @@ export function ObWay({ icon, label, hint, onClick, href, disabled }: { icon: Ob
     </button>
   );
 }
-
-/** A provider logo. Without `label` it is decorative: the button around it already names it. */
-export const Brand = ({ src, label }: { src: string; label?: string }) => (
-  <span
-    className="al-brand"
-    style={{ ["--src" as string]: `url(https://cdn.jsdelivr.net/npm/simple-icons@13.21.0/icons/${src}.svg)`, width: 16, height: 16 }}
-    {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
-  />
-);

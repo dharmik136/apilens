@@ -93,10 +93,12 @@ func TestSecurityHeadersOnAuthEndpoints(t *testing.T) {
 }
 
 func TestNonAuthPathsUntouched(t *testing.T) {
-	h := newTestHandler(t)
+	// The middleware on its own: the server sets headers of its own on every path.
+	h := Middleware(config.IdentityConfig{Issuer: "https://api.example.com"})(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 	for _, path := range []string{server.APIPrefix + "/other", server.APIPrefix + "/authz", "/livez"} {
 		rec := serve(h, http.MethodGet, path, map[string]string{"Origin": "https://evil.example"})
-		if rec.Header().Get("Cache-Control") != "" || rec.Header().Get("Referrer-Policy") != "" {
+		if len(rec.Header()) != 0 {
 			t.Errorf("%s got identity headers: %v", path, rec.Header())
 		}
 	}

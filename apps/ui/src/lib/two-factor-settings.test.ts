@@ -106,6 +106,10 @@ describe("backupCodesPrintHtml", () => {
     expect(html).toContain("a&#60;b&#62;@example.com");
     expect(html).not.toContain("<b>");
   });
+
+  it("has no <style>, which the page's security policy would block", () => {
+    expect(backupCodesPrintHtml(["abcd-2345"], null)).not.toMatch(/<style/i);
+  });
 });
 
 describe("setupCodeError", () => {
