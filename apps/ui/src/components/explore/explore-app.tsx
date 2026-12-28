@@ -415,6 +415,13 @@ export function ExploreApp({
     if (next) openRequest(next);
   };
 
+  /** Closes the open request; focus inside its drawer goes back to its row, as a dialog's does. */
+  const closeRequest = () => {
+    const at = rows?.findIndex((r) => r.id === qRef.current.id) ?? -1;
+    if (document.activeElement?.closest(".exd-sheet")) document.querySelector<HTMLElement>(`.exl-grid [data-index="${at}"]`)?.focus({ preventScroll: true });
+    openRequest(undefined);
+  };
+
   const reload = () => {
     setRefresh((n) => n + 1);
     startTransition(() => router.refresh());
@@ -439,7 +446,7 @@ export function ExploreApp({
       if (isTyping(e.target) || mod || e.altKey) return;
       if (e.key === "Escape") {
         if (document.querySelector(".org-pop, .ext-pop")) return;
-        if (qRef.current.id) openRequest(undefined);
+        if (qRef.current.id) closeRequest();
         else if (selected.size) clearSelection();
         return;
       }
@@ -703,7 +710,7 @@ export function ExploreApp({
             inList={openRow !== null || rows === null}
             link={exploreUrl(project, q)}
             api={filterApi}
-            onClose={() => openRequest(undefined)}
+            onClose={closeRequest}
             onMove={move}
             canPrev={Boolean(rows && openRow && rows[0]?.id !== q.id)}
             canNext={Boolean(rows && openRow && rows[rows.length - 1]?.id !== q.id)}
