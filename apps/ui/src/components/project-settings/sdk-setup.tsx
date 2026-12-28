@@ -6,14 +6,15 @@ import { CodeBlock } from "@/components/code-block";
 import { keysPath } from "@/lib/api-keys";
 import { formatAgo } from "@/lib/first-data";
 import type { IngestStatus } from "@/lib/identity";
-import { KEY_PLACEHOLDER, appIdFor, appNameNote } from "@/lib/install";
+import { INGEST_URL_MISSING, KEY_PLACEHOLDER, appIdFor, appNameNote } from "@/lib/install";
 import { LINKS, extLink } from "@/lib/links";
 import { formatExact } from "@/lib/passkey-settings";
 import { useCan } from "@/lib/permissions";
 import { radioKeyTarget } from "@/lib/radio-group";
-import { type AppSetupStatus, SDK_LANGUAGES, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "@/lib/sdk-setup";
+import { type AppSetupStatus, BUILD_NOTES, SDK_LANGUAGES, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "@/lib/sdk-setup";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { PROJECT_SETTINGS } from "@/lib/data";
+import { Notice } from "../notice";
 import { PageHeader } from "../page-header";
 import "../org-settings/org-settings.css";
 import "../security/security.css";
@@ -23,7 +24,7 @@ import "./sdk-setup.css";
 export interface SdkSetupLoad {
   apps: AppSetupStatus[] | null;
   ingest: IngestStatus | null;
-  /** `APILENS_PUBLIC_INGEST_URL`, where the snippets send data. */
+  /** `APILENS_PUBLIC_INGEST_URL`, where the snippets send data. Empty when it is not set. */
   ingestUrl: string;
 }
 
@@ -49,6 +50,7 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
   const canCreateKey = useCan("api_keys.create").allowed;
   const appId = appIdFor(project);
   const snippets = setupSnippets(language, project, ingestUrl);
+  const buildNote = BUILD_NOTES[language];
   const docs = sdkDocs(LINKS.docs, language);
   const current = SDK_LANGUAGES.find((l) => l.id === language) ?? SDK_LANGUAGES[0];
   const tabId = (id: string) => `${tabsId}-${id}`;
@@ -77,9 +79,7 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
           </div>
           <div>
             <dt>Ingest URL</dt>
-            <dd>
-              <code>{ingestUrl}</code>
-            </dd>
+            <dd>{ingestUrl ? <code>{ingestUrl}</code> : "Not set"}</dd>
           </div>
           <div>
             <dt>API key</dt>
@@ -88,6 +88,11 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
             </dd>
           </div>
         </dl>
+        {!ingestUrl ? (
+          <Notice tone="warn" role="note" className="sdk-notice">
+            {INGEST_URL_MISSING}
+          </Notice>
+        ) : null}
         <p className="sdk-note">
           Replace <code>{KEY_PLACEHOLDER}</code> with an ingest key. A key’s full value is shown once, when it’s created.{" "}
           {canCreateKey ? (
@@ -122,6 +127,7 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
           ))}
         </div>
         <div className="sdk-panel ins-snippets" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={tabId(language)}>
+          {buildNote ? <p className="sdk-note">{buildNote}</p> : null}
           {snippets.map((s) => (
             <CodeBlock key={`${language}-${s.id}`} snippet={s} />
           ))}

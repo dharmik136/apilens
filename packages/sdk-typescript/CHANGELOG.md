@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Changed: there is no default ingest address. Set `baseUrl` or
+  `APILENS_BASE_URL` to your ingest URL. Without one the SDK sends nothing,
+  starts no timer and logs one warning. Apps that set an address are not
+  affected.
 - Fixed: heartbeats, the metadata report and the default `User-Agent` said
   version 0.1.0 whatever version was installed. They now carry the version
   in `package.json`.

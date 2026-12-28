@@ -5,7 +5,7 @@ description: "Read your API traffic with one query document: totals, trends, top
 
 The Query API reads the data behind Traffic and Explore. You send one JSON document, the **query**, and get back a **frame**: typed columns plus a note of how the result was read. Explore's filters, saved views and the [MCP server](/query/mcp) all use the same query.
 
-**Host:** your dashboard API, for example `https://api.apilens.ai`.
+**Host:** your install's API address, for example `https://api.example.com`. With Docker Compose that is port 8080, the address your SDKs send to, not the dashboard on port 3000.
 
 ## Authentication
 
@@ -14,7 +14,7 @@ Use a project **read key** (scope `read`) as `Authorization: Bearer <read_key>`;
 ## Run a query
 
 ```bash
-curl -s https://api.apilens.ai/api/v1/query \
+curl -s https://api.example.com/api/v1/query \
   -H "Authorization: Bearer $APILENS_READ_KEY" -H "Content-Type: application/json" \
   -d '{
     "dataset": "requests",

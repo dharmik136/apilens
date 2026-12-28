@@ -22,7 +22,7 @@ The Java SDK (`ai.apilens:apilens-java-sdk` 0.1.0) captures reactive Spring Boot
 Build and install the jar once (needs Maven):
 
 ```bash
-git clone -b main-sandbox https://github.com/apilens/apilens.git
+git clone -b main-sandbox https://github.com/dharmik136/apilens.git
 cd apilens/packages/sdk-java
 mvn install    # installs ai.apilens:apilens-java-sdk:0.1.0 into ~/.m2
 ```
@@ -57,6 +57,7 @@ Set the API key in the environment, and the app name in `application.properties`
 
 ```bash
 export APILENS_API_KEY=apilens_...
+export APILENS_BASE_URL=https://ingest.example.com/v1
 ```
 
 ```properties
@@ -174,6 +175,7 @@ Spring Boot maps each `apilens.*` property to an environment variable: `apilens.
 
 ```bash
 APILENS_API_KEY=apilens_...          # project key, from your secret store
+APILENS_BASE_URL=https://ingest.example.com/v1   # your ingest URL
 APILENS_APP_ID=orders-api
 APILENS_ENVIRONMENT=production
 APILENS_CAPTURE_PROFILE=metadata     # metadata | redacted | full
@@ -183,7 +185,7 @@ APILENS_REDACT_QUERY_PARAMS=^email$,token
 # APILENS_PARAMETRIZE_PATHS=false    # no heuristic path templating
 ```
 
-`APILENS_ENABLED=false` (or `apilens.enabled=false`) turns the SDK off on the next deploy ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)). The full list is in the SDK's [environment variable reference](https://github.com/apilens/apilens/blob/main-sandbox/packages/sdk-java/README.md#environment-variables).
+`APILENS_ENABLED=false` (or `apilens.enabled=false`) turns the SDK off on the next deploy ([SDK runbook](/guides/sdk-runbook#stop-capture-kill-switch)). The full list is in the SDK's [environment variable reference](https://github.com/dharmik136/apilens/blob/main-sandbox/packages/sdk-java/README.md#environment-variables).
 
 ## Next steps
 

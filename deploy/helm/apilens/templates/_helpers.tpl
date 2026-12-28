@@ -97,6 +97,15 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 {{- end }}
 
+{{/* Public ingest URL shown in install snippets: web.publicIngestUrl, else derived from ingress.ingestHost. Empty when neither is set. */}}
+{{- define "apilens.webPublicIngestUrl" -}}
+{{- if .Values.web.publicIngestUrl }}
+{{- .Values.web.publicIngestUrl }}
+{{- else if .Values.ingress.ingestHost }}
+{{- printf "%s://%s" (ternary "https" "http" (not (empty .Values.ingress.tls))) .Values.ingress.ingestHost }}
+{{- end }}
+{{- end }}
+
 {{/* Role that serves sign-in (identity, else all). Empty when neither is enabled. */}}
 {{- define "apilens.identityRole" -}}
 {{- if (dig "identity" "enabled" false .Values.roles) }}identity

@@ -64,9 +64,9 @@ all = [
 ]
 
 [project.urls]
-Homepage = "https://apilens.ai"
+Homepage = "https://github.com/dharmik136/apilens/tree/main-sandbox/packages/sdk-python"
 Documentation = "https://apilens.ai"
-Repository = "https://github.com/apilens/apilens"
+Repository = "https://github.com/dharmik136/apilens"
 
 [tool.hatch.version]
 path = "apilens/_version.py"

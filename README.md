@@ -39,6 +39,7 @@ app = FastAPI()
 app.add_middleware(
     ApiLensMiddleware,
     api_key=os.environ["APILENS_API_KEY"],  # project API key
+    base_url="https://ingest.example.com/v1",
     app_id="orders-api",                    # your service's name
     env="production",                       # environment (default "production")
 )

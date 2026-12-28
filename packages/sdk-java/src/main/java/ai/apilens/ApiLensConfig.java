@@ -19,6 +19,8 @@ public final class ApiLensConfig {
   public static final String ENV_SEND_HEARTBEAT = "APILENS_SEND_HEARTBEAT";
   /** Env kill switch: {@code APILENS_SEND_METADATA=false} never sends the app metadata report. */
   public static final String ENV_SEND_METADATA = "APILENS_SEND_METADATA";
+  /** Fallback for {@link #baseUrl()} when the builder leaves it blank. */
+  public static final String ENV_BASE_URL = "APILENS_BASE_URL";
   /** First app-name fallback when {@code appId} is not set in code. */
   public static final String ENV_APP_ID = "APILENS_APP_ID";
   /** Second app-name fallback: the OpenTelemetry service name. */
@@ -67,6 +69,7 @@ public final class ApiLensConfig {
   private final Duration retryBackoffBase;
   private final Duration retryBackoffMax;
   private final boolean enabled;
+  private final boolean missingBaseUrl;
   private final String userAgent;
   private final boolean sendHeartbeat;
   private final String heartbeatPath;
@@ -89,7 +92,8 @@ public final class ApiLensConfig {
     String[] app = resolveAppId(builder.appId, builder.env);
     this.appId = app[0];
     this.appIdSource = app[1];
-    this.baseUrl = Strings.firstNonBlank(builder.baseUrl, "https://ingest.apilens.ai/v1");
+    // No default address: with none in code or in the environment the client is off.
+    this.baseUrl = Strings.firstNonBlank(builder.baseUrl, builder.env.string(ENV_BASE_URL));
     this.ingestPath = Strings.firstNonBlank(builder.ingestPath, "requests");
     this.spansPath = Strings.firstNonBlank(builder.spansPath, "traces");
     this.logsPath = Strings.firstNonBlank(builder.logsPath, "logs");
@@ -109,7 +113,8 @@ public final class ApiLensConfig {
     this.maxRetryDuration = builder.maxRetryDuration;
     this.retryBackoffBase = builder.retryBackoffBase;
     this.retryBackoffMax = builder.retryBackoffMax;
-    this.enabled = builder.enabled;
+    this.enabled = builder.enabled && !baseUrl.isEmpty();
+    this.missingBaseUrl = builder.enabled && baseUrl.isEmpty();
     this.userAgent = Strings.firstNonBlank(builder.userAgent, "apilens-java-sdk/" + ApiLensVersion.VERSION);
     this.sendHeartbeat = builder.sendHeartbeat;
     this.heartbeatPath = Strings.firstNonBlank(builder.heartbeatPath, "heartbeat");
@@ -164,7 +169,7 @@ public final class ApiLensConfig {
     set(env.string("APILENS_PROJECT_SLUG"), builder::projectSlug);
     // APILENS_APP_ID (then OTEL_SERVICE_NAME) is the appId fallback, resolved in build().
     builder.env = env;
-    set(env.string("APILENS_BASE_URL"), builder::baseUrl);
+    set(env.string(ENV_BASE_URL), builder::baseUrl);
     set(env.string("APILENS_ENVIRONMENT"), builder::environment);
     set(env.bool("APILENS_ENABLED"), builder::enabled);
     set(env.integer("APILENS_BATCH_SIZE"), builder::batchSize);
@@ -244,8 +249,17 @@ public final class ApiLensConfig {
     return "APILens: app \"" + appId + "\" (from " + appIdSource + ")";
   }
 
+  /**
+   * The ingest address: the {@code baseUrl} set in code, else {@code APILENS_BASE_URL}, else
+   * {@code ""}. There is no default; without one {@link #enabled()} is false.
+   */
   public String baseUrl() {
     return baseUrl;
+  }
+
+  /** Whether the SDK is off only because no ingest address is set. */
+  boolean missingBaseUrl() {
+    return missingBaseUrl;
   }
 
   public String ingestPath() {
@@ -473,7 +487,7 @@ public final class ApiLensConfig {
     private boolean captureProcessList = true;
     private boolean captureDependencies = true;
     private boolean keepSlowTraces = true;
-    /** Where the appId, release and commit fallbacks are read from. */
+    /** Where the appId, baseUrl, release and commit fallbacks are read from. */
     private ApiLensEnv env = ApiLensEnv.system();
 
     private Builder() {}
@@ -498,6 +512,7 @@ public final class ApiLensConfig {
       return this;
     }
 
+    /** Your ingest URL. Blank falls back to {@code APILENS_BASE_URL}; with neither, nothing is sent. */
     public Builder baseUrl(String baseUrl) {
       this.baseUrl = baseUrl;
       return this;

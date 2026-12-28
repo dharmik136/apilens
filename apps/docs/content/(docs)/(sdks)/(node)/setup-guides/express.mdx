@@ -22,7 +22,7 @@ The JavaScript SDK (`apilens-js-sdk` 0.1.1) is in beta. The Express middleware c
 Build the package once, from the `main-sandbox` branch:
 
 ```bash
-git clone -b main-sandbox https://github.com/apilens/apilens.git
+git clone -b main-sandbox https://github.com/dharmik136/apilens.git
 cd apilens
 pnpm install
 pnpm --filter apilens-js-sdk build
@@ -57,6 +57,7 @@ const app = express();
 
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "storefront-web",   // your service's name; the app appears on first data
   environment: "production",
 });
@@ -114,6 +115,7 @@ Every profile still sends the base record, so metrics stay exact. Start a first 
 ```javascript
 useApiLens(app, {
   apiKey: process.env.APILENS_API_KEY,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "storefront-web",
   captureProfile: "metadata",   // metadata | redacted | full
 });
@@ -130,7 +132,7 @@ Options are camelCase. Only `api_key`, `app_id`, `base_url`, `project_slug`, `in
 | `apiKey` | required | Project API key |
 | `appId` | `APILENS_APP_ID`, then `OTEL_SERVICE_NAME`, then the default app | Your service's name. An unknown name creates the app ([apps](/platform/projects-apps-keys)) |
 | `environment` | `"production"` | Environment label |
-| `baseUrl` | `https://ingest.apilens.ai/v1` | Ingest endpoint |
+| `baseUrl` | none | Your ingest URL; nothing is sent without it |
 | `enabled` | `true` | Master switch |
 | `captureProfile` | unset (= `full`) | `metadata`, `redacted` or `full` |
 | `requestLogging` | — | Header and body flags: `captureHeaders`, `capturePayloads`, `logRequestBody`, `logResponseBody`, `maxPayloadBytes` |
@@ -154,7 +156,7 @@ Options are camelCase. Only `api_key`, `app_id`, `base_url`, `project_slug`, `in
 | `flushOnShutdown` | `true` | Flush on `beforeExit`, `SIGTERM` and `SIGINT` |
 | `shutdownTimeoutMs` | `5000` | Upper bound on that flush |
 
-The full list is in the [SDK README](https://github.com/apilens/apilens/blob/main-sandbox/packages/sdk-typescript/README.md). Retries and the queue are covered in [Delivery](/sdk-reference/delivery).
+The full list is in the [SDK README](https://github.com/dharmik136/apilens/blob/main-sandbox/packages/sdk-typescript/README.md). Retries and the queue are covered in [Delivery](/sdk-reference/delivery).
 
 ### Database spans
 
@@ -201,6 +203,7 @@ Only some options can be set from the environment. Precedence is **explicit opti
 
 ```bash
 APILENS_API_KEY=apilens_...          # project key, from your secret store
+APILENS_BASE_URL=https://ingest.example.com/v1   # your ingest URL
 APILENS_APP_ID=storefront-web
 APILENS_ENVIRONMENT=production
 APILENS_CAPTURE_PROFILE=metadata     # metadata | redacted | full

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Changed: there is no default ingest address. Set `apilens.base-url`,
+  `ApiLensConfig.builder().baseUrl(...)` or `APILENS_BASE_URL` to your ingest
+  URL. Without one the SDK sends nothing, starts no thread and logs one
+  warning. Apps that set an address are not affected.
 - Fixed: the runtime resources sampler no longer starts backed off. Its first
   sample includes one-time class loading, which could exceed the 0.1% budget,
   double the first interval and flag the block `sampler_backoff`.

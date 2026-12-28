@@ -481,6 +481,62 @@ jobs:
       - name: Test against a fake ingest
         run: packages/action-release/test/release_test.sh
 
+  no-default-ingest:
+    name: No built-in ingest address
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # An SDK, page or doc that names a hosted ingest sends an install's API key and
+      # telemetry there. The address always comes from the install's own settings.
+      - name: No file names the upstream ingest host
+        run: |
+          status=0
+          git grep -nIiE 'ingest[.]apilens[.]ai' || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "::error::These lines name the upstream ingest host. Use ingest.example.com in examples and no default in code."
+            exit 1
+          fi
+          # git grep exits 1 for "no match"; anything else means the check itself failed.
+          [ "$status" -eq 1 ]
+      # There is no hosted dashboard or API either: a reader who follows one hands over a key.
+      - name: No doc sends readers to an upstream dashboard or API
+        run: |
+          status=0
+          git grep -nIiE '(ingest|api|app)[.]apilens[.]ai' -- \
+            apps/docs 'packages/*/README.md' packages/action-release \
+            ':!apps/docs/content/(blog)/releases/alpha-1-launch.mdx' || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "::error::These lines name an upstream host. Use example.com hosts, and link to /self-host/install for the dashboard."
+            exit 1
+          fi
+          [ "$status" -eq 1 ]
+
+  sdk-install-commands:
+    name: Printed SDK install commands
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.sdk-ts == 'true' || needs.changes.outputs.sdk-java == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      # Runs what the dashboard shows, in containers with nothing else installed.
+      - name: Node.js
+        run: apps/ui/scripts/check-install-commands.sh node
+      - name: Java
+        run: apps/ui/scripts/check-install-commands.sh java
+
   helm:
     name: Helm chart (lint, template)
     needs: changes
@@ -776,6 +832,8 @@ jobs:
       - sdk-browser
       - sdk-java
       - action-release
+      - no-default-ingest
+      - sdk-install-commands
       - helm
       - installer
       - e2e

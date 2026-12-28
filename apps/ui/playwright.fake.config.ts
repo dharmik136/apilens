@@ -39,6 +39,7 @@ export default defineConfig({
         // Test-only key; never reuse it anywhere else.
         SESSION_SECRET: "e2e-fake-only-session-secret-0123456789abcdef",
         APILENS_PUBLIC_URL: UI_URL,
+        APILENS_PUBLIC_INGEST_URL: "http://localhost:8080",
       },
       reuseExistingServer: false,
     },

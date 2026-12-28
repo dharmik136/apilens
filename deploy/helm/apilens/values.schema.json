@@ -203,6 +203,7 @@
         "resources": { "$ref": "#/definitions/resources" },
         "apiUrl": { "type": "string" },
         "publicUrl": { "type": "string" },
+        "publicIngestUrl": { "type": "string" },
         "extraEnv": { "type": "array" }
       }
     },

@@ -8,7 +8,7 @@
 #   INPUT_VERSION      release version; default $GITHUB_SHA, then HEAD
 #   INPUT_ENVIRONMENT  when set, the release also records a deploy
 #   INPUT_URL          link for the release; default the commit page on GitHub
-#   INPUT_INGEST_URL   default https://ingest.apilens.ai
+#   INPUT_INGEST_URL   your ingest base URL; empty = send nothing and warn
 #   INPUT_COMMITS      auto (default) | skip
 #   INPUT_DEPLOYED_AT  RFC 3339 deploy time; default now (server side)
 set -euo pipefail
@@ -55,7 +55,12 @@ case "$commits_mode" in
 esac
 
 # Accept the SDK-style base URL (…/v1) too.
-ingest_url="${INPUT_INGEST_URL:-https://ingest.apilens.ai}"
+ingest_url="${INPUT_INGEST_URL:-}"
+if [ -z "$ingest_url" ]; then
+  # Never guess an address: the request carries the API key and commit data.
+  warn "no ingest address, so nothing was sent. Set the ingest-url input to your APILens ingest URL."
+  exit 0
+fi
 ingest_url="${ingest_url%/}"
 ingest_url="${ingest_url%/v1}"
 

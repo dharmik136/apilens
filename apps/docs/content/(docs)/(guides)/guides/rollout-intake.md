@@ -58,7 +58,7 @@ The SDK sends batches over HTTPS to the ingest endpoint. Confirm the service can
 
 | Field | Value |
 |---|---|
-| Ingest URL | e.g. `https://ingest.apilens.ai` or your self-hosted ingest host |
+| Ingest URL | your install's ingest host, e.g. `https://ingest.example.com` |
 | Outbound internet allowed? | yes / no / allow-list only |
 | Egress proxy | none, or the `HTTPS_PROXY` value |
 | Firewall / allow-list change needed? | ticket link |

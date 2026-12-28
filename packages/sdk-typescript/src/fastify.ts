@@ -6,7 +6,7 @@
  * import { apiLensFastify, setConsumer } from "apilens-js-sdk/fastify";
  *
  * const app = Fastify();
- * await app.register(apiLensFastify, { apiKey: process.env.APILENS_API_KEY, appId: "orders-api" });
+ * await app.register(apiLensFastify, { apiKey: process.env.APILENS_API_KEY, baseUrl: "https://ingest.example.com/v1", appId: "orders-api" });
  * ```
  *
  * Hooks: `onRequest` starts the capture (and the trace), `preHandler`

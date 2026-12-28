@@ -259,6 +259,7 @@ function ingestApp(config: ApiLensExpressConfig): { app: express.Express; calls:
   useApiLens(app, {
     apiKey: "test-api-key",
     appId: "test-app",
+    baseUrl: "https://ingest.example.com/v1",
     compress: false,
     // beforeEach clears every APILENS_* var, including the setup.ts
     // heartbeat/metadata/spans kill switches, so turn them off explicitly here.
