@@ -116,6 +116,12 @@ test("no signed-in page needs more than the policy allows", async ({ page }) => 
 // dashboard that way would stop at the identity provider.
 test("signing in with SSO and with Google leaves the dashboard and comes back", async ({ page }) => {
   const blocked = blockedOn(page);
+  // Google first: once someone has signed in here, the page offers their account instead.
+  await page.route("**/api/v1/auth/google/start*", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Google</h1>" }));
+  await page.goto("/sign-in");
+  await page.getByRole("link", { name: "Continue with Google" }).click();
+  await expect(page.getByRole("heading", { name: "Google", exact: true })).toBeVisible();
+
   await page.goto("/sign-in");
   await page.getByLabel("Work email").fill("ada@acme.example.com");
   await page.getByLabel("Work email").press("Enter");
@@ -129,11 +135,6 @@ test("signing in with SSO and with Google leaves the dashboard and comes back", 
   await page.getByRole("textbox").fill("ada@acme.example.com");
   await page.getByRole("textbox").press("Enter");
   await expect(page.getByRole("heading", { name: "Fake IdP sign-in" })).toBeVisible();
-
-  await page.route("**/api/v1/auth/google/start*", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Google</h1>" }));
-  await page.goto("/sign-in");
-  await page.getByRole("link", { name: "Continue with Google" }).click();
-  await expect(page.getByRole("heading", { name: "Google", exact: true })).toBeVisible();
   expect(blocked).toEqual([]);
 });
 

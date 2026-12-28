@@ -235,6 +235,7 @@ jobs:
         if: matrix.shard == 1
         run: pnpm --filter ui test:e2e:fake browser-policy --reporter=list
       - name: Nothing blocked, except where a test asks for it
+        if: always()
         run: |
           cat "$POLICY_LOG"
           ! grep -v "^browser-policy.spec.ts | a script without the page's nonce" "$POLICY_LOG"
