@@ -658,6 +658,26 @@ class ApiLensSpringFilterTest {
         capturedIp(ApiLensSpringOptions.builder().captureIp(false).anonymizeIp(true).build()));
   }
 
+  /** Known gap: the IP options do not cover captured forwarding headers. Flip this when they do. */
+  @Test
+  void ipOptionsDoNotCoverCapturedHeadersYet() throws Exception {
+    for (ApiLensSpringOptions options : List.of(
+        ApiLensSpringOptions.builder().captureIp(false).build(),
+        ApiLensSpringOptions.builder().anonymizeIp(true).build())) {
+      try (IngestServer server = IngestServer.start()) {
+        ApiLensClient client = testClient(server);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/orders");
+        request.addHeader("X-Forwarded-For", "203.0.113.42");
+        new ApiLensSpringFilter(client, options).doFilter(request, new MockHttpServletResponse(), okChain());
+        client.flushAll();
+        String body = server.bodies().get(0);
+        client.shutdown(false);
+        assertFalse(body.contains("\"ip_address\":\"203.0.113.42\""), body);
+        assertTrue(body.contains("203.0.113.42"), body);
+      }
+    }
+  }
+
   @Test
   void propertiesMapIpPrivacyToSpringOptions() {
     ApiLensProperties properties = new ApiLensProperties();

@@ -57,6 +57,26 @@ class ApiLensWebFilterTest {
     }
   }
 
+  /** Known gap: the IP options do not cover captured forwarding headers. Flip this when they do. */
+  @Test
+  void ipOptionsDoNotCoverCapturedHeadersYet() throws Exception {
+    for (ApiLensSpringOptions options : List.of(
+        ApiLensSpringOptions.builder().captureIp(false).build(),
+        ApiLensSpringOptions.builder().anonymizeIp(true).build())) {
+      try (IngestServer server = IngestServer.start()) {
+        ApiLensClient client = testClient(server);
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+            MockServerHttpRequest.get("/orders").header("X-Forwarded-For", "203.0.113.42").build());
+        new ApiLensWebFilter(client, options).filter(exchange, ex -> Mono.empty()).block();
+        client.flushAll();
+        String body = server.bodies().get(0);
+        client.shutdown(false);
+        assertTrue(!body.contains("\"ip_address\":\"203.0.113.42\""), body);
+        assertTrue(body.contains("203.0.113.42"), body);
+      }
+    }
+  }
+
   @Test
   void bodyCaptureRespectsTheCapAndContentType() throws Exception {
     try (IngestServer server = IngestServer.start()) {
