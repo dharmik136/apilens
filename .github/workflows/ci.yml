@@ -1,7 +1,7 @@
 # CI for the APILens monorepo.
 #
-# Only the jobs affected by a change run (dorny/paths-filter); merge-queue runs
-# execute everything. `ci-passed` aggregates every job and is the ONLY check to
+# On pull requests only the jobs affected by the change run (dorny/paths-filter);
+# merge-queue runs and pushes execute everything. `ci-passed` aggregates every job and is the ONLY check to
 # mark as required in branch protection — requiring path-filtered jobs directly
 # would block merges whenever they are skipped.
 #
@@ -16,10 +16,13 @@ on:
     branches: [main, v2, main-sandbox]
   merge_group:
   push:
-    branches: [v2]
+    branches: [v2, main-sandbox]
 
 permissions: {}
 
+# A newer commit cancels the running checks of a pull request. Pushes to a branch
+# queue instead, and GitHub keeps only the newest queued run: that is safe because
+# a push run executes every job, so it also covers the pushes it replaced.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -48,25 +51,25 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      go: ${{ github.event_name == 'merge_group' || steps.filter.outputs.go == 'true' }}
-      authz: ${{ github.event_name == 'merge_group' || steps.filter.outputs.authz == 'true' }}
-      web: ${{ github.event_name == 'merge_group' || steps.filter.outputs.web == 'true' }}
-      e2e: ${{ github.event_name == 'merge_group' || steps.filter.outputs.e2e == 'true' }}
-      sdk-python: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-python == 'true' }}
-      sdk-ts: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-ts == 'true' }}
-      sdk-browser: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-browser == 'true' }}
-      sdk-java: ${{ github.event_name == 'merge_group' || steps.filter.outputs.sdk-java == 'true' }}
-      action-release: ${{ github.event_name == 'merge_group' || steps.filter.outputs.action-release == 'true' }}
-      helm: ${{ github.event_name == 'merge_group' || steps.filter.outputs.helm == 'true' }}
-      compose: ${{ github.event_name == 'merge_group' || steps.filter.outputs.compose == 'true' }}
-      workflows: ${{ github.event_name == 'merge_group' || steps.filter.outputs.workflows == 'true' }}
+      go: ${{ github.event_name != 'pull_request' || steps.filter.outputs.go == 'true' }}
+      authz: ${{ github.event_name != 'pull_request' || steps.filter.outputs.authz == 'true' }}
+      web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web == 'true' }}
+      e2e: ${{ github.event_name != 'pull_request' || steps.filter.outputs.e2e == 'true' }}
+      sdk-python: ${{ github.event_name != 'pull_request' || steps.filter.outputs.sdk-python == 'true' }}
+      sdk-ts: ${{ github.event_name != 'pull_request' || steps.filter.outputs.sdk-ts == 'true' }}
+      sdk-browser: ${{ github.event_name != 'pull_request' || steps.filter.outputs.sdk-browser == 'true' }}
+      sdk-java: ${{ github.event_name != 'pull_request' || steps.filter.outputs.sdk-java == 'true' }}
+      action-release: ${{ github.event_name != 'pull_request' || steps.filter.outputs.action-release == 'true' }}
+      helm: ${{ github.event_name != 'pull_request' || steps.filter.outputs.helm == 'true' }}
+      compose: ${{ github.event_name != 'pull_request' || steps.filter.outputs.compose == 'true' }}
+      workflows: ${{ github.event_name != 'pull_request' || steps.filter.outputs.workflows == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
-        if: github.event_name != 'merge_group'
+        if: github.event_name == 'pull_request'
         with:
           filters: |
             go:
