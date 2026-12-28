@@ -84,37 +84,49 @@ func (c authClient) mustJSON(method, path, bearer string, body any, want int, ou
 	}
 }
 
-var sixDigits = regexp.MustCompile(`\b(\d{6})\b`)
+// emailedCode is the code on its own line of the plain-text body, shown as "123 456".
+var emailedCode = regexp.MustCompile(`(?m)^\s*(\d{3}) (\d{3})\s*$`)
+
+// mailpitJSON decodes the response of a Mailpit API GET into out.
+func mailpitJSON(t *testing.T, u string, out any) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, u, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("mailpit: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("mailpit GET %s = %d", u, resp.StatusCode)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		t.Fatalf("mailpit GET %s: %v", u, err)
+	}
+}
 
 // mailpitCode waits for the sign-in email to `to` in Mailpit and returns the
-// 6-digit code from its subject ("Your APILens sign-in code is 123456").
+// 6-digit code from its body (the subject never carries it).
 func mailpitCode(t *testing.T, mailpit, to string) string {
 	t.Helper()
-	u := mailpit + "/api/v1/search?" + url.Values{"query": {`to:"` + to + `"`}}.Encode()
+	search := mailpit + "/api/v1/search?" + url.Values{"query": {`to:"` + to + `"`}}.Encode()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, u, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("mailpit: %v", err)
-		}
 		var list struct {
 			Messages []struct {
-				Subject string `json:"Subject"`
+				ID string `json:"ID"`
 			} `json:"messages"`
 		}
-		status := resp.StatusCode
-		err = json.NewDecoder(resp.Body).Decode(&list)
-		_ = resp.Body.Close()
-		if status != http.StatusOK || err != nil {
-			t.Fatalf("mailpit search = %d (%v)", status, err)
-		}
+		mailpitJSON(t, search, &list)
 		for _, m := range list.Messages {
-			if c := sixDigits.FindStringSubmatch(m.Subject); c != nil {
-				return c[1]
+			var msg struct {
+				Text string `json:"Text"`
+			}
+			mailpitJSON(t, mailpit+"/api/v1/message/"+url.PathEscape(m.ID), &msg)
+			if c := emailedCode.FindStringSubmatch(msg.Text); c != nil {
+				return c[1] + c[2]
 			}
 		}
 		if time.Now().After(deadline) {
