@@ -62,6 +62,22 @@ def test_sqlalchemy_queuepool_with_three_checked_out(tmp_path: Path, monkeypatch
     assert "pools" in block["capabilities"]
 
 
+def test_every_client_in_a_process_reports_every_pool(tmp_path: Path, monkeypatch) -> None:
+    # Documented: a pool's app is unknown, so it is not guessed.
+    sqlalchemy = pytest.importorskip("sqlalchemy")
+    from sqlalchemy.pool import QueuePool
+
+    monkeypatch.setattr(pools_mod, "_engines", pools_mod.weakref.WeakSet())
+    engines = [
+        sqlalchemy.create_engine(f"sqlite:///{tmp_path / name}", poolclass=QueuePool) for name in ("a.db", "b.db")
+    ]
+    for engine in engines:
+        pools_mod.track_engine(engine)
+    for sampler in (_sampler(), _sampler()):
+        sampler.sample_now()
+        assert {p["name"] for p in sampler.drain(KEY)["pools"]} >= {"a.db", "b.db"}
+
+
 def test_django_open_connections_per_alias(tmp_path: Path) -> None:
     pytest.importorskip("django")
     code = f"""

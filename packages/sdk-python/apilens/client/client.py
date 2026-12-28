@@ -21,6 +21,7 @@ from email.utils import parsedate_to_datetime
 from typing import Literal
 
 from .._version import __version__
+from ._app import api_key_id
 from ._env import apply_env_defaults, parse_mode
 from ._policy import ALLOW_ALL, DISABLED, Policy, ResourcesPolicy, parse_policy
 from ._release import detect_commit, detect_release
@@ -143,8 +144,8 @@ METADATA_DELAY_SECONDS = 1.0
 METADATA_MAX_RETRIES = 3
 # Env kill switch: APILENS_SEND_METADATA=false never sends the report.
 ENV_SEND_METADATA = "APILENS_SEND_METADATA"
-# (pid, base_url, app_id, environment) already reported by this process.
-_metadata_reported: set[tuple[int, str, str, str]] = set()
+# (pid, base_url, api_key_id, app_id, environment) already reported by this process.
+_metadata_reported: set[tuple[int, str, str, str, str]] = set()
 _metadata_lock = threading.Lock()
 
 
@@ -716,10 +717,11 @@ class ApiLensClient:
         ``build`` returns the ``POST /v1/metadata`` body (see
         ``apilens.client._metadata``); it runs on a daemon thread ``delay``
         seconds (default ``METADATA_DELAY_SECONDS``) from now, so routes
-        registered after the middleware are included. Only the first call per process for an app and environment
-        starts a report; later ones (more middleware instances, more clients)
-        return ``False``. Disabled with ``send_metadata=False``,
-        ``enabled=False`` or env ``APILENS_SEND_METADATA=false``.
+        registered after the middleware are included. Only the first call per
+        process for an API key, app and environment starts a report; later ones
+        (more middleware instances, more clients with the same key) return
+        ``False``. Disabled with ``send_metadata=False``, ``enabled=False`` or
+        env ``APILENS_SEND_METADATA=false``.
         """
         # Every framework middleware reports metadata on construction, so
         # this is also where its app is enrolled for heartbeats. An empty
@@ -728,7 +730,13 @@ class ApiLensClient:
         self.register_app(app_id, environment)
         if not (self.config.enabled and self.config.send_metadata and env_send_metadata_enabled()):
             return False
-        key = (os.getpid(), self.config.base_url, app_id, environment or self.config.environment)
+        key = (
+            os.getpid(),
+            self.config.base_url,
+            api_key_id(self.config.api_key),
+            app_id,
+            environment or self.config.environment,
+        )
         with _metadata_lock:
             if key in _metadata_reported:
                 return False

@@ -62,7 +62,8 @@ def begin_job(name: str, *, enqueued_by: str = "") -> _Job | None:
     ``enqueued_by`` is the trace id of the request that queued the job, kept
     on the root span as ``apilens.job.enqueued_by_trace``."""
     name = (name or "").strip()[:MAX_JOB_NAME_CHARS]
-    if not name or spans._recorder is None or _live_trace() is not None:
+    recorder = spans.current_recorder()
+    if not name or recorder is None or _live_trace() is not None:
         return None
     job = _Job()
     job.name = name
@@ -71,10 +72,10 @@ def begin_job(name: str, *, enqueued_by: str = "") -> _Job | None:
     if enqueued_by:
         job.attributes["apilens.job.enqueued_by_trace"] = enqueued_by[:64]
     job.started = time.perf_counter()
-    job.trace_id, job.span_id, _parent, job.trace_token = begin_request_trace(None)
+    job.trace_id, job.span_id, _parent, job.trace_token = begin_request_trace(None, recorder)
     # A job's spans are always kept (nothing samples it), so its outbound
     # calls say ``01``; the services it calls sample at this service's rate.
-    set_trace_sampling(True, getattr(spans._recorder, "sample_rate", None))
+    set_trace_sampling(True, getattr(recorder, "sample_rate", None))
     job.stamp_token = spans.stamp_child_spans(job.stamp)
     return job
 
@@ -184,7 +185,7 @@ def instrument_celery() -> None:
 
 def _on_publish(sender: Any = None, headers: dict | None = None, **_: Any) -> None:
     try:
-        recorder = spans._recorder
+        recorder = spans.current_recorder()
         config = getattr(recorder.client, "config", None) if recorder is not None else None
         # Nothing goes into the broker while capture is off.
         if config is None or not getattr(config, "enabled", True):
