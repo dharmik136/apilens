@@ -1,44 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { TRAFFIC_HIDDEN_COLUMNS } from "@/lib/traffic";
+import { DEFAULT_HIDDEN, TRAFFIC_COLUMNS, type TrafficColumnId, readHiddenColumns, saveHiddenColumns } from "@/lib/traffic-columns";
 import { Icon } from "../icons";
 import { PopMenu } from "../pop-menu";
 import { Tip } from "../explore/tip";
 
-/** The endpoints table's columns that can hide (Endpoint always shows), in table order. */
-export const TRAFFIC_COLUMNS = [
-  { id: "app", label: "App" },
-  { id: "requests", label: "Requests" },
-  { id: "client_errors", label: "4xx" },
-  { id: "server_errors", label: "5xx" },
-  { id: "p50", label: "p50" },
-  { id: "p95", label: "p95" },
-  { id: "apdex", label: "Apdex" },
-  { id: "spent", label: "Time spent" },
-] as const;
-type ColumnId = (typeof TRAFFIC_COLUMNS)[number]["id"];
-
-const DEFAULT_HIDDEN: readonly ColumnId[] = TRAFFIC_HIDDEN_COLUMNS;
-// v2: the defaults changed (p50 and Time spent hidden), so older saved choices don't apply.
-const KEY = "apilens.traffic.columns.hidden.v2";
 const ATTR = "data-hide";
-
-function readHidden(): ColumnId[] {
-  try {
-    const raw = window.localStorage.getItem(KEY);
-    if (raw === null) return [...DEFAULT_HIDDEN];
-    const v: unknown = JSON.parse(raw);
-    return Array.isArray(v) ? v.filter((x): x is ColumnId => TRAFFIC_COLUMNS.some((c) => c.id === x)) : [];
-  } catch {
-    return [...DEFAULT_HIDDEN];
-  }
-}
 
 /**
  * The Columns menu, Explore's (the labelled Columns button, a find box, a checkbox per column, Reset
  * columns ⌘U), for the endpoints table: show or hide each column, remembered in this browser.
- * p50 and Time spent start hidden (TRAFFIC_HIDDEN_COLUMNS); the page renders them hidden from the server.
+ * p50, p99 and Time spent start hidden (TRAFFIC_HIDDEN_COLUMNS); the page renders them hidden from the server.
  * The table stays server-rendered; hidden columns are named on the page (`data-hide`) and CSS
  * hides their cells.
  */
@@ -46,9 +19,9 @@ export function TrafficColumnsMenu() {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [hidden, setHidden] = useState<ColumnId[]>([...DEFAULT_HIDDEN]);
+  const [hidden, setHidden] = useState<TrafficColumnId[]>([...DEFAULT_HIDDEN]);
 
-  useEffect(() => setHidden(readHidden()), []);
+  useEffect(() => setHidden(readHiddenColumns()), []);
   useEffect(() => {
     const page = document.querySelector<HTMLElement>(".page.tr");
     if (!page) return;
@@ -56,11 +29,9 @@ export function TrafficColumnsMenu() {
     else page.removeAttribute(ATTR);
   }, [hidden]);
 
-  const save = (next: ColumnId[]) => {
+  const save = (next: TrafficColumnId[]) => {
     setHidden(next);
-    try {
-      window.localStorage.setItem(KEY, JSON.stringify(next));
-    } catch {}
+    saveHiddenColumns(next);
   };
 
   // ⌘U resets the columns, as in Explore; not while typing.

@@ -207,6 +207,7 @@ describe("declared routes and path search (#1003)", () => {
     error_rate: 0,
     p50_ms: discovered ? 0 : 12,
     p95_ms: discovered ? 0 : 40,
+    p99_ms: discovered ? 0 : 60,
     ...(discovered ? { apdex: null, discovered_only: true } : { apdex: 1 }),
   });
   const rows = [ep("GET", "/orders/{id}"), ep("POST", "/charge"), ep("GET", "/health", true), ep("DELETE", "/orders/{id}", true)];
@@ -241,7 +242,7 @@ describe("declared routes and path search (#1003)", () => {
 
 describe("consumer and endpoint metric filters", () => {
   it("reads ?consumer= and ?m= conditions, dropping what the API would refuse", () => {
-    const q = parseTrafficQuery({ consumer: " acme ", m: ["p95:gt:500", "client_errors:lt:2%", "p99:gt:5"] });
+    const q = parseTrafficQuery({ consumer: " acme ", m: ["p95:gt:500", "client_errors:lt:2%", "p90:gt:5"] });
     expect(q.consumer).toBe("acme");
     expect(q.metrics).toEqual([
       { field: "client_errors", op: "lt", value: 2, pct: true },
@@ -272,7 +273,7 @@ describe("status filter", () => {
 });
 
 describe("endpoint export", () => {
-  const ep = { app_id: "a1", method: "get", path: "/orders/{id}", requests: 10, client_errors: 2, server_errors: 1, error_rate: 0.3, p50_ms: 4, p95_ms: 12.5, apdex: 0.9 };
+  const ep = { app_id: "a1", method: "get", path: "/orders/{id}", requests: 10, client_errors: 2, server_errors: 1, error_rate: 0.3, p50_ms: 4, p95_ms: 12.5, p99_ms: 48, apdex: 0.9 };
   it("names the app, uppercases the method and keeps the table's order", () => {
     const rows = endpointExportRows([ep, { ...ep, app_id: "", path: "/b", apdex: undefined }], (id) => (id === "a1" ? "Shop Orders" : id));
     expect(rows.map((r) => [r.app, r.method, r.path, r.apdex, r.total_time_ms])).toEqual([
@@ -282,7 +283,7 @@ describe("endpoint export", () => {
   });
   it("writes CSV with a header and quotes what needs it", () => {
     const csv = endpointsCsv(endpointExportRows([{ ...ep, path: '/a,"b"' }], () => "Shop"));
-    expect(csv).toBe('app,method,path,requests,client_errors,server_errors,error_rate,p50_ms,p95_ms,apdex,total_time_ms\nShop,GET,"/a,""b""",10,2,1,0.3,4,12.5,0.9,\n');
+    expect(csv).toBe('app,method,path,requests,client_errors,server_errors,error_rate,p50_ms,p95_ms,p99_ms,apdex,total_time_ms\nShop,GET,"/a,""b""",10,2,1,0.3,4,12.5,48,0.9,\n');
   });
 });
 

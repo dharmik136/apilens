@@ -3,7 +3,7 @@
 // sidebar, the filter bar and the table read one state. Pure; see traffic-metrics.test.ts.
 import type { EndpointTraffic } from "./identity";
 
-export type MetricField = "requests" | "client_errors" | "server_errors" | "p50" | "p95";
+export type MetricField = "requests" | "client_errors" | "server_errors" | "p50" | "p95" | "p99";
 export type MetricOp = "gt" | "lt" | "eq";
 
 /** One condition. `pct` compares the share of the endpoint's requests (4xx and 5xx only; never requests). */
@@ -20,13 +20,14 @@ export const METRIC_FIELDS: readonly { key: MetricField; label: string; latency:
   { key: "server_errors", label: "5xx", latency: false },
   { key: "p95", label: "p95", latency: true },
   { key: "p50", label: "p50", latency: true },
+  { key: "p99", label: "p99", latency: true },
 ];
 
 export const OP_SYMBOL: Record<MetricOp, string> = { gt: ">", lt: "<", eq: "=" };
 const SYMBOL_OP: Record<string, MetricOp> = { ">": "gt", "<": "lt", "=": "eq" };
 
 export const metricLabel = (f: MetricField) => METRIC_FIELDS.find((m) => m.key === f)?.label ?? f;
-const isLatency = (f: MetricField) => f === "p50" || f === "p95";
+const isLatency = (f: MetricField) => f === "p50" || f === "p95" || f === "p99";
 
 /**
  * Reads what someone typed for a field: an operator (`>`, `<`, `=`; `>` when left out) then a
@@ -83,6 +84,7 @@ export function metricText(c: MetricCond): string {
 function actual(ep: EndpointTraffic, c: MetricCond): number {
   if (c.field === "p50") return ep.p50_ms;
   if (c.field === "p95") return ep.p95_ms;
+  if (c.field === "p99") return ep.p99_ms;
   if (c.field === "requests") return ep.requests;
   const n = c.field === "client_errors" ? ep.client_errors : ep.server_errors;
   return c.pct ? (ep.requests > 0 ? (n / ep.requests) * 100 : 0) : n;
