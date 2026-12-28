@@ -476,10 +476,14 @@ a.exf-reset { display: inline-flex; align-items: center; text-decoration: none; 
 .tr .tr-table td.has-menu .exa { position: absolute; top: 50%; right: 4px; z-index: 2; transform: translateY(-50%); }
 /* The endpoint's link covers its whole row (.tr-ep__link::after), over the other cells and under the
    ⋯ buttons and the error and p95 links. Its own cell must not be positioned, or the link stops at the
-   cell's edges, so the ⋯ button there floats into the cell's right padding instead. */
+   cell's edges, so its buttons float into the cell's right padding instead. */
 .tr .tr-table .tr-ep__link::after { z-index: 1; }
 .tr .tr-table td.tr-ep.has-menu { position: static; }
-.tr .tr-table td.tr-ep.has-menu .exa { position: relative; top: auto; right: auto; float: right; margin: -2px -26px -2px 0; transform: none; }
+.tr .tr-table td.tr-ep.has-menu .exa { position: static; transform: none; }
+.tr .tr-table .tr-ep__acts { position: relative; z-index: 2; float: right; display: inline-flex; gap: 2px; margin: -2px -26px -2px 0; }
+.tr .tr-table td.tr-ep.has-settings { padding-right: 54px; }
+.tr .tr-table .has-settings .tr-ep__acts { margin-right: -50px; }
+.tr-alone { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; margin: 0; padding: 0 var(--space-4) var(--space-4); font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
 .tr .tr-table td.has-menu .exa-btn { visibility: hidden; }
 .tr .tr-table .tr-row:hover td.has-menu .exa-btn, .tr .tr-table .tr-row:focus-within td.has-menu .exa-btn, .tr .tr-table td.has-menu .exa-btn[aria-expanded="true"] { visibility: visible; }
 @media (hover: none) { .tr .tr-table td.has-menu .exa-btn { visibility: visible; } }

@@ -649,6 +649,148 @@ test("on a phone the declared routes stay folded until opened (#1003)", async ({
   expect(await tooWide(page)).toEqual(FITS);
 });
 
+// The endpoint row menu (#600) ---------------------------------------------------------------
+
+const rowMenu = (page: Page, ep: string) => page.getByRole("menu", { name: `Settings for ${ep}` });
+
+async function openRowMenu(page: Page, ep: string) {
+  await endpointsTable(page).getByRole("button", { name: `Settings for ${ep}` }).click();
+  const menu = rowMenu(page, ep);
+  await expect(menu).toBeVisible();
+  // The settings load when the menu opens.
+  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toBeEnabled();
+  return menu;
+}
+
+test("the row menu marks 404 as expected and takes it back", async ({ page }) => {
+  await seed();
+  await signIn(page);
+  const trigger = endpointsTable(page).getByRole("button", { name: "Settings for GET /orders/{id}" });
+  await expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+  let menu = await openRowMenu(page, "GET /orders/{id}");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(menu.getByRole("menuitemcheckbox")).toHaveText(["Mark 404 as expected", "Exclude from metrics"]);
+  await expect(menu.getByRole("menuitem", { name: /^Response time threshold/ })).toContainText("App default");
+  const a11y = await new AxeBuilder({ page }).include(".org-pop").analyze();
+  expect(a11y.violations).toEqual([]);
+
+  const mark = menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" });
+  await expect(mark).toHaveAttribute("aria-checked", "false");
+  await mark.click();
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "GET /orders/{id} no longer counts 404 responses as client errors." })).toBeVisible();
+
+  menu = await openRowMenu(page, "GET /orders/{id}");
+  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toHaveAttribute("aria-checked", "true");
+  await menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "GET /orders/{id} counts 404 responses as client errors again." })).toBeVisible();
+  menu = await openRowMenu(page, "GET /orders/{id}");
+  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+});
+
+test("the row menu sets the response time threshold in a small form", async ({ page }) => {
+  await seed();
+  await signIn(page);
+  const menu = await openRowMenu(page, "POST /charge");
+  await menu.getByRole("menuitem", { name: /^Response time threshold/ }).click();
+  const form = page.getByRole("dialog", { name: "Response time threshold for POST /charge" });
+  await expect(form).toBeVisible();
+  const field = form.getByRole("textbox", { name: "Response time threshold (ms)" });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+
+  await field.fill("0");
+  await form.getByRole("button", { name: "Save threshold" }).click();
+  await expect(form.getByRole("alert")).toHaveText("Enter whole milliseconds from 1 to 600,000, or leave it empty for the app default.");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+
+  await field.fill("1500");
+  await form.getByRole("button", { name: "Save threshold" }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole("status").filter({ hasText: "POST /charge counts requests slower than 1,500 ms as slow." })).toBeVisible();
+
+  // Reopened, the menu and its form show the saved threshold.
+  const again = await openRowMenu(page, "POST /charge");
+  await expect(again.getByRole("menuitem", { name: /^Response time threshold/ })).toContainText("1,500 ms");
+  await again.getByRole("menuitem", { name: /^Response time threshold/ }).click();
+  await expect(page.getByRole("textbox", { name: "Response time threshold (ms)" })).toHaveValue("1500");
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(rowMenu(page, "POST /charge")).toBeVisible();
+});
+
+test("the row menu excludes an endpoint from metrics", async ({ page }) => {
+  await seed();
+  await signIn(page);
+  const menu = await openRowMenu(page, "POST /charge");
+  await menu.getByRole("menuitemcheckbox", { name: "Exclude from metrics" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "POST /charge is excluded from metrics." })).toBeVisible();
+  // The table reads itself again and leaves the endpoint out.
+  await expect(endpointsTable(page).locator("tbody tr")).toHaveCount(1);
+  await expect(endpointsTable(page).getByRole("link", { name: "/charge", exact: true })).toHaveCount(0);
+
+  // The message leads to where it can be included again.
+  await page.getByRole("status").filter({ hasText: "is excluded from metrics" }).getByRole("link", { name: "Include it again" }).click();
+  await page.waitForURL((url) => url.searchParams.get("path") === "/charge" && url.searchParams.get("method") === "POST");
+  await expect(endpointsTable(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Settings for POST /charge" }).click();
+  const back = rowMenu(page, "POST /charge").getByRole("menuitemcheckbox", { name: "Exclude from metrics" });
+  await expect(back).toHaveAttribute("aria-checked", "true");
+  await back.click();
+  await expect(page.getByRole("status").filter({ hasText: "POST /charge counts in metrics again." })).toBeVisible();
+  await expect(endpointsTable(page).getByRole("link", { name: "/charge", exact: true })).toBeVisible();
+});
+
+test("the row menu is read-only without capture.manage", async ({ page }) => {
+  await seed();
+  const res = await fetch(`${IDENTITY}/__fake/handoff`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ next: PAGE, capabilities: ["project.read"] }),
+  });
+  const { code } = (await res.json()) as { code: string };
+  await page.goto(`/auth/callback?code=${code}`);
+  await page.waitForURL((url) => url.pathname === PAGE);
+  await endpointsTable(page).getByRole("button", { name: "Settings for GET /orders/{id}" }).click();
+  const menu = rowMenu(page, "GET /orders/{id}");
+  await expect(menu.getByText("Only project admins can change endpoint settings.")).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /^Response time threshold/ })).toContainText("App default");
+  for (const item of await menu.getByRole("menuitemcheckbox").all()) await expect(item).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: /^Response time threshold/ })).toBeDisabled();
+});
+
+test("the row menu picks the app when the project has several", async ({ page }) => {
+  const shop = "7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b";
+  const billing = "8a2d3b4c-5e6f-4a71-9bac-1d2e3f4a5b6c";
+  await fetch(`${IDENTITY}/__fake/apps`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ apps: [{ id: shop, slug: "shop", name: "Shop" }, { id: billing, slug: "billing", name: "Billing" }] }),
+  });
+  await seed();
+  await signIn(page);
+  let menu = await openRowMenu(page, "GET /orders/{id}");
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["Shop", "Billing"]);
+  await expect(menu.getByRole("menuitemradio", { name: "Shop" })).toHaveAttribute("aria-checked", "true");
+  await menu.getByRole("menuitemradio", { name: "Billing" }).click();
+  await expect(menu.getByRole("menuitemradio", { name: "Billing" })).toHaveAttribute("aria-checked", "true");
+  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toBeEnabled();
+  await menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "no longer counts 404 responses" })).toBeVisible();
+
+  // Saved for Billing only.
+  menu = await openRowMenu(page, "GET /orders/{id}");
+  await expect(menu.getByRole("menuitemradio", { name: "Billing" })).toHaveAttribute("aria-checked", "true");
+  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toHaveAttribute("aria-checked", "true");
+  await menu.getByRole("menuitemradio", { name: "Shop" }).click();
+  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toBeEnabled();
+  await expect(menu.getByRole("menuitemcheckbox", { name: "Mark 404 as expected" })).toHaveAttribute("aria-checked", "false");
+});
+
 // The app filter and App column (#976) -------------------------------------------------------
 
 const SHOP = "7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b";
