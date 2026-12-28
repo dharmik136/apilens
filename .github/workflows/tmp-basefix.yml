@@ -1,0 +1,54 @@
+# Temporary: regenerates code and checks this branch's Go fixes. Removed before merge.
+name: Temporary Go checks
+
+on:
+  push:
+    branches: [fix/dependency-advisories]
+
+permissions: {}
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: task gen
+        run: |
+          go version
+          go install github.com/go-task/task/v3/cmd/task@v3.54.0
+          task gen
+          git --no-pager diff
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gen
+          path: |
+            internal/controlplane/store/db
+            internal/controlplane/identity/store/db
+      - name: Redaction timing, without and with the race detector
+        if: always()
+        run: |
+          go test -count=1 -run XXX -bench BenchmarkRedactRequest16KB ./internal/ingest/
+          go test -count=30 -run '^TestRedactRequest16KBUnderOneMillisecond$' ./internal/ingest/
+          go test -race -count=1 ./internal/ingest/
+          sed -i 's/p99 > time.Millisecond/p99 > 0/' internal/ingest/privacy_test.go
+          go test -count=5 -run '^TestRedactRequest16KBUnderOneMillisecond$' ./internal/ingest/ || true
+      - name: govulncheck
+        if: always()
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          govulncheck ./...
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        if: always()
+        with:
+          version: v2.15.0
+          install-mode: binary
+          args: --timeout=5m
