@@ -488,7 +488,7 @@ export function PillBar({
           })}
           {draft && def ? (
             <li className="exp-pill is-draft">
-              <button type="button" className="exp-pill__seg exp-pill__field" aria-label={`Change field (${def.label})`} onMouseDown={(e) => e.preventDefault()} onClick={() => goto(null)}>
+              <button type="button" className="exp-pill__seg exp-pill__field" aria-label={`Change field: ${def.label}`} onMouseDown={(e) => e.preventDefault()} onClick={() => goto(null)}>
                 {def.label}
               </button>
               {draft.op ? (

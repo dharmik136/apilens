@@ -199,7 +199,7 @@ export function RequestPanel({
               className="ah-btn ah-btn--secondary ah-btn--sm ex-tbtn exd-act"
               icon="link"
               label="Copy link"
-              ariaLabel="Copy a link to this request"
+              ariaLabel="Copy link to this request"
               text={() => `${window.location.origin}${link}`}
             />
           </Tip>
