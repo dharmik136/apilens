@@ -133,7 +133,7 @@ func (r *Refresher) refresh(ctx context.Context, q *db.Queries, inc db.ListIncid
 		return err
 	}
 	s := impact.Summary()
-	consumers, endpoints := int32(s.AffectedConsumers), int32(s.EndpointCount)
+	consumers, endpoints := int32(s.AffectedConsumers), int32(s.EndpointCount) //nolint:gosec // lengths of in-memory lists
 	var severity SeverityInput
 	if inc.ResolvedAt == nil {
 		if severity, err = r.severityInput(ctx, q, inc.ID, s); err != nil {

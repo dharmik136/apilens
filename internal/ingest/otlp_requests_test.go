@@ -37,7 +37,7 @@ func TestOTLPServerSpansBecomeRequests(t *testing.T) {
 		t.Fatalf("spans = %d, requests = %d", len(sink.spans), len(sink.requests))
 	}
 	r := sink.requests[0]
-	if r.AppID != testApp || r.Method != "GET" || r.Path != "/api/v1/users/{id}/sessions" || r.RawPath != "/api/v1/users/42/sessions" ||
+	if r.AppID != testApp || r.Method != http.MethodGet || r.Path != "/api/v1/users/{id}/sessions" || r.RawPath != "/api/v1/users/42/sessions" ||
 		r.StatusCode != http.StatusUnauthorized || r.ResponseTimeMs != 40 || r.IPAddress != "10.0.0.7" || r.UserAgent != "curl/8" ||
 		r.BaseURL != "https://backend:443" || r.TraceID != "4bf92f3577b34da6a3ce929d0e0e4736" || r.Environment != "staging" ||
 		r.Release != "1.4.0" || !r.Sampled {

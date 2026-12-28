@@ -372,7 +372,7 @@ func (s *Service) releaseIssues(ctx context.Context, in *releaseIssuesInput) (*r
 			&r.FirstSeen, &r.LastSeen, &r.FirstRelease, &r.LastRelease, &r.isNew, &r.isRegressed, &r.isResolved, &r.isSeen); err != nil {
 			return nil, internalError("release issues", err)
 		}
-		k.version = uint8(fpVersion)
+		k.version = uint8(fpVersion) //nolint:gosec // written from a uint8
 		r.ID, r.FirstSeen, r.LastSeen = id.String(), r.FirstSeen.UTC(), r.LastSeen.UTC()
 		r.Occurrences = occurrences[k]
 		rows = append(rows, r)

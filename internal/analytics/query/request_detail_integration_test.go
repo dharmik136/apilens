@@ -118,7 +118,7 @@ func TestRequestDetail(t *testing.T) {
 		t.Fatalf("detail status %d", code)
 	}
 	r := d.Request
-	if r.ID != byPath["/orders?token=[redacted]"] || r.Method != "POST" || r.Path != "/orders" || r.StatusCode != 422 ||
+	if r.ID != byPath["/orders?token=[redacted]"] || r.Method != http.MethodPost || r.Path != "/orders" || r.StatusCode != http.StatusUnprocessableEntity ||
 		r.ConsumerID != "alice" || r.SpanID != "00000000000000a1" || r.UserAgent != "curl/8" || r.Release != "1.2.3" ||
 		!r.Sampled || !r.Timestamp.Equal(now.Add(-2*time.Minute)) {
 		t.Fatalf("record = %+v", r)

@@ -168,7 +168,7 @@ func TestProbeRetry(t *testing.T) {
 		}))
 		t.Cleanup(srv.Close)
 		r := p.Probe(ctx, srv.URL, http.StatusOK, nil, testNow)
-		if r.OK || r.Attempts != 2 || n.Load() != 2 || r.StatusCode != 503 || r.ExpectedStatus != 200 ||
+		if r.OK || r.Attempts != 2 || n.Load() != 2 || r.StatusCode != http.StatusServiceUnavailable || r.ExpectedStatus != 200 ||
 			r.Error != "unexpected status 503" || r.LatencyMS <= 0 {
 			t.Errorf("probe = %+v", r)
 		}
@@ -354,7 +354,7 @@ func TestRecordHealthCheck(t *testing.T) {
 		if err := json.Unmarshal(tr.Event.Details, &got); err != nil {
 			t.Fatal(err)
 		}
-		if got.StatusCode != 503 || got.BodySnippet != `{"password":"[redacted]"}` || got.Attempts != 2 || !got.CheckedAt.Equal(at(2)) {
+		if got.StatusCode != http.StatusServiceUnavailable || got.BodySnippet != `{"password":"[redacted]"}` || got.Attempts != 2 || !got.CheckedAt.Equal(at(2)) {
 			t.Errorf("details = %+v", got)
 		}
 		if tr.Event.Value != 41.5 || !tr.Event.StartedAt.Equal(at(2)) {

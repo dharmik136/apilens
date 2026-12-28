@@ -42,7 +42,7 @@ func run(out, ui, logo, logoDark, support string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(out, 0o755); err != nil {
+	if err := os.MkdirAll(out, 0o755); err != nil { //nolint:gosec // a local preview, readable by the browser
 		return err
 	}
 	variants := email.Variants()
@@ -67,7 +67,7 @@ func run(out, ui, logo, logoDark, support string) error {
 			name + ".txt":       "Subject: " + msg.Subject + "\n\n" + msg.Text,
 		}
 		for file, body := range files {
-			if err := os.WriteFile(filepath.Join(out, file), []byte(body), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(out, file), []byte(body), 0o644); err != nil { //nolint:gosec // a local preview, readable by the browser
 				return err
 			}
 		}
@@ -75,7 +75,7 @@ func run(out, ui, logo, logoDark, support string) error {
 			html.EscapeString(name), html.EscapeString(msg.Subject), name, name, name)
 	}
 	index.WriteString("</table>")
-	if err := os.WriteFile(filepath.Join(out, "index.html"), []byte(index.String()), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(out, "index.html"), []byte(index.String()), 0o644); err != nil { //nolint:gosec // a local preview, readable by the browser
 		return err
 	}
 	fmt.Printf("wrote %d emails to %s/index.html\n", len(names), out)

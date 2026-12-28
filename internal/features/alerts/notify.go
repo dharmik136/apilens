@@ -286,7 +286,7 @@ func (n *Notifier) Deliver(ctx context.Context, args DeliverArgs) (bool, error) 
 	cfg, err := n.channelConfig(ch)
 	if err != nil {
 		n.sent.WithLabelValues(label, resultDropped).Inc()
-		n.recordAttempt(ctx, n.store, row, ch, args, err)
+		_ = n.recordAttempt(ctx, n.store, row, ch, args, err) // logged there
 		return false, river.JobCancel(err)
 	}
 	note := row.note(args.Notification, n.opts.PublicUIURL)
@@ -316,7 +316,7 @@ func (n *Notifier) Deliver(ctx context.Context, args DeliverArgs) (bool, error) 
 		})
 		if err != nil {
 			n.sent.WithLabelValues(label, resultFailed).Inc()
-			n.recordAttempt(ctx, n.store, row, ch, args, err)
+			_ = n.recordAttempt(ctx, n.store, row, ch, args, err) // logged there
 			return false, err
 		}
 		n.sent.WithLabelValues(label, resultSent).Inc()
@@ -324,7 +324,7 @@ func (n *Notifier) Deliver(ctx context.Context, args DeliverArgs) (bool, error) 
 	}
 
 	if err := n.opts.Poster.Post(ctx, cfg, note, args.DeliveryID()); err != nil {
-		n.recordAttempt(ctx, n.store, row, ch, args, err)
+		_ = n.recordAttempt(ctx, n.store, row, ch, args, err) // logged there
 		var de *DeliveryError
 		if errors.As(err, &de) && de.Permanent {
 			n.sent.WithLabelValues(label, resultDropped).Inc()
@@ -334,7 +334,7 @@ func (n *Notifier) Deliver(ctx context.Context, args DeliverArgs) (bool, error) 
 		return false, err
 	}
 	n.sent.WithLabelValues(label, resultSent).Inc()
-	n.recordAttempt(ctx, n.store, row, ch, args, nil)
+	_ = n.recordAttempt(ctx, n.store, row, ch, args, nil) // logged there
 	return true, nil
 }
 

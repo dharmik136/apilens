@@ -55,7 +55,7 @@ WHERE `+detectableIssue+` AND status <> 'ignored' AND fingerprint = ANY($1)`, fi
 		if err := rows.Scan(&r.id, &k.project, &k.app, &v, &k.fingerprint, &r.title, &r.firstSeen); err != nil {
 			return nil, fmt.Errorf("alerts: scan issue: %w", err)
 		}
-		k.version = uint8(v)
+		k.version = uint8(v) //nolint:gosec // written from a uint8
 		if a, ok := appNames[k.app]; ok && a.ProjectID == k.project {
 			out[k] = r
 		}

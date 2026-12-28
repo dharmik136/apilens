@@ -200,7 +200,7 @@ type EvidenceView struct {
 // emptyEvidenceView is the answer for an Incident nothing was captured for.
 func emptyEvidenceView() EvidenceView {
 	v := EvidenceView{Versions: []int{}}
-	v.EvidenceBundle.normalise()
+	v.normalise()
 	return v
 }
 
@@ -316,7 +316,7 @@ func loadRedactors(ctx context.Context, q *db.Queries, project uuid.UUID, apps [
 	}
 	h := sha256.New()
 	digest := func(label string, p privacy.Policy) {
-		fmt.Fprintf(h, "%s|%q|%q|%q\n", label, p.QueryParams, p.Headers, p.BodyFields)
+		_, _ = fmt.Fprintf(h, "%s|%q|%q|%q\n", label, p.QueryParams, p.Headers, p.BodyFields)
 	}
 	digest("defaults", privacy.Policy{QueryParams: privacy.DefaultQueryParams, Headers: privacy.DefaultHeaders, BodyFields: privacy.DefaultBodyFields})
 	digest("project", projectPolicy)
@@ -762,7 +762,7 @@ func LoadEvidence(ctx context.Context, q db.DBTX, id uuid.UUID, version int) (Ev
 	if err := json.Unmarshal(raw, &v.EvidenceBundle); err != nil {
 		return EvidenceView{}, fmt.Errorf("incidents: decode evidence: %w", err)
 	}
-	v.EvidenceBundle.normalise()
+	v.normalise()
 	v.CapturedAt, v.Window.Start, v.Window.End = v.CapturedAt.UTC(), v.Window.Start.UTC(), v.Window.End.UTC()
 	return v, nil
 }

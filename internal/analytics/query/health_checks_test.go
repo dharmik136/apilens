@@ -3,6 +3,7 @@ package query
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -66,7 +67,7 @@ func TestToHealthCheck(t *testing.T) {
 		ExpectedStatus: 200, Enabled: true, Status: "down", StatusSince: at, CheckedAt: &at, LastResult: details,
 		CreatedAt: at, UpdatedAt: at,
 	})
-	if h.LastResult == nil || h.LastResult.StatusCode != 503 || h.LastResult.Attempts != 2 ||
+	if h.LastResult == nil || h.LastResult.StatusCode != http.StatusServiceUnavailable || h.LastResult.Attempts != 2 ||
 		h.LastResult.BodySnippet != `{"password":"[redacted]"}` || h.Status != "down" || h.CreatedBy != nil {
 		t.Errorf("check = %+v", h)
 	}

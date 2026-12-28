@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"time"
+
 	// The zone database ships in the binary so `timezone` validates the same
 	// in a scratch image as on a dev machine.
 	_ "time/tzdata"

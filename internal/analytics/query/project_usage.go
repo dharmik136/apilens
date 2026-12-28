@@ -122,7 +122,7 @@ type usageSum struct {
 }
 
 func (u *usageSum) add(a ingest.AppUsage) {
-	u.Counts = u.Counts.Add(a.Counts)
+	u.Counts = u.Add(a.Counts)
 	var named int64
 	for r, n := range a.RejectedBy {
 		u.addReason(r, n)
