@@ -72,9 +72,9 @@ jobs:
       - run: pnpm --filter ui test
       - run: pnpm --filter ui build
       - run: pnpm --filter ui exec playwright install --with-deps chromium
-      - name: The three phone tests fail with the styles from before the fix
+      - name: The four layout tests fail with the styles from before the fix
         shell: bash
         run: |
-          git checkout 60cdeca0adbce7f7a25c7c5832e7e19188ebd048 -- apps/ui/src/components/stream/stream.css apps/ui/src/components/alerts/alerts.css apps/ui/src/components/project-settings/health-checks.css
-          pnpm --filter ui test:e2e:fake /alerts-screens.spec -g "on a phone" --reporter=list | tee /tmp/before.txt && exit 1
-          grep -q "3 failed" /tmp/before.txt
+          git checkout 60cdeca0adbce7f7a25c7c5832e7e19188ebd048 -- apps/ui/src/components/stream/stream.css apps/ui/src/components/alerts/alerts.css apps/ui/src/components/alerts/channels.css apps/ui/src/components/project-settings/health-checks.css
+          pnpm --filter ui test:e2e:fake /alerts-screens.spec -g "on a phone|its card" --reporter=list | tee /tmp/before.txt && exit 1
+          grep -q "4 failed" /tmp/before.txt
