@@ -33,7 +33,13 @@ from ._env import env_defaults
 from ._exception import describe_exception
 from ._profile import CaptureProfile, effective_capture_locals, normalize_profile
 from ._exclusions import RequestExcluder
-from .log_handler import CaptureLogs, install_log_handler, normalize_capture_logs
+from .log_handler import (
+    CaptureLogs,
+    bind_log_route,
+    configure_log_route,
+    normalize_capture_logs,
+    unbind_log_route,
+)
 from ._metadata import start_asgi_metadata, start_wsgi_metadata
 from ._policy import ALLOW_ALL, Policy, policy_for
 from ._routes import resolve_endpoint_path
@@ -654,14 +660,14 @@ class ApiLensASGIMiddleware:
         # default) become logs on the current trace via a root-logger handler;
         # "off" leaves logging alone.
         self.capture_logs = normalize_capture_logs(capture_logs)
-        if self.capture_logs != "off":
-            install_log_handler(
-                client,
-                app_id=app_id,
-                environment=environment,
-                link_spans=self.capture_spans,
-                capture_logs=self.capture_logs,
-            )
+        # The route is bound to each request, so its logs stay with this app.
+        self._log_route = configure_log_route(
+            client,
+            app_id=app_id,
+            environment=environment,
+            link_spans=self.capture_spans,
+            capture_logs=self.capture_logs,
+        )
         # Graceful shutdown: flush on the ASGI ``lifespan`` shutdown event, with
         # an ``atexit`` fallback for servers that never send one. Bounded by
         # ``shutdown_timeout`` seconds. APILENS_FLUSH_ON_SHUTDOWN=false disables.
@@ -730,6 +736,16 @@ class ApiLensASGIMiddleware:
         if scope.get("type") == "lifespan" and self.flush_on_shutdown:
             await self._lifespan(scope, receive, send)
             return
+        if scope.get("type") not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        log_token = bind_log_route(self._log_route)
+        try:
+            await self._handle(scope, receive, send)
+        finally:
+            unbind_log_route(log_token)
+
+    async def _handle(self, scope, receive, send) -> None:
         if scope.get("type") != "http" or self._excluded(scope):
             await self.app(scope, receive, send)
             return
@@ -1170,14 +1186,14 @@ class ApiLensWSGIMiddleware:
         # default) become logs on the current trace via a root-logger handler;
         # "off" leaves logging alone.
         self.capture_logs = normalize_capture_logs(capture_logs)
-        if self.capture_logs != "off":
-            install_log_handler(
-                client,
-                app_id=app_id,
-                environment=environment,
-                link_spans=self.capture_spans,
-                capture_logs=self.capture_logs,
-            )
+        # The route is bound to each request, so its logs stay with this app.
+        self._log_route = configure_log_route(
+            client,
+            app_id=app_id,
+            environment=environment,
+            link_spans=self.capture_spans,
+            capture_logs=self.capture_logs,
+        )
         # Graceful shutdown: WSGI has no lifespan, so flush from ``atexit``
         # (gunicorn/uwsgi workers exit normally on SIGTERM), bounded by
         # ``shutdown_timeout`` seconds. APILENS_FLUSH_ON_SHUTDOWN=false disables.
@@ -1192,15 +1208,30 @@ class ApiLensWSGIMiddleware:
         # Excluded requests go straight to the app: no wrapping, no body buffering.
         user_agent = environ.get("HTTP_USER_AGENT") if self.excluder.checks_user_agent else None
         if self.excluder.matches(environ.get("PATH_INFO"), user_agent):
-            return self.app(environ, start_response)
+            return self._bypass(environ, start_response)
         # Remote capture policy from the last heartbeat (narrows, never widens
         # the options above). Disabled: no record, span or log at all.
         policy = policy_for(self.client, self.app_id)
         if not policy.enabled:
-            return self.app(environ, start_response)
+            return self._bypass(environ, start_response)
         return self._capture(environ, start_response, policy)
 
+    def _bypass(self, environ: dict[str, Any], start_response: Callable) -> Any:
+        """Call the app without capturing; only its logs stay with this app."""
+        log_token = bind_log_route(self._log_route)
+        try:
+            return self.app(environ, start_response)
+        finally:
+            unbind_log_route(log_token)
+
     def _capture(self, environ: dict[str, Any], start_response: Callable, policy: Policy = ALLOW_ALL) -> Any:
+        log_token = bind_log_route(self._log_route)
+        try:
+            yield from self._handle(environ, start_response, policy)
+        finally:
+            unbind_log_route(log_token)
+
+    def _handle(self, environ: dict[str, Any], start_response: Callable, policy: Policy) -> Any:
         max_payload_bytes = policy.cap_payload_bytes(self.max_payload_bytes)
         started_at = time.perf_counter()
         consumer_token = _consumer_ctx.set(None)

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: with two instrumented apps in one process, each with its own client,
+  the logs of every request were sent through the client configured last. A
+  log written while an app handles a request now goes through that app's
+  client, with its app id, environment, `capture_logs` level and
+  `mask_log_record`; an app with `capture_logs="off"` ships none. Logs
+  written outside a request still go to the app configured last.
+
 ## 0.5.0 (2026-12-24)
 
 - Application logs (ADR 0025): `capture_logs` (`APILENS_CAPTURE_LOGS`) now

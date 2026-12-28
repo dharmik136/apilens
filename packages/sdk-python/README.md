@@ -446,6 +446,10 @@ outside a request are shipped too, without a trace id. The SDK's own `apilens`
 loggers are ignored, and an exception the middleware already reports is not
 sent twice.
 
+With several instrumented apps in one process, a log written during a request
+goes to the app that handles it, with that app's `capture_logs` level; a log
+written outside a request goes to the app configured last.
+
 ```python
 try:
     charge(order)

@@ -22,6 +22,10 @@ the app's logging configuration.
   ``message.parameter.<n>`` attributes (``<name>`` for a mapping). Fields
   passed with ``extra=`` become attributes. The file, line and function
   are sent as the code location.
+* With several apps in one process there is still one handler. A record
+  written while an app handles a request goes to that app's client, at that
+  app's level (:func:`bind_log_route`); anywhere else it goes to the app
+  configured last.
 * Records from the SDK's own ``apilens`` loggers are ignored, and a record
   logged while the handler is already emitting is dropped, so the handler
   never recurses.
@@ -34,6 +38,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import threading
+import weakref
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Literal
 
@@ -137,6 +142,48 @@ def _record_attributes(record: logging.LogRecord) -> tuple[str, dict[str, object
     return template, attrs
 
 
+class _LogRoute:
+    """One app's log settings. ``level`` is None when the app turned log
+    capture off."""
+
+    __slots__ = ("client", "app_id", "environment", "link_spans", "level", "__weakref__")
+
+    def __init__(
+        self, client: ApiLensClient, app_id: str, environment: str | None, link_spans: bool, level: int | None
+    ) -> None:
+        self.client = client
+        self.app_id = app_id
+        self.environment = environment
+        self.link_spans = link_spans
+        self.level = level
+
+    def same_as(self, other: _LogRoute) -> bool:
+        return self is other or (
+            self.client is other.client
+            and (self.app_id, self.environment, self.link_spans, self.level)
+            == (other.app_id, other.environment, other.link_spans, other.level)
+        )
+
+
+# The route of the app handling the current request. Like the request's trace
+# it follows the request into its tasks and copied contexts, but it is also set
+# for the requests that open no trace (excluded paths, remotely disabled).
+_route_ctx: contextvars.ContextVar[_LogRoute | None] = contextvars.ContextVar("apilens_log_route", default=None)
+
+
+def bind_log_route(route: _LogRoute) -> contextvars.Token:
+    """Send the logs written from here on to ``route``'s app; undo with
+    :func:`unbind_log_route`."""
+    return _route_ctx.set(route)
+
+
+def unbind_log_route(token: contextvars.Token) -> None:
+    try:
+        _route_ctx.reset(token)
+    except ValueError:  # a response closed in another context than it began in
+        pass
+
+
 class ApiLensHandler(logging.Handler):
     """``logging.Handler`` that ships log records to APILens ``/v1/logs``.
 
@@ -161,22 +208,76 @@ class ApiLensHandler(logging.Handler):
         # The span id is only linked when the request's server span is
         # captured; otherwise the log carries the trace id alone.
         self.link_spans = link_spans
+        # Set on the handler :func:`install_log_handler` manages only: the
+        # route it was last pointed at (the attributes above), the routes of
+        # every live app, and those installed by hand, by ``id(client)``.
+        self._current: _LogRoute | None = None
+        self._routes: weakref.WeakSet[_LogRoute] = weakref.WeakSet()
+        self._by_hand: dict[int, _LogRoute] = {}
+        # The level asked for; ``level`` is lower when another app needs it.
+        self._own_level = self.level
+
+    def setLevel(self, level: int | str) -> None:
+        super().setLevel(level)
+        self._own_level = self.level
+        current = self._current
+        if current is None:
+            return
+        lowest = min((r.level for r in self._routes if r.level is not None and not r.same_as(current)), default=None)
+        if lowest is not None and lowest < self.level:
+            super().setLevel(lowest)
+
+    def _point_at(self, route: _LogRoute, *, by_hand: bool) -> None:
+        # ``emit`` runs under the handler lock too, so no record is built for
+        # one app and sent to another.
+        self.acquire()
+        try:
+            self._current = route
+            self._routes.add(route)
+            if by_hand:
+                self._by_hand[id(route.client)] = route
+            else:
+                self._by_hand.pop(id(route.client), None)
+            self.client = route.client
+            self.app_id = route.app_id
+            self.environment = route.environment
+            self.link_spans = route.link_spans
+            if route.level is not None:
+                self.setLevel(route.level)
+        finally:
+            self.release()
+
+    def _target(self, record: logging.LogRecord) -> ApiLensHandler | _LogRoute | None:
+        """Where ``record`` goes: this handler's own settings or the route of
+        the app whose request it was written in. None: nowhere."""
+        current = self._current
+        if current is None:  # attached by hand: one client, every record
+            return self
+        route = _route_ctx.get()
+        if route is not None:
+            # A handler installed by hand for the app's client replaces the
+            # settings of its middleware.
+            route = self._by_hand.get(id(route.client), route)
+        if route is None or route.same_as(current):
+            return self if record.levelno >= self._own_level else None
+        return route if route.level is not None and record.levelno >= route.level else None
 
     def emit(self, record: logging.LogRecord) -> None:
         if _is_sdk_logger(record.name) or _emitting.get():
             return
         token = _emitting.set(True)
         try:
-            log = self._build(record)
+            target = self._target(record)
+            log = self._build(record, target) if target is not None else None
             if log is not None:
-                self.client.capture_log(log)
+                target.client.capture_log(log)
         except Exception:
             # Never raise into the application's logging call.
             pass
         finally:
             _emitting.reset(token)
 
-    def _build(self, record: logging.LogRecord) -> LogRecord | None:
+    def _build(self, record: logging.LogRecord, target: ApiLensHandler | _LogRoute) -> LogRecord | None:
         exc = None
         if record.exc_info and isinstance(record.exc_info, tuple):
             exc = record.exc_info[1]
@@ -188,8 +289,8 @@ class ApiLensHandler(logging.Handler):
             text = str(record.msg)
         trace_id = current_trace_id()
         request_span_id = current_span_id() if trace_id else ""
-        span_id = request_span_id if self.link_spans else ""
-        client = self.client
+        span_id = request_span_id if target.link_spans else ""
+        client = target.client
         template, extra = _record_attributes(record)
         attributes: dict[str, object] | None
         if exc is not None:
@@ -205,14 +306,14 @@ class ApiLensHandler(logging.Handler):
             logger_name = record.name or "root"
         return LogRecord(
             timestamp=datetime.fromtimestamp(record.created, tz=timezone.utc),
-            environment=self.environment or client.config.environment,
+            environment=target.environment or client.config.environment,
             level=(record.levelname or "ERROR").upper(),
             message=truncate_head_tail(message or "", MAX_EXCEPTION_MESSAGE),
             logger_name=logger_name,
             trace_id=trace_id,
             span_id=span_id,
             project_slug=client.config.project_slug,
-            app_id=self.app_id,
+            app_id=target.app_id,
             payload=payload,
             attributes=attributes,
             message_template=template,
@@ -236,20 +337,31 @@ def install_log_handler(
 ) -> ApiLensHandler:
     """Attach the process-wide :class:`ApiLensHandler` to the root logger at
     the level of ``capture_logs`` (ERROR for ``"errors"``; idempotent: a
-    later call retargets the same handler)."""
-    global _installed
+    later call retargets the same handler). A request handled by a middleware
+    with another client keeps sending its logs through that client."""
     level = CAPTURE_LOGS_LEVELS.get(normalize_capture_logs(capture_logs), logging.ERROR)
+    return _install(_LogRoute(client, app_id, environment, link_spans, level), by_hand=True)
+
+
+def configure_log_route(
+    client: ApiLensClient, *, app_id: str, environment: str | None, link_spans: bool, capture_logs: str
+) -> _LogRoute:
+    """Register a middleware's log settings (``capture_logs`` normalized) and
+    return the route it binds to its requests. ``"off"`` leaves the root
+    logger alone."""
+    route = _LogRoute(client, app_id, environment, link_spans, CAPTURE_LOGS_LEVELS.get(capture_logs))
+    if route.level is not None:
+        _install(route, by_hand=False)
+    return route
+
+
+def _install(route: _LogRoute, *, by_hand: bool) -> ApiLensHandler:
+    global _installed
     with _install_lock:
         handler = _installed
         if handler is None:
-            handler = ApiLensHandler(client, app_id=app_id, environment=environment, link_spans=link_spans, level=level)
-            _installed = handler
-        else:
-            handler.client = client
-            handler.app_id = app_id
-            handler.environment = environment
-            handler.link_spans = link_spans
-            handler.setLevel(level)
+            handler = _installed = ApiLensHandler(route.client)
+        handler._point_at(route, by_hand=by_hand)
         root = logging.getLogger()
         if handler not in root.handlers:
             root.addHandler(handler)

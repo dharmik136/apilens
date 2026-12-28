@@ -44,7 +44,7 @@ from .client.middleware import (
 from .client._shutdown import DEFAULT_SHUTDOWN_TIMEOUT, env_flush_on_shutdown, register_atexit
 from .client._profile import effective_capture_locals, normalize_profile, profile_defaults
 from .client._validation import MAX_VALIDATION_BODY_BYTES, parse_validation_errors
-from .client.log_handler import install_log_handler, normalize_capture_logs
+from .client.log_handler import bind_log_route, configure_log_route, normalize_capture_logs, unbind_log_route
 from .client.spans import (
     configure_spans,
     env_spans_enabled,
@@ -350,14 +350,14 @@ class ApiLensDjangoMiddleware:
         self.capture_logs = normalize_capture_logs(
             _setting(settings, "CAPTURE_LOGS", "errors", env), name="APILENS_CAPTURE_LOGS"
         )
-        if self.capture_logs != "off":
-            install_log_handler(
-                self.client,
-                app_id=self.app_id,
-                environment=self.environment,
-                link_spans=self.capture_spans,
-                capture_logs=self.capture_logs,
-            )
+        # The route is bound to each request, so its logs stay with this app.
+        self._log_route = configure_log_route(
+            self.client,
+            app_id=self.app_id,
+            environment=self.environment,
+            link_spans=self.capture_spans,
+            capture_logs=self.capture_logs,
+        )
         # Graceful shutdown: Django has no lifespan hook (and request_finished
         # never fires for the last batch), so flush from ``atexit`` — gunicorn
         # / uwsgi / runserver workers exit normally on SIGTERM. Bounded by
@@ -385,6 +385,13 @@ class ApiLensDjangoMiddleware:
         return None
 
     def __call__(self, request):
+        log_token = bind_log_route(self._log_route)
+        try:
+            return self._handle(request)
+        finally:
+            unbind_log_route(log_token)
+
+    def _handle(self, request):
         user_agent = request.META.get("HTTP_USER_AGENT") if self.excluder.checks_user_agent else None
         if self.excluder.matches(getattr(request, "path", "/"), user_agent):
             return self.get_response(request)
