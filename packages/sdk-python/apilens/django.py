@@ -358,6 +358,7 @@ class ApiLensDjangoMiddleware:
             environment=self.environment,
             link_spans=self.capture_spans,
             capture_logs=self.capture_logs,
+            recorder=self._span_recorder,
         )
         # Graceful shutdown: Django has no lifespan hook (and request_finished
         # never fires for the last batch), so flush from ``atexit`` — gunicorn

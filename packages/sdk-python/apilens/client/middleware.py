@@ -668,6 +668,7 @@ class ApiLensASGIMiddleware:
             environment=environment,
             link_spans=self.capture_spans,
             capture_logs=self.capture_logs,
+            recorder=self._span_recorder,
         )
         # Graceful shutdown: flush on the ASGI ``lifespan`` shutdown event, with
         # an ``atexit`` fallback for servers that never send one. Bounded by
@@ -1195,6 +1196,7 @@ class ApiLensWSGIMiddleware:
             environment=environment,
             link_spans=self.capture_spans,
             capture_logs=self.capture_logs,
+            recorder=self._span_recorder,
         )
         # Graceful shutdown: WSGI has no lifespan, so flush from ``atexit``
         # (gunicorn/uwsgi workers exit normally on SIGTERM), bounded by

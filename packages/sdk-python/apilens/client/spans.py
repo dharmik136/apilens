@@ -31,6 +31,7 @@ from .models import LogRecord, SpanRecord
 from ._policy import Policy
 from .trace import (
     UNBOUND,
+    current_app,
     current_request_trace,
     current_span_budget,
     current_span_id,
@@ -97,9 +98,14 @@ _recorder_lock = threading.Lock()
 def current_recorder() -> _SpanRecorder | None:
     """The recorder of the request or job this context belongs to, so two apps
     in one process never send through each other's client. A task that
-    outlives its request keeps the request's. Anywhere else, the last
-    configured recorder."""
+    outlives its request keeps the request's. A request that opened no trace
+    (an excluded path, capture disabled remotely) has its app's. Anywhere
+    else, the last configured recorder."""
     trace = current_request_trace()
+    if trace is None or trace.ended:
+        app = current_app()
+        if app is not None and app.recorder is not UNBOUND:
+            return app.recorder
     if trace is None or trace.recorder is UNBOUND:
         return _recorder
     return trace.recorder

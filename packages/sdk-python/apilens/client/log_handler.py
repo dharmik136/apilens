@@ -40,13 +40,13 @@ import logging
 import threading
 import weakref
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from ._exception import MAX_EXCEPTION_MESSAGE, describe_exception, truncate_head_tail
 from ._sanitize import MAX_LOG_ATTRIBUTE_ITEMS, MAX_LOG_ATTRIBUTE_TEXT, mask_log_value
 from .models import LogRecord
 from .spans import exception_reported, mark_exception_reported
-from .trace import _app_ctx, current_app, current_span_id, current_trace_id
+from .trace import UNBOUND, _app_ctx, current_app, current_span_id, current_trace_id
 
 if TYPE_CHECKING:
     from .client import ApiLensClient
@@ -146,16 +146,25 @@ class _LogRoute:
     """One app and its log settings. ``level`` is None when the app turned log
     capture off."""
 
-    __slots__ = ("client", "app_id", "environment", "link_spans", "level", "__weakref__")
+    __slots__ = ("client", "app_id", "environment", "link_spans", "level", "recorder", "__weakref__")
 
     def __init__(
-        self, client: ApiLensClient, app_id: str, environment: str | None, link_spans: bool, level: int | None
+        self,
+        client: ApiLensClient,
+        app_id: str,
+        environment: str | None,
+        link_spans: bool,
+        level: int | None,
+        recorder: Any = UNBOUND,
     ) -> None:
         self.client = client
         self.app_id = app_id
         self.environment = environment
         self.link_spans = link_spans
         self.level = level
+        # The app's span destination (``spans.current_recorder``), None when
+        # it captures no spans.
+        self.recorder = recorder
 
     def same_as(self, other: _LogRoute) -> bool:
         return self is other or (
@@ -338,12 +347,18 @@ def install_log_handler(
 
 
 def configure_log_route(
-    client: ApiLensClient, *, app_id: str, environment: str | None, link_spans: bool, capture_logs: str
+    client: ApiLensClient,
+    *,
+    app_id: str,
+    environment: str | None,
+    link_spans: bool,
+    capture_logs: str,
+    recorder: Any,
 ) -> _LogRoute:
     """Register a middleware's log settings (``capture_logs`` normalized) and
-    return the route it binds to its requests. ``"off"`` leaves the root
-    logger alone."""
-    route = _LogRoute(client, app_id, environment, link_spans, CAPTURE_LOGS_LEVELS.get(capture_logs))
+    return the route it binds to its requests, with its span ``recorder``.
+    ``"off"`` leaves the root logger alone."""
+    route = _LogRoute(client, app_id, environment, link_spans, CAPTURE_LOGS_LEVELS.get(capture_logs), recorder)
     if route.level is not None:
         _install(route, by_hand=False)
     return route

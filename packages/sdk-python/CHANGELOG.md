@@ -15,6 +15,10 @@
   provider, so the first client received the OpenTelemetry spans of both apps.
   Each span now goes to the app whose request it belongs to; spans outside any
   request still go to the client installed first.
+- Fixed: a job (`apilens.job`) started inside a request on an excluded path, or
+  while capture is disabled remotely, was sent through the client configured
+  last. It now belongs to the app handling the request, and nothing is sent
+  when that app is disabled or captures no spans.
 
 ## 0.5.0 (2026-12-24)
 
