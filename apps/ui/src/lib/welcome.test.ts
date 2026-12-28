@@ -89,6 +89,13 @@ describe("lostInvitationNotice", () => {
     expect(lostInvitationNotice(lost, [{ kind: "invitation", id: "i", slug: "acme", name: "Acme", role: "member", invitedBy: "" }])).toBeNull();
   });
 
+  it("accepted elsewhere: they are in it already, whatever else is on the list", () => {
+    const joined: WelcomeCard = { kind: "member", slug: "acme", name: "Acme" };
+    const notice = { tone: "info", text: "You’re already in Acme. Its invitation was accepted somewhere else." };
+    expect(lostInvitationNotice(lost, [joined])).toEqual(notice);
+    expect(lostInvitationNotice(lost, [{ kind: "invitation", id: "i", slug: "globex", name: "Globex", role: "member", invitedBy: "" }, joined])).toEqual(notice);
+  });
+
   it("W1: the last one gone turns into naming an organization", () => {
     expect(lostInvitationNotice(lost, [])).toEqual({ tone: "info", text: "Your invitation to Acme is no longer available. It may have been withdrawn." });
   });

@@ -109,6 +109,12 @@
 .sx-sk--f { height: 40px; margin-top: 12px; border-radius: var(--radius-control); }
 .sx-sk--btn { height: 38px; margin-top: 24px; border-radius: var(--radius-control); }
 .sx-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* Without JavaScript nothing swaps the page in for its skeleton: React leaves it in hidden
+   containers (S:0, S:1, …) at the end of the body. Show those, so the form still paints. */
+@media (scripting: none) {
+  body:has(> [hidden][id^="S:"]) .sx--loading { display: none; }
+  body > [hidden][id^="S:"] { display: block; }
+}
 
 /* ── Phones: the same column on a 20px gutter, the bar on the same gutter ── */
 @media (max-width: 640px) {
@@ -118,7 +124,8 @@
   .sx-stage { padding: 40px 20px 48px; }
   .sx .ob-code6 { gap: 6px; }
   .sx .ob-code6 span { height: 52px; }
-  .sx-actions .ah-btn--primary, .sx .sx-actions .sx-provider { height: 44px; }
+  /* Tap targets: every button of the column, whichever part of it it sits in. */
+  .sx-actions .ah-btn--primary, .sx .sx-actions .ah-btn--secondary, .sx .sx-body .au-btn-full { height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sx-glow { animation: none; transition: none; }

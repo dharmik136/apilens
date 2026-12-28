@@ -138,10 +138,13 @@ export function ObShell({ title, lead, account, busy, children, actions, below, 
   );
 }
 
-/** The frame while a route loads: skeleton bars where the heading and the form will be. */
+/**
+ * The frame while a route loads: skeleton bars where the heading and the form will be. On a first
+ * load a script swaps the page in for it; `.sx--loading` in ob.css does so without JavaScript.
+ */
 export function ObSkeleton() {
   return (
-    <div className="ah sx">
+    <div className="ah sx sx--loading">
       <Aura />
       <AuthNav />
       <div className="sx-stage" aria-busy="true" aria-live="polite">
