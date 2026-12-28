@@ -1,0 +1,142 @@
+# Temporary: proves the branch perf/clickhouse-at-scale. Dropped when the branches are combined.
+name: tmp perf/clickhouse-at-scale
+
+on:
+  push:
+    branches: [perf/clickhouse-at-scale]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-perf-clickhouse-at-scale
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: auto
+  GOLANGCI_LINT_VERSION: v2.15.0
+  TASK_VERSION: v3.54.0
+
+jobs:
+  checks:
+    name: Build, vet, unit tests, lint, codegen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Build and vet
+        run: |
+          go build ./...
+          go vet ./...
+          go vet -tags 'integration querybench' ./internal/analytics/...
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          install-mode: binary
+          args: --timeout=5m
+      - name: Unit tests
+        run: go test -race -count=1 ./...
+      - name: Generated code
+        run: |
+          go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
+          task gen
+          git status --short
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+  integration:
+    name: Integration tests (analytics)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Integration tests
+        run: |
+          set -o pipefail
+          go list -tags=integration ./internal/... | grep -E '/internal/analytics(/|$)' |
+            xargs go test -race -count=1 -timeout 15m -tags=integration
+
+  bench:
+    name: Measure before and after
+    needs: [checks, integration]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    env:
+      BASE: af2fa8bcf6348c0bae96475e43434ce8836d1600
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Choose the disk and the number of rows
+        run: |
+          nproc; free -h; df -h
+          free_gb() { df --output=avail -BG "$1" | tail -n 1 | tr -dc '0-9'; }
+          dir=$RUNNER_TEMP/bench
+          if mountpoint -q /mnt && [ "$(free_gb /mnt)" -gt "$(free_gb /)" ]; then
+            dir=/mnt/bench
+          elif [ "$(free_gb /)" -lt 45 ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          fi
+          sudo mkdir -p "$dir" && sudo chown "$USER" "$dir"
+          gb=$(free_gb "$dir")
+          # About 0.5 GB per million rows leaves room for merges.
+          rows=$(( (gb - 8) * 2000000 ))
+          if [ "$rows" -gt 50000000 ]; then rows=50000000; fi
+          echo "$dir has $gb GB free: $rows rows"
+          { echo "BENCH_DIR=$dir"; echo "BENCH_ROWS=$rows"; } >> "$GITHUB_ENV"
+      - name: Rehearsal on a few rows
+        run: ROWS=300000 RUNS=1 MINUTES=5 QUERYBENCH_STRICT=1 WORK_DIR="$BENCH_DIR/rehearsal" tools/querybench/run.sh
+      - name: Load, measure, compare
+        run: |
+          ROWS="$BENCH_ROWS" MINUTES=30 WORK_DIR="$BENCH_DIR/full" tools/querybench/run.sh
+          cat "$BENCH_DIR/full/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: What a text index on bodies would cost and give (one day, not part of the change)
+        if: always()
+        continue-on-error: true
+        run: |
+          test -d "$BENCH_DIR/full/data" || exit 0
+          image=$(sed -n 's/.*ClickHouseImage *= "\(.*\)"/\1/p' internal/testutil/containers.go)
+          docker run -d --name bodies --memory 4g --memory-swap 4g --ulimit nofile=262144:262144 \
+            -v "$BENCH_DIR/full/data:/var/lib/clickhouse" -e CLICKHOUSE_DB=apilens -e CLICKHOUSE_USER=apilens \
+            -e CLICKHOUSE_PASSWORD=apilens -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 "$image"
+          sleep 20
+          q() { echo "-- $1" | tr -s ' \n' ' ' | cut -c1-230; echo; docker exec bodies clickhouse-client --user apilens --password apilens --database apilens --time --query "$1" 2>&1 || true; }
+          columns="timestamp DateTime64(3, 'UTC'), request_payload String CODEC(ZSTD(3)), response_payload String CODEC(ZSTD(3))"
+          q "CREATE TABLE bodies_plain ($columns) ENGINE = MergeTree ORDER BY timestamp"
+          q "CREATE TABLE bodies_text ($columns, INDEX req lower(request_payload) TYPE text(tokenizer = ngrams(3)), INDEX res lower(response_payload) TYPE text(tokenizer = ngrams(3))) ENGINE = MergeTree ORDER BY timestamp"
+          q "CREATE TABLE bodies_bloom ($columns, INDEX req lower(request_payload) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1, INDEX res lower(response_payload) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1) ENGINE = MergeTree ORDER BY timestamp"
+          for t in plain text bloom; do
+            q "INSERT INTO bodies_$t SELECT timestamp, request_payload, response_payload FROM api_requests WHERE toDate(timestamp) = (SELECT toDate(max(timestamp)) - 1 FROM api_requests)"
+          done
+          sleep 45
+          q "SELECT table, sum(rows), count(), formatReadableSize(sum(bytes_on_disk)), formatReadableSize(sum(secondary_indices_compressed_bytes)) FROM system.parts WHERE active AND table LIKE 'bodies_%' GROUP BY table ORDER BY table"
+          for t in plain text bloom; do
+            for text in refund zx-rare-7f3a9c no-such-text-41; do
+              for _ in 1 2 3; do
+                q "SELECT count() FROM bodies_$t WHERE lower(request_payload) LIKE '%$text%' OR lower(response_payload) LIKE '%$text%' SETTINGS use_query_condition_cache = 0"
+              done
+            done
+          done
+      - name: Keep the numbers
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: querybench
+          path: |
+            ${{ env.BENCH_DIR }}/full/report.md
+            ${{ env.BENCH_DIR }}/full/before.json
+            ${{ env.BENCH_DIR }}/full/after.json
+          if-no-files-found: ignore

@@ -168,11 +168,16 @@ func (c apdexCounts) score() *float64 {
 // expressions in this package, never from input.
 func (s *Service) apdex(ctx context.Context, t apdexThresholds, where string, args []any, key string) (map[string]apdexCounts, error) {
 	with, counts, targs := t.selectCounts()
+	group := "k"
+	if key == endpointKeyExpr {
+		// The same groups, without building the text of the key for every row.
+		group = endpointKeyCols
+	}
 	rows, err := s.ch.Query(ctx, `
 		`+with+`
 		SELECT `+key+` AS k, `+counts+`
 		FROM api_requests WHERE `+where+`
-		GROUP BY k`, append(targs, args...)...)
+		GROUP BY `+group, append(targs, args...)...)
 	if err != nil {
 		return nil, internalError("apdex", err)
 	}
