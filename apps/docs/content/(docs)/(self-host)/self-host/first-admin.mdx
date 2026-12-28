@@ -59,7 +59,7 @@ docker compose run --rm --entrypoint /apilens apilens \
   user magic-link -email=admin@example.com
 ```
 
-The roles are `owner`, `admin`, `member` and `viewer`. Each command prints its result as JSON. The sign-in link works once, for 15 minutes, and replaces any earlier unused email to that address. The commands are recorded in the audit log. A command fails if the organization does not exist, and the last owner is never demoted.
+The roles are `owner`, `admin`, `member` and `viewer`. Each command prints its result as JSON. The sign-in link works once, for 15 minutes, and replaces any earlier unused email to that address. The commands are recorded in the audit log. A command fails if the organization does not exist, and the last owner is never demoted. A command that fails changes nothing.
 
 ## Sample data
 

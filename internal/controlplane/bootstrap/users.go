@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	"github.com/apilens/apilens/internal/controlplane/identity/emailauth"
@@ -68,7 +67,7 @@ type MemberResult struct {
 // refused or fails leaves nothing behind, not even the user. The actor of the
 // audit events is the system (the operator running the CLI), and the last
 // owner is never demoted.
-func EnsureMember(ctx context.Context, pool *pgxpool.Pool, o MemberOptions) (MemberResult, error) {
+func EnsureMember(ctx context.Context, pool TxBeginner, o MemberOptions) (MemberResult, error) {
 	email := strings.TrimSpace(o.Email)
 	if !strings.Contains(email, "@") || !orgs.ValidRole(o.Role) {
 		return MemberResult{}, ErrInvalidMember
@@ -174,10 +173,11 @@ type MagicLinkResult struct {
 }
 
 // MagicLink issues a sign-in link for the existing user with email, without
-// sending any email, and audits login.requested (method "cli"). The link
-// opens {uiURL}/verify like an emailed one; it lives emailauth.TTL, works
-// once and supersedes every earlier unused email of the address.
-func MagicLink(ctx context.Context, pool *pgxpool.Pool, uiURL, email string) (MagicLinkResult, error) {
+// sending any email, and audits login.requested (method "cli") in the same
+// transaction. The link opens {uiURL}/verify like an emailed one; it lives
+// emailauth.TTL, works once and supersedes every earlier unused email of the
+// address.
+func MagicLink(ctx context.Context, pool TxBeginner, uiURL, email string) (MagicLinkResult, error) {
 	user, err := identitydb.New(pool).GetUserByEmail(ctx, strings.TrimSpace(email))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return MagicLinkResult{}, ErrUserNotFound
@@ -185,16 +185,21 @@ func MagicLink(ctx context.Context, pool *pgxpool.Pool, uiURL, email string) (Ma
 	if err != nil {
 		return MagicLinkResult{}, fmt.Errorf("user: %w", err)
 	}
-	issued, err := emailauth.New(emailauth.NewStore(pool), emailauth.Options{}).
-		Issue(ctx, user.Email, emailauth.IntentSignIn, emailauth.IssueOptions{UserID: &user.ID, UserAgent: "apilens-cli"})
+	var issued emailauth.Issued
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var err error
+		issued, err = emailauth.New(emailauth.NewStore(tx), emailauth.Options{}).
+			Issue(ctx, user.Email, emailauth.IntentSignIn, emailauth.IssueOptions{UserID: &user.ID, UserAgent: "apilens-cli"})
+		if err != nil {
+			return fmt.Errorf("issue link: %w", err)
+		}
+		return audit.New(pool).Record(audit.WithTx(ctx, tx), audit.Event{
+			User: &user.ID,
+			Kind: audit.LoginRequested,
+			Meta: map[string]any{"method": "cli", "intent": string(emailauth.IntentSignIn), "email": user.Email, "email_sent": false},
+		})
+	})
 	if err != nil {
-		return MagicLinkResult{}, fmt.Errorf("issue link: %w", err)
-	}
-	if err := audit.New(pool).Record(ctx, audit.Event{
-		User: &user.ID,
-		Kind: audit.LoginRequested,
-		Meta: map[string]any{"method": "cli", "intent": string(emailauth.IntentSignIn), "email": user.Email, "email_sent": false},
-	}); err != nil {
 		return MagicLinkResult{}, err
 	}
 	q := url.Values{"token": {issued.LinkToken}, "email": {user.Email}}

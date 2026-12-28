@@ -397,6 +397,33 @@ func TestMagicLinkIsSingleUseAndSupersedesTheLast(t *testing.T) {
 	}
 }
 
+// A failed command prints no link, so it must not retire the last one.
+func TestMagicLinkFailedAuditKeepsTheLast(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.MigratedPostgres(t)
+	mustSeed(t, pool)
+	mustMember(t, pool, "owner@example.com", orgs.RoleOwner)
+	last, err := bootstrap.MagicLink(ctx, pool, "https://ui.example.com", "owner@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refuseAudit(t, pool, "login.requested")
+
+	if res, err := bootstrap.MagicLink(ctx, pool, "https://ui.example.com", "owner@example.com"); err == nil || res.MagicLink != "" {
+		t.Errorf("= %+v, %v; want the audit error", res, err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM auth_email_tokens`); n != 1 {
+		t.Errorf("%d tokens stored, want the last one only", n)
+	}
+	u, err := url.Parse(last.MagicLink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := emailauth.New(emailauth.NewStore(pool), emailauth.Options{}).VerifyLink(ctx, u.Query().Get("token")); err != nil {
+		t.Errorf("the last link no longer works: %v", err)
+	}
+}
+
 func TestMagicLinkNeedsAnActiveUser(t *testing.T) {
 	pool := testutil.MigratedPostgres(t)
 	mustSeed(t, pool)
