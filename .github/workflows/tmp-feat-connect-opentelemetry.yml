@@ -1,0 +1,178 @@
+# Temporary: runs what this branch changes. It goes when the branches are combined; ci.yml then
+# runs the same checks (the e2e job picks up every file in test/e2e).
+name: tmp connect-opentelemetry
+
+on:
+  push:
+    branches: [feat/connect-opentelemetry]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-connect-opentelemetry
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go vet -tags=e2e ./test/e2e/...
+      - run: go vet ./test/e2e/testdata/opentelemetry/go
+      - run: go test -race -count=1 ./internal/ingest/...
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          install-mode: binary
+          args: --timeout=5m
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter ui typecheck
+      - run: pnpm --filter ui test
+        if: ${{ !cancelled() }}
+      - run: pnpm --filter ui build
+        if: ${{ !cancelled() }}
+      - run: pnpm --filter docs typecheck
+        if: ${{ !cancelled() }}
+      - run: pnpm --filter docs build
+        if: ${{ !cancelled() }}
+      - run: pnpm --filter ui exec playwright install --with-deps chromium
+        if: ${{ !cancelled() }}
+      - name: Browser specs of the wizard
+        if: ${{ !cancelled() }}
+        run: pnpm --filter ui exec playwright test -c playwright.fake.config.ts --reporter=list connect-opentelemetry.spec.ts sdk-setup.spec.ts
+      - name: Screenshots
+        if: ${{ !cancelled() }}
+        working-directory: apps/ui
+        run: |
+          cat >e2e-fake/look.spec.ts <<'SPEC'
+          import { expect, test } from "@playwright/test";
+          for (const theme of ["light", "dark"] as const) {
+            for (const width of [1440, 390]) {
+              for (const [step, fw] of [["framework", "nethttp"], ["install", "nethttp"], ["install", "aspnetcore"]]) {
+                test(`${step} ${fw} ${theme} ${width}`, async ({ page }) => {
+                  const errors: string[] = [];
+                  page.on("console", (m) => void (m.type() === "error" && errors.push(m.text().slice(0, 300))));
+                  await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+                  await page.addInitScript((t) => localStorage.setItem("theme", t), theme);
+                  await page.emulateMedia({ colorScheme: theme });
+                  const next = `/project/shop/connect?step=${step}&app=payments-api&env=staging&fw=${fw}`;
+                  const res = await fetch("http://localhost:18080/__fake/handoff", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ next, capabilities: ["project.read", "api_keys.create"] }) });
+                  const { code } = (await res.json()) as { code: string };
+                  await page.goto(`/auth/callback?code=${code}`);
+                  await expect(page.getByRole("heading", { name: step === "install" ? "Install the SDK" : "Pick your framework" })).toBeVisible();
+                  await page.waitForTimeout(1500);
+                  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+                  console.log(`LOOK ${step}-${fw}-${theme}-${width}: page overflow ${over}px, console errors ${JSON.stringify(errors)}`);
+                  await page.screenshot({ path: `look/${step}-${fw}-${theme}-${width}.png`, fullPage: true });
+                });
+              }
+            }
+          }
+          SPEC
+          pnpm exec playwright test -c playwright.fake.config.ts --reporter=list look.spec.ts || true
+          (pnpm --filter docs exec next start -p 3300 >/dev/null 2>&1 &)
+          cat >docs.look.mjs <<'SCRIPT'
+          import { chromium } from "@playwright/test";
+          const browser = await chromium.launch();
+          for (const colorScheme of ["light", "dark"]) {
+            for (const width of [1440, 390]) {
+              const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+              await page.goto("http://localhost:3300/setup-guides/opentelemetry", { waitUntil: "networkidle" });
+              await page.screenshot({ path: `look/docs-guide-${colorScheme}-${width}.png`, fullPage: true });
+              await page.goto("http://localhost:3300/", { waitUntil: "networkidle" });
+              await page.screenshot({ path: `look/docs-home-${colorScheme}-${width}.png`, fullPage: true });
+            }
+          }
+          await browser.close();
+          SCRIPT
+          for _ in $(seq 30); do curl -fsS -o /dev/null http://localhost:3300/setup-guides/opentelemetry && break; sleep 1; done
+          node docs.look.mjs || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: look
+          path: apps/ui/look/
+          retention-days: 1
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE: docker compose --env-file deploy/compose/ci.env -f deploy/compose/compose.yaml -f deploy/compose/compose.ci.yaml
+      APILENS_E2E_BASE_URL: http://127.0.0.1:8080
+      APILENS_E2E_CLICKHOUSE_HTTP: http://127.0.0.1:8123
+      APILENS_E2E_CLICKHOUSE_USER: apilens
+      APILENS_E2E_CLICKHOUSE_PASSWORD: ci-clickhouse
+      APILENS_E2E_MAILPIT_URL: http://127.0.0.1:8025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Start stack
+        run: $COMPOSE up -d --build --wait --wait-timeout 300 apilens web
+      - name: Seed a project and API key
+        run: |
+          out="$($COMPOSE run --rm --no-deps --entrypoint /apilens apilens seed | tail -n 1)"
+          key="$(jq -r .api_key <<<"$out")"
+          app="$(jq -r .app_slug <<<"$out")"
+          read_key="$(jq -r .read_key <<<"$out")"
+          if [ -z "$key" ] || [ "$key" = "null" ] || [ -z "$read_key" ] || [ "$read_key" = "null" ]; then
+            echo "::error::seed did not return api_key and read_key"
+            exit 1
+          fi
+          echo "::add-mask::$key"
+          echo "::add-mask::$read_key"
+          {
+            echo "APILENS_E2E_API_KEY=$key"
+            echo "APILENS_E2E_READ_KEY=$read_key"
+            echo "APILENS_E2E_APP=$app"
+          } >> "$GITHUB_ENV"
+      - name: Go and .NET services with the wizard's variables
+        run: go test -count=1 -tags=e2e -run TestOpenTelemetryApps -v ./test/e2e/
+      - name: What the two services sent, and the request rows
+        if: ${{ !cancelled() }}
+        run: |
+          q() { curl -fsS -u "$APILENS_E2E_CLICKHOUSE_USER:$APILENS_E2E_CLICKHOUSE_PASSWORD" "$APILENS_E2E_CLICKHOUSE_HTTP/?database=apilens" --data-binary "$1"; }
+          q "SELECT service_name, name, kind, status_code, duration_ms, attributes FROM api_spans WHERE service_name LIKE 'otel-%' ORDER BY timestamp FORMAT Vertical"
+          q "SELECT environment, method, path, raw_path, status_code, response_time_ms, ip_address, user_agent, base_url, request_size, response_size FROM api_requests WHERE raw_path IN ('/orders/blue-mug/ship', '/customers/ada') ORDER BY timestamp FORMAT Vertical"
+      - name: The other end-to-end tests
+        if: ${{ !cancelled() }}
+        run: go test -count=1 -tags=e2e -skip TestOpenTelemetryApps ./test/e2e/...
+      - name: Dump logs on failure
+        if: failure()
+        run: $COMPOSE logs --no-color --timestamps apilens | tail -n 300
+      - name: Tear down
+        if: always()
+        run: $COMPOSE down -v --remove-orphans
