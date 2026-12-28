@@ -72,10 +72,17 @@ const value = (label: string, failures: number, failureShare: number, trafficSha
   value: label, label, failures, failure_share: failureShare, traffic_share: trafficShare, lift: failureShare / trafficShare, highlighted: failureShare / trafficShare >= 2,
 });
 
+/** A day of traffic in half hours that starts to fail in the last one, so the rule preview has bars to draw. */
+const traffic = () => ({
+  summary: { requests: 26_600, successful: 25_670, client_errors: 470, server_errors: 460 },
+  points: Array.from({ length: 48 }, (_, i) => ({ ts: minutesAgo((47 - i) * 30), requests: 500 + 10 * (i % 12), client_errors: 8 + (i % 5), server_errors: i === 47 ? 420 : i % 3, p95_ms: 200 + 5 * (i % 7) })),
+  endpoints: [],
+});
+
 test.beforeEach(async () => {
   await post("/__fake/alerts", { reset: true });
   await post("/__fake/sections", { incidents: true, notification_channels: true, detectors: true });
-  await post("/__fake/apps", { apps: [{ id: APP, slug: "shop", name: "Shop" }] });
+  await post("/__fake/apps", { apps: [{ id: APP, slug: "shop", name: "Shop", traffic: traffic() }] });
   await post("/__fake/health-checks", {
     checks: [
       {
@@ -218,6 +225,18 @@ test("on a phone a rule fills its row, and a field's label keeps clear of the fi
   const app = await form.getByLabel("App", { exact: true }).boundingBox();
   const label = await form.getByText("Environment", { exact: true }).boundingBox();
   expect(label!.y - (app!.y + app!.height)).toBeGreaterThanOrEqual(16);
+});
+
+test("an empty list on the Detectors page keeps clear of its card's edge", async ({ page }) => {
+  await signIn(page, "/project/shop/settings/detectors");
+  for (const text of ["No Exclusions.", "No Mutes."]) {
+    const inset = await page.getByText(text, { exact: true }).evaluate((line) => {
+      const words = document.createRange();
+      words.selectNodeContents(line);
+      return words.getBoundingClientRect().left - line.closest("section")!.getBoundingClientRect().left;
+    });
+    expect(inset, text).toBeGreaterThanOrEqual(16);
+  }
 });
 
 test("screenshots", async ({ page }) => {
