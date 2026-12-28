@@ -1,0 +1,82 @@
+# osv-scanner configuration for the Java SDK (the scanner reads the file next to pom.xml).
+# Every ignore needs a reason and an expiry; CI fails again once it lapses.
+#
+# Every library below is an optional dependency: the SDK compiles and tests against it, but
+# does not bundle it or bring it into an application, which chooses its own version.
+
+[[IgnoredVulns]]
+id = "GHSA-qrf8-rpgm-gx6r"
+ignoreUntil = 2027-01-28
+reason = """Fixed for Boot 3.5 only in 3.5.17, which is not on Maven Central; 4.x would drop
+Spring Boot 3. The flaw is in the EndpointRequest and PathRequest security matchers,
+which the SDK and its tests never use: it only uses the auto-configuration
+annotations."""
+
+[[IgnoredVulns]]
+id = "GHSA-53cv-4frm-9p27"
+ignoreUntil = 2027-01-28
+reason = """Fixed for Spring 6.2 only in 6.2.20 (Enterprise Support Only); 7.0.9 would drop
+Spring Boot 3. The flaw is in the Jetty 12 Core reactive adapter; Jetty is not a
+dependency, and the WebFlux tests run on Reactor Netty."""
+
+[[IgnoredVulns]]
+id = "GHSA-549f-4rpc-3rw9"
+ignoreUntil = 2027-01-28
+reason = """Fixed for Spring 6.2 only in 6.2.20 (Enterprise Support Only); 7.0.9 would drop
+Spring Boot 3. The flaw needs field errors rendered from an HTML-escaping Errors
+instance; the SDK renders no views and reads no binding errors."""
+
+[[IgnoredVulns]]
+id = "GHSA-96vf-qc2m-7q49"
+ignoreUntil = 2027-01-28
+reason = """Fixed for Spring 6.2 only in 6.2.20 (Enterprise Support Only); 7.0.9 would drop
+Spring Boot 3. The flaw needs user-supplied property paths bound onto an object with
+Spring's data binding; the SDK binds only its own apilens.* configuration."""
+
+[[IgnoredVulns]]
+id = "GHSA-9qf2-26p9-2q2q"
+ignoreUntil = 2027-01-28
+reason = """Fixed for Spring 6.2 only in 6.2.20 (Enterprise Support Only); 7.0.9 would drop
+Spring Boot 3. The flaw is in header predicates of functional endpoints; the SDK
+defines none, and the one route in its tests matches on method and path only."""
+
+[[IgnoredVulns]]
+id = "GHSA-vw3r-pj6g-mjg8"
+ignoreUntil = 2027-01-28
+reason = """Fixed for Spring 6.2 only in 6.2.20 (Enterprise Support Only); 7.0.9 would drop
+Spring Boot 3. The flaw is in WebFlux's WebSocket handshake errors; neither the SDK nor
+its tests serve WebSockets with Spring."""
+
+[[IgnoredVulns]]
+id = "GHSA-j9f9-w8pj-32f8"
+ignoreUntil = 2027-01-28
+reason = """Fixed for Spring 6.2 only in 6.2.20 (Enterprise Support Only); 7.0.9 would drop
+Spring Boot 3. The flaw is in Server-Sent Events rendered from view fragments; neither
+the SDK nor its tests render views or send Server-Sent Events."""
+
+[[IgnoredVulns]]
+id = "GHSA-cqhh-73qg-8434"
+ignoreUntil = 2027-01-28
+reason = """Fixed for Spring 6.2 only in 6.2.20 (Enterprise Support Only); 7.0.9 would drop
+Spring Boot 3. The flaw is in Server-Sent Events of Spring MVC functional endpoints;
+neither the SDK nor its tests define such endpoints or send such events."""
+
+[[IgnoredVulns]]
+id = "GHSA-pc63-qcmh-9cmg"
+ignoreUntil = 2027-01-28
+reason = """Fixed for Spring 6.2 only in 6.2.20 (Enterprise Support Only); 7.0.9 would drop
+Spring Boot 3. The flaw is in XsltView; neither the SDK nor its tests render views."""
+
+[[IgnoredVulns]]
+id = "GHSA-5jp2-w3vg-5w3x"
+ignoreUntil = 2027-01-28
+reason = """Fixed for Reactor 3.7 only in 3.7.20 (Enterprise Support Only); 3.8 is not the
+line Spring 6.2 uses. The flaw is in Flux.bufferTimeout with fair backpressure,
+which neither the SDK nor its tests call."""
+
+[[IgnoredVulns]]
+id = "GHSA-p9xf-3946-vr35"
+ignoreUntil = 2027-01-28
+reason = """Fixed for Reactor 3.7 only in 3.7.20 (Enterprise Support Only); 3.8 is not the
+line Spring 6.2 uses. The flaw is in Flux.windowTimeout with fair backpressure,
+which neither the SDK nor its tests call."""
