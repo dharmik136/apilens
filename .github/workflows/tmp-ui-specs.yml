@@ -23,14 +23,15 @@ jobs:
       matrix:
         include:
           - part: 1
-            files: /onboarding-layout.spec
-            proof: true
+            files: /onboarding-layout.spec /onboarding.spec /two-factor.spec /sso.spec /sign-in-sso.spec /google-sign-in.spec /sign-in-hint.spec /sign-up-flow.spec
           - part: 2
-            files: /auth-a11y.spec
+            files: /auth-a11y.spec /invite.spec /welcome.spec
+            proof: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -63,7 +64,6 @@ jobs:
       - name: The fixed screens fail without their fixes
         if: always() && matrix.proof
         run: |
-          git fetch --quiet --depth=1 origin "$BASE"
           git checkout --quiet "$BASE" -- apps/ui/src
           status=0
           while IFS='|' read -r file title; do
@@ -74,23 +74,44 @@ jobs:
               echo "::endgroup::"; echo "PROOF fails without the fix: $title"
             fi
           done <<'TESTS'
-          auth-a11y|every screen paints its heading and form on first load
-          auth-a11y|buttons are at least 44 px tall at 390 px
-          welcome|an invitation accepted elsewhere says so
-          welcome|a taken address opens its field
-          welcome|a name that gives no address suggests none
+          auth-a11y|sign-in: a link under a wrong email opens on the first click
+          auth-a11y|recovery: a link under a wrong email opens on the first click
+          auth-a11y|magic-link-problem: a link under a wrong email opens on the first click
           TESTS
           git checkout --quiet HEAD -- apps/ui/src
           exit $status
         env:
-          BASE: 3e6a9c0929e4e853f08978f99e6993923f6b3ece
+          BASE: caccd378914d40e73f960250b34f86ac386631c1
+          NEXT_TELEMETRY_DISABLED: "1"
+      # The files also have to pass where the branch goes next.
+      - name: Merge integration/wave-3, on this runner only
+        id: merge
+        if: ${{ !cancelled() }}
+        run: |
+          git reset --quiet --hard HEAD
+          git config user.name ci
+          git config user.email ci@localhost
+          # wave-3 has dropped this temporary workflow: the one conflict to expect.
+          if ! git merge --quiet --no-edit origin/integration/wave-3; then
+            git add .github/workflows/tmp-ui-specs.yml
+            git commit --quiet --no-edit
+          fi
+          git log --oneline --no-decorate -1
+          git log --oneline --no-decorate -1 origin/integration/wave-3
+      - name: Run browser tests on the merge
+        if: ${{ !cancelled() && steps.merge.outcome == 'success' }}
+        run: pnpm --filter ui test:e2e:fake $FILES --output=merged-results
+        env:
+          FILES: ${{ matrix.files }}
           NEXT_TELEMETRY_DISABLED: "1"
       - name: Upload Playwright traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sign-in-specs-traces-${{ matrix.part }}
-          path: apps/ui/test-results/
+          path: |
+            apps/ui/test-results/
+            apps/ui/merged-results/
           retention-days: 7
           if-no-files-found: ignore
 
