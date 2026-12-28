@@ -131,6 +131,16 @@ export function TrafficToolbar({
     else menu.removeAttribute("data-ex-hidden");
     return () => menu.removeAttribute("data-ex-hidden");
   }, [hidden]);
+  // In the drawer the filters are closed until the button opens it, whatever the wide screen remembers.
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const m = window.matchMedia(NARROW);
+    const read = () => setNarrow(m.matches);
+    read();
+    m.addEventListener("change", read);
+    return () => m.removeEventListener("change", read);
+  }, []);
+  const folded = narrow || hidden;
   const toggleSide = () => {
     if (window.matchMedia(NARROW).matches) {
       document.querySelector<HTMLButtonElement>(".tb-menu")?.click();
@@ -198,9 +208,9 @@ export function TrafficToolbar({
       </div>
       <div className="exr-tools" role="toolbar" aria-label="Traffic">
         <div className="exr-side">
-          <Tip label={hidden ? "Show filters" : "Hide filters"}>
-            <button type="button" className="exr-sidebtn" aria-label={hidden ? "Show filters" : "Hide filters"} aria-expanded={!hidden} onClick={toggleSide}>
-              <Icon name={hidden ? "panelOpen" : "panelClose"} />
+          <Tip label={folded ? "Show filters" : "Hide filters"}>
+            <button type="button" className="exr-sidebtn" aria-label={folded ? "Show filters" : "Hide filters"} aria-expanded={!folded} onClick={toggleSide}>
+              <Icon name={folded ? "panelOpen" : "panelClose"} />
             </button>
           </Tip>
         </div>
