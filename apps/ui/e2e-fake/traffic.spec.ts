@@ -490,32 +490,109 @@ test("says so when the query API cannot answer, with a way to try again", async 
   await expect(endpointsTable(page).locator("tbody tr")).toHaveCount(2);
 });
 
+// Phones -------------------------------------------------------------------------------------------
+
+const PHONE = { width: 390, height: 844 };
+
+/** How much wider than the screen the page is, and which of its parts reach past the right edge. */
+const tooWide = (page: Page) =>
+  page.locator(".app-main").evaluate((main) => {
+    const edge = main.getBoundingClientRect().left + main.clientWidth;
+    const parts: string[] = [];
+    const look = (el: Element) => {
+      for (const child of el.children) {
+        if (child.getBoundingClientRect().right > edge + 1) parts.push(`${child.tagName.toLowerCase()}.${child.getAttribute("class") ?? ""}`);
+        // What a part clips or scrolls inside itself does not widen the page.
+        if (getComputedStyle(child).overflowX === "visible") look(child);
+      }
+    };
+    look(main);
+    return { by: Math.max(0, main.scrollWidth - main.clientWidth), parts };
+  });
+const FITS = { by: 0, parts: [] };
+
+/** The time labels under the chart sit inside it: none is cut off or widens the page. */
+async function expectTicksInside(page: Page) {
+  const ticks = page.locator(".exc-tick");
+  expect(await ticks.count()).toBeGreaterThanOrEqual(2);
+  const box = await page.locator("section.exc").boundingBox();
+  for (const t of await ticks.all()) {
+    const b = await t.boundingBox();
+    expect(b && box && b.x >= box.x - 1 && b.x + b.width <= box.x + box.width + 1, `the label ${await t.textContent()}`).toBe(true);
+  }
+}
+
 test("stacks at phone width without sideways scrolling", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(PHONE);
   await seed();
   await signIn(page);
   await expect(endpointsTable(page).locator("tbody tr")).toHaveCount(2);
-  const overflow = await page.locator(".app-main").evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-  // The filters fold behind one button (#1004), the charts come first.
-  const filters = page.getByRole("button", { name: "Filters" });
-  await expect(filters).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByRole("combobox", { name: "Environment" })).toBeHidden();
-  await filters.click();
-  await expect(filters).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("combobox", { name: "Environment" })).toBeVisible();
-  // The time axis keeps its labels inside the chart.
-  const figure = page.locator("figure.tr-chart").first();
-  const ticks = figure.locator(".tr-tick");
-  expect(await ticks.count()).toBeGreaterThanOrEqual(2);
-  const box = await figure.boundingBox();
-  for (const t of await ticks.all()) {
-    const b = await t.boundingBox();
-    expect(b && box && b.x >= box.x - 1 && b.x + b.width <= box.x + box.width + 1).toBe(true);
+  await expect(page.getByRole("group", { name: /^Requests over time/ })).toHaveAttribute("data-measured", /^\d+$/);
+  expect(await tooWide(page)).toEqual(FITS);
+  await expectTicksInside(page);
+
+  // The title row shows the page's whole name and every action, Live too.
+  const name = page.getByRole("heading", { level: 1 }).getByText("Traffic", { exact: true });
+  expect(await name.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth), "the title is cut off").toBe(true);
+  const actions = page.getByRole("toolbar", { name: "Traffic actions" });
+  for (const action of ["Save view", "Refresh", "Columns", "Export endpoints", "Keyboard shortcuts", "Live"]) {
+    await expect(actions.getByRole("button", { name: action, exact: true })).toBeInViewport({ ratio: 1 });
   }
-  // The row's settings button stays on the row and opens its menu.
-  await endpointsTable(page).getByRole("button", { name: "Settings for POST /charge" }).click();
-  await expect(page.getByRole("menu", { name: "Settings for POST /charge" })).toBeInViewport();
+
+  // The row's ⋯ button stays on the row and opens its menu.
+  const row = endpointsTable(page).locator("tbody tr").filter({ hasText: "/charge" });
+  await row.hover();
+  await row.getByRole("button", { name: "Actions for Endpoint" }).click();
+  await expect(page.getByRole("menu", { name: "Actions for Endpoint" })).toBeInViewport({ ratio: 1 });
+});
+
+test("fits a phone before JavaScript has measured the chart", async ({ browser }) => {
+  // The server draws the chart 960 px wide; the first paint must not be wider than the screen.
+  const context = await browser.newContext({ javaScriptEnabled: false, viewport: PHONE });
+  const page = await context.newPage();
+  await seed();
+  await signIn(page);
+  await expect(page.locator(".exc-ok")).toHaveCount(4);
+  await expect(page.locator("[data-measured]")).toHaveCount(0);
+  expect(await tooWide(page)).toEqual(FITS);
+  await expectTicksInside(page);
+  await context.close();
+});
+
+test("on a phone the filter menu opens on the screen, with filters set too", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await seed();
+  await signIn(page, `${PAGE}?env=production&range=7d`);
+  await expect(page.getByRole("button", { name: "Remove filter: Environment is production" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Filter traffic" }).click();
+  await expect(page.getByRole("listbox", { name: "Fields" })).toBeInViewport({ ratio: 1 });
+  expect(await tooWide(page)).toEqual(FITS);
+});
+
+test("on a phone the filters wait in the drawer, behind one button (#1004)", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await seed();
+  await signIn(page);
+  const filters = page.getByRole("toolbar", { name: "Traffic", exact: true }).getByRole("button", { name: "Show filters" });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  const panel = page.getByRole("region", { name: "Filters" });
+  await expect(panel).not.toBeInViewport();
+  await filters.click();
+  await expect(panel).toBeInViewport();
+  await expect(panel.getByRole("button", { name: "Time range: Last 24 hours" })).toBeInViewport({ ratio: 1 });
+});
+
+test("on a phone the declared routes stay folded until opened (#1003)", async ({ page }) => {
+  const declared = { method: "GET", path: "/health", requests: 0, client_errors: 0, server_errors: 0, error_rate: 0, p50_ms: 0, p95_ms: 0, apdex: null, discovered_only: true };
+  await page.setViewportSize(PHONE);
+  await seed({ "": { summary: SUMMARY, points: POINTS, endpoints: [...ENDPOINTS, declared] } });
+  await signIn(page);
+  const toggle = endpointsTable(page).getByRole("button", { name: /^Declared routes without traffic/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(endpointsTable(page).getByRole("link", { name: "/health" })).toHaveCount(0);
+  await toggle.click();
+  await expect(endpointsTable(page).getByRole("link", { name: "/health" })).toBeVisible();
+  expect(await tooWide(page)).toEqual(FITS);
 });
 
 // The endpoint row menu (#600) ---------------------------------------------------------------
