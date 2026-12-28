@@ -5,6 +5,7 @@ package query_test
 import (
 	"math"
 	"math/rand/v2"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -263,7 +264,7 @@ func (d *benchData) batch(project, h, part, n int) ([]pipeline.RequestRow, []pip
 				r.ResponsePayload = `{"note":"` + benchRare + `"}`
 			case r.StatusCode >= 400:
 				r.ResponsePayload = `{"error":{"code":"E` + strconv.Itoa(int(r.StatusCode)) + `","message":"` + route.path + ` failed for ` + strconv.Itoa(rnd.IntN(1_000_000)) + `"}}`
-			case r.StatusCode != 204:
+			case r.StatusCode != http.StatusNoContent:
 				r.ResponsePayload = d.body(rnd, 60+rnd.IntN(120))
 			}
 		}
