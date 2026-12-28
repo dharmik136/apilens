@@ -29,6 +29,12 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/apps/ui/node_modules ./apps/ui/node_modules
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/ui ./apps/ui
+# The install's own links (src/lib/links.ts), built into the pages. All optional.
+ARG APILENS_LINKS_TERMS
+ARG APILENS_LINKS_PRIVACY
+ARG APILENS_LINKS_HELP
+ARG APILENS_LINKS_CONTACT
+ARG APILENS_LINKS_DOCS
 RUN pnpm --filter ui build
 
 # ---- runner: Next standalone output (monorepo layout) ----

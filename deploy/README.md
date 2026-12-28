@@ -85,6 +85,7 @@ Postgres, ClickHouse, Valkey and SpiceDB are reachable only on the compose netwo
 |---|---|---|---|
 | `APILENS_PUBLIC_URL` | `http://localhost:3000` | `web`, `apilens` | Origin users open the dashboard at. `web` uses it for links, redirects and the session cookie (`Secure` when https); identity uses it for email links and as the default WebAuthn origin |
 | `APILENS_PUBLIC_INGEST_URL` | `http://localhost:8080` | `web` | Public URL of port 8080 that SDKs send events to, used in the dashboard's setup snippets |
+| `APILENS_LINKS_TERMS`, `_PRIVACY`, `_HELP`, `_CONTACT` | | `web` | Your own pages, linked from the sign-in pages; an empty one is not shown. `APILENS_LINKS_DOCS` replaces the docs site. Built into the dashboard, so a change needs `docker compose up -d --build` |
 | `APILENS_IDENTITY__ISSUER` | `http://localhost:8080` | `apilens`, `web` | Token issuer: the public URL of the API (port 8080). `web` sends the SSO sign-in links there (`APILENS_PUBLIC_API_URL`) |
 | `APILENS_IDENTITY__WEBAUTHN__RP_ID` | `localhost` | `apilens` | Passkey relying party: the dashboard's registrable domain, no scheme or port |
 | `SESSION_SECRET` | (required) | `web` | Encrypts the dashboard session cookie; at least 32 characters. Rotating it signs everyone out |

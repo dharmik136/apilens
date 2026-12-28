@@ -370,6 +370,13 @@ services:
     build:
       context: ../..
       dockerfile: apps/ui/Dockerfile
+      # Your own pages, linked from the sign-in pages; a change needs --build.
+      args:
+        APILENS_LINKS_TERMS: ${APILENS_LINKS_TERMS:-}
+        APILENS_LINKS_PRIVACY: ${APILENS_LINKS_PRIVACY:-}
+        APILENS_LINKS_HELP: ${APILENS_LINKS_HELP:-}
+        APILENS_LINKS_CONTACT: ${APILENS_LINKS_CONTACT:-}
+        APILENS_LINKS_DOCS: ${APILENS_LINKS_DOCS:-}
     restart: unless-stopped
     <<: *hardened
     # Read at runtime by apps/ui/src/lib/env.ts (see apps/ui/README.md).
