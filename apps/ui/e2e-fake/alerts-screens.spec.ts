@@ -1,5 +1,6 @@
 // The Alerts pages together against the fake identity: every link they show opens a page this build
-// has, and each page is captured in light and dark (test-results/, uploaded by CI).
+// has, nothing on them is cut off at the side, and each page is captured in light and dark
+// (test-results/, uploaded by CI).
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = `http://localhost:${process.env.FAKE_IDENTITY_PORT ?? 18080}`;
@@ -73,7 +74,7 @@ const value = (label: string, failures: number, failureShare: number, trafficSha
 
 test.beforeEach(async () => {
   await post("/__fake/alerts", { reset: true });
-  await post("/__fake/sections", { incidents: true, notification_channels: true });
+  await post("/__fake/sections", { incidents: true, notification_channels: true, detectors: true });
   await post("/__fake/apps", { apps: [{ id: APP, slug: "shop", name: "Shop" }] });
   await post("/__fake/health-checks", {
     checks: [
@@ -115,15 +116,23 @@ test.afterEach(async () => {
   await post("/__fake/apps", { apps: [] });
 });
 
-const PAGES = [
+const PAGES: [name: string, path: string][] = [
   ["incidents", "/project/shop/incidents?view=all"],
   ["incident", "/project/shop/incidents/1"],
   ["rules", "/project/shop/incidents/rules"],
   ["rule-new", "/project/shop/incidents/rules/new"],
   ["channels", "/project/shop/settings/alerts"],
+  ["detectors", "/project/shop/settings/detectors"],
   ["health-checks", "/project/shop/settings/health-checks"],
   ["integrations", "/project/shop/settings/integrations"],
-] as const;
+];
+
+/** PAGES and the seeded rule's own page, whose id the fake makes up. */
+async function pages(page: Page): Promise<typeof PAGES> {
+  await page.goto("/project/shop/incidents/rules");
+  const rule = await page.getByRole("link", { name: RULE, exact: true }).getAttribute("href");
+  return [...PAGES, ["rule", rule ?? ""]];
+}
 
 async function addChannel(page: Page) {
   const form = page.getByRole("form", { name: "Add a channel" });
@@ -145,7 +154,7 @@ test("every link on the Alerts pages opens a page", async ({ page }) => {
   await signIn(page, "/project/shop/settings/alerts");
   await addChannel(page);
   const links = new Map<string, string>();
-  for (const [, path] of PAGES) {
+  for (const [, path] of await pages(page)) {
     await page.goto(path);
     await expect(page.locator("main")).toBeVisible();
     for (const href of await page.locator('main a[href^="/"], aside a[href^="/"]').evaluateAll((all) => all.map((a) => a.getAttribute("href") ?? ""))) {
@@ -164,19 +173,69 @@ test("every link on the Alerts pages opens a page", async ({ page }) => {
   expect(dead).toEqual([]);
 });
 
-test("screenshots", async ({ page }) => {
+/** The boxes whose content is wider than they are, so part of it is out of sight until scrolled sideways. Code keeps its long lines. */
+const cutOff = (page: Page) =>
+  page.locator("main").evaluate((main) =>
+    [main, ...main.querySelectorAll("*:not(pre)")]
+      .filter((el) => el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX))
+      .map((el) => `${el.tagName.toLowerCase()}.${el.getAttribute("class")}`),
+  );
+
+test("no Alerts page is cut off at the side, on a phone or beside the menus on a small laptop", async ({ page }) => {
   test.setTimeout(180_000);
   await signIn(page, "/project/shop/settings/alerts");
+  const all = await pages(page);
+  const cut: string[] = [];
+  for (const width of [390, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [name, path] of all) {
+      await page.goto(path);
+      await expect(page.locator("main h1").first()).toBeVisible();
+      for (const box of await cutOff(page)) cut.push(`${name} at ${width} px: ${box}`);
+    }
+  }
+  expect(cut).toEqual([]);
+});
+
+test("on a phone an incident's facts wrap under its title", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, "/project/shop/incidents");
+  const row = page.getByRole("table", { name: "Incidents" }).getByRole("row").filter({ hasText: "INC-1" });
+  await expect(row.getByRole("link")).toBeInViewport({ ratio: 1 });
+  for (const fact of [/^\d+ min$/, /^last alert/, "1 endpoint · 1 consumer"]) await expect(row.getByText(fact)).toBeInViewport({ ratio: 1 });
+});
+
+test("on a phone a rule fills its row, and a field's label keeps clear of the field above", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, "/project/shop/incidents/rules");
+  const rules = page.getByRole("table", { name: "Alert rules" });
+  await expect(rules).toBeVisible();
+  const widths = await rules.locator("td").evaluateAll((cells) => cells.map((td) => td.clientWidth));
+  expect(new Set(widths).size, `cell widths: ${widths}`).toBe(1);
+
+  await page.goto("/project/shop/settings/health-checks");
+  const form = page.getByRole("form", { name: "Add a check" });
+  const app = await form.getByLabel("App", { exact: true }).boundingBox();
+  const label = await form.getByText("Environment", { exact: true }).boundingBox();
+  expect(label!.y - (app!.y + app!.height)).toBeGreaterThanOrEqual(16);
+});
+
+test("screenshots", async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page, "/project/shop/settings/alerts");
   await addChannel(page);
+  const all = await pages(page);
   for (const theme of ["light", "dark"] as const) {
     await page.evaluate((t) => localStorage.setItem("theme", t), theme);
     await page.emulateMedia({ colorScheme: theme });
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      for (const [name, path] of PAGES) {
+      for (const [name, path] of all) {
         await page.goto(path);
         const main = page.locator("main");
         await expect(main).toBeVisible();
+        // The rule preview and the failing request's exception come after the page itself.
+        await expect(main.getByText(/^(Loading the last 24 hours|Reading the trace)…$/)).toHaveCount(0, { timeout: 15_000 });
         // The page scrolls inside main, so the window grows to show all of it.
         await page.setViewportSize({ width, height: Math.max(900, 48 + (await main.evaluate((el) => el.scrollHeight))) });
         // Hiding the caret would write a style before React hydrates, which it reports as a mismatch.

@@ -89,7 +89,7 @@ a.al-name:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 
 /* Monitors: alert rules and Detectors listed alike, and one rule's page (overview first, then its
    settings). Each row names its type; the state sits in the last column. */
 .al-name--sm { font-size: 13px; }
-.al-monitors td:first-child { width: 34%; }
+@media (min-width: 761px) { .al-monitors td:first-child { width: 34%; } }
 .al-monitor-group { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-8); }
 .al-monitor-group__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
 .al-monitor-group__head h2 { margin: 0; font: 600 15px/22px var(--font-sans); color: var(--ink); }
