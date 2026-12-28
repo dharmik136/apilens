@@ -1,42 +1,64 @@
 // Accessibility and visual pass on every auth screen (#324), against the fake identity: axe finds
-// no serious or critical violations in light and dark at 1440 and 390 px, tab order reaches the
-// form before the brand panel, buttons are 44 px tall on a phone, the code-box cursor and loading
-// rings hold still under reduced motion, and every screen paints its form without JavaScript.
+// no serious or critical violations in light and dark at 1440 and 390 px, focus moves through the
+// page in the order it is read, buttons are 44 px tall on a phone, everything that moves by itself
+// holds still under reduced motion, and every screen paints its form without JavaScript.
 //
 // Screenshots of every screen, theme and width: `AUTH_SHOTS=<dir> pnpm test:e2e:fake auth-a11y`.
 import AxeBuilder from "@axe-core/playwright";
 import { type Page, expect, test } from "@playwright/test";
+import { AUTH_SCREENS, type AuthScreen, SIGN_IN, SIGN_UP, VERIFY, atRest, openScreen } from "./auth-screens";
 
-const EMAIL = "you@example.com";
-
-/** Every auth screen, by the state it shows, with the `h1` that says it has painted. */
-const SCREENS: { name: string; path: string; title: string | RegExp }[] = [
-  { name: "sign-in", path: "/sign-in", title: "Welcome back" },
-  { name: "sign-in-callback-error", path: "/sign-in?error=oauth_identity_taken", title: "Welcome back" },
-  { name: "sign-in-session-expired", path: "/sign-in?reason=session_expired", title: "Welcome back" },
-  { name: "sign-up", path: "/sign-up", title: "Create your APILens account" },
-  { name: "verify-sign-in", path: `/verify?${new URLSearchParams({ email: EMAIL, flow: "signin" })}`, title: "Check your inbox" },
-  { name: "verify-sign-up", path: `/verify?${new URLSearchParams({ email: EMAIL, flow: "signup", retry_after: "30" })}`, title: "Check your inbox" },
-  { name: "magic-link-problem", path: `/verify?${new URLSearchParams({ token: "ml_unknown", email: EMAIL })}`, title: /Link expired|couldn’t sign you in/ },
-  { name: "two-factor", path: "/auth/2fa", title: "Two-factor authentication" },
-  { name: "recovery", path: `/auth/recovery?${new URLSearchParams({ email: EMAIL })}`, title: "Lost your device?" },
-  { name: "recovery-status", path: "/auth/recovery/status?token=rc_unknown", title: /Link not valid|couldn’t load/ },
-  { name: "recovery-cancel", path: "/auth/recovery/cancel?token=rc_unknown", title: /Link not valid|couldn’t load/ },
+/** Every auth screen, and sign-in with the notices it opens with. */
+const SCREENS: AuthScreen[] = [
+  ...AUTH_SCREENS,
+  { ...SIGN_IN, name: "sign-in-callback-error", path: "/sign-in?error=oauth_identity_taken" },
+  { ...SIGN_IN, name: "sign-in-session-expired", path: "/sign-in?reason=session_expired" },
 ];
 
 const THEMES = ["dark", "light"] as const;
 const WIDTHS = [1440, 390] as const;
 
-async function open(page: Page, path: string, title: string | RegExp) {
-  await page.goto(path);
-  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-}
+const heading = (page: Page, name: string | RegExp) => page.getByRole("heading", { level: 1, name, exact: true });
 
 async function serious(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
+  const { violations } = await new AxeBuilder({ page })
+    // The feedback widget of `next dev` (app/layout.tsx), not part of the product.
+    .exclude("[data-agentation-portal]")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
+    .analyze();
   return violations
     .filter((v) => v.impact === "serious" || v.impact === "critical")
     .map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => n.target.join(" ")) }));
+}
+
+/**
+ * Whether Tab walks the page as it is read: the controls of the top bar, then those of the column
+ * from top to bottom (and left to right on one line), with no positive `tabindex`.
+ */
+async function expectFocusOrder(page: Page, name: string) {
+  const order = await page.evaluate(() => {
+    const focusable = [...document.querySelectorAll<HTMLElement>(".sx :is(a[href], button, input, select, textarea, [tabindex])")].filter(
+      (el) => !el.hasAttribute("disabled") && el.tabIndex >= 0 && el.getClientRects().length > 0,
+    );
+    // A link that wraps starts where its first line does.
+    const column = focusable.filter((el) => el.closest("main")).map((el) => ({ label: el.getAttribute("aria-label") || el.textContent?.trim() || el.id, at: el.getClientRects()[0] }));
+    return {
+      positive: focusable.filter((el) => el.tabIndex > 0).length,
+      inColumn: focusable.map((el) => el.closest("main") !== null),
+      backwards: column
+        .filter(({ at }, i) => {
+          const before = column[i - 1]?.at;
+          return before && (at.bottom <= before.top || (at.top < before.bottom && at.left < before.left));
+        })
+        .map(({ label }) => label),
+    };
+  });
+  expect(order.positive, `${name}: positive tabindex`).toBe(0);
+  expect(order.inColumn, `${name}: controls in the column`).toContain(true);
+  expect(order.inColumn, `${name}: controls in the top bar`).toContain(false);
+  // Every control in the top bar comes before every control in the column.
+  expect(order.inColumn.lastIndexOf(false), name).toBeLessThan(order.inColumn.indexOf(true));
+  expect(order.backwards, `${name}: controls that Tab reaches out of order`).toEqual([]);
 }
 
 for (const theme of THEMES) {
@@ -47,7 +69,7 @@ for (const theme of THEMES) {
       await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
       const shots = process.env.AUTH_SHOTS;
       for (const s of SCREENS) {
-        await open(page, s.path, s.title);
+        await openScreen(page, s);
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         expect(await serious(page), `${s.name} (${theme}, ${width} px)`).toEqual([]);
         if (shots) await page.screenshot({ path: `${shots}/${s.name}-${theme}-${width}.png` });
@@ -56,9 +78,9 @@ for (const theme of THEMES) {
   }
 }
 
-// Welcome sits behind a session, so it is not in SCREENS: sign in through the fake handoff with
-// an invitation, a domain match and a new organization on offer, then check every state of it.
-test("Welcome: no serious axe violations in light and dark at 1440 and 390 px, form before the brand panel", async ({ page }) => {
+// Welcome sits behind a session, so it is not in SCREENS: sign in through the fake handoff with an
+// invitation on offer, then check it with the invitation and with a new organization to name.
+test("Welcome: no serious axe violations in light and dark at 1440 and 390 px, focus in reading order", async ({ page }) => {
   test.setTimeout(120_000);
   const res = await fetch(`${process.env.FAKE_IDENTITY_URL ?? "http://localhost:18080"}/__fake/handoff`, {
     method: "POST",
@@ -71,92 +93,79 @@ test("Welcome: no serious axe violations in light and dark at 1440 and 390 px, f
   });
   const { code } = (await res.json()) as { code: string };
   await page.goto(`/auth/callback?code=${code}`);
-  const title = "Welcome to APILens";
-  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible({ timeout: 20_000 });
+  await expect(heading(page, "Join Globex")).toBeVisible({ timeout: 20_000 });
 
+  const check = async (state: string, theme: string, width: number) => {
+    await atRest(page);
+    expect(await serious(page), `Welcome, ${state} (${theme}, ${width} px)`).toEqual([]);
+    await expectFocusOrder(page, `Welcome, ${state}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${state}, ${theme}, ${width} px`).toBeLessThanOrEqual(width);
+  };
   for (const theme of THEMES) {
     for (const width of WIDTHS) {
       await page.evaluate((t) => localStorage.setItem("theme", t), theme);
       await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
       await page.reload();
-      await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+      await expect(heading(page, "Join Globex")).toBeVisible();
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      // Each pick changes what the form shows: the invitation, then a new organization.
-      for (const pick of [page.getByTestId("welcome-org").first(), page.getByTestId("welcome-create")]) {
-        await pick.click();
-        expect(await serious(page), `welcome (${theme}, ${width} px)`).toEqual([]);
-      }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${theme}, ${width} px`).toBeLessThanOrEqual(width);
+      await check("joining", theme, width);
+
+      // The other choice, with its address field open.
+      await page.getByRole("button", { name: "Create a new organization instead" }).click();
+      await expect(heading(page, "Name your organization")).toBeVisible();
+      await page.getByRole("button", { name: "Edit", exact: true }).click();
+      await expect(page.getByRole("textbox", { name: "Address", exact: true })).toBeVisible();
+      await check("naming", theme, width);
     }
   }
-
-  const order = await page.evaluate(() => {
-    const h1 = document.querySelector("h1");
-    const panel = document.querySelector(".ob-bp");
-    return !!h1 && !!panel && (h1.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-  });
-  expect(order).toBe(true);
 });
 
-test("tab order reaches the form before the brand panel", async ({ page }) => {
+test("tab order follows the page: the top bar, then the form from top to bottom", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   for (const s of SCREENS) {
-    await open(page, s.path, s.title);
-    const order = await page.evaluate(() => {
-      const focusable = [...document.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]")].filter(
-        (el) => !el.hasAttribute("disabled") && el.tabIndex >= 0 && el.getClientRects().length > 0,
-      );
-      return {
-        positive: focusable.filter((el) => el.tabIndex > 0).length,
-        inForm: focusable.map((el) => el.closest("main") !== null),
-        h1BeforePanel: (() => {
-          const h1 = document.querySelector("h1");
-          const panel = document.querySelector(".ob-bp");
-          return !!h1 && !!panel && (h1.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-        })(),
-      };
-    });
-    expect(order.positive, s.name).toBe(0);
-    // Every control in the form comes before every control in the brand panel.
-    expect(order.inForm.indexOf(false) === -1 || order.inForm.lastIndexOf(true) < order.inForm.indexOf(false), s.name).toBe(true);
-    expect(order.h1BeforePanel, s.name).toBe(true);
+    await openScreen(page, s);
+    await expectFocusOrder(page, s.name);
   }
 });
 
-test("sign-in tab order: the provider stack, then email, then Continue", async ({ page }) => {
+test("sign-in tab order: the email, Continue, the other ways in, then a new account", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page, "/sign-in", "Welcome back");
+  await openScreen(page, SIGN_IN);
   await expect(page.getByLabel("Work email")).toBeFocused();
-  // The stack sits above the field, so Shift+Tab walks back up it: SSO, then the passkey.
-  await page.keyboard.press("Shift+Tab");
-  await expect(page.getByRole("button", { name: "Continue with SSO", exact: true })).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await expect(page.getByRole("button", { name: "Continue with a passkey", exact: true })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
-  await expect(page.getByLabel("Work email")).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Continue with email", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
+  for (const next of [
+    page.getByRole("button", { name: "Continue", exact: true }),
+    page.getByRole("button", { name: "Sign in with a passkey" }),
+    page.getByRole("link", { name: "Continue with Google" }),
+    page.getByRole("link", { name: "Create an account" }),
+  ]) {
+    await page.keyboard.press("Tab");
+    await expect(next).toBeFocused();
+  }
   // No session-length checkbox anywhere on the page.
   await expect(page.getByRole("checkbox", { name: /Keep me signed in/ })).toHaveCount(0);
 });
 
 test("sign-in: a passkey autofill that cannot start says nothing", async ({ page }) => {
   await page.route("**/api/auth/passkeys/login/options", (route) => route.fulfill({ status: 503, json: { ok: false, code: "unavailable" } }));
-  await open(page, "/sign-in", "Welcome back");
-  await expect(page.getByRole("button", { name: "Continue with email", exact: true })).toBeEnabled();
+  await openScreen(page, SIGN_IN);
+  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeEnabled();
   await expect(page.locator(".ob-err")).toHaveCount(0);
+  await expect(page.locator(".ob-notice")).toHaveCount(0);
 });
 
 test("errors are tied to their field with aria-invalid and aria-describedby", async ({ page }) => {
-  await open(page, "/sign-up", "Create your APILens account");
+  await openScreen(page, SIGN_UP);
+  const firstName = page.getByLabel("First name");
   const field = page.getByLabel("Work email");
   await field.fill("not-an-email");
-  await page.getByRole("button", { name: "Continue with email", exact: true }).click();
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(field).toHaveAttribute("aria-invalid", "true");
   await expect(field).toHaveAccessibleDescription(/Enter a work email/);
+  await expect(firstName).toHaveAttribute("aria-invalid", "true");
+  await expect(firstName).toHaveAccessibleDescription("Enter your first name.");
 
-  await open(page, "/sign-in", "Welcome back");
+  await openScreen(page, SIGN_IN);
   await page.getByLabel("Work email").fill("nope");
   await page.getByLabel("Work email").blur();
   await expect(page.getByLabel("Work email")).toHaveAttribute("aria-invalid", "true");
@@ -166,9 +175,9 @@ test("errors are tied to their field with aria-invalid and aria-describedby", as
 test("buttons are at least 44 px tall at 390 px", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   for (const s of SCREENS) {
-    await open(page, s.path, s.title);
+    await openScreen(page, s);
     const small = await page.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>(".ob2 .ah-btn, .ob-notice-x")]
+      [...document.querySelectorAll<HTMLElement>(".sx .ah-btn, .ob-notice-x")]
         .filter((el) => el.getClientRects().length > 0)
         .map((el) => ({ text: el.textContent?.trim() || el.getAttribute("aria-label"), h: el.getBoundingClientRect().height, w: el.getBoundingClientRect().width }))
         .filter((b) => b.h < 44 || b.w < 44),
@@ -179,25 +188,32 @@ test("buttons are at least 44 px tall at 390 px", async ({ page }) => {
   }
 });
 
-test("reduced motion stills the code-box cursor and the loading ring", async ({ browser }) => {
+test("reduced motion stills the code-box cursor, the loading rings and the frame around them", async ({ browser }) => {
   const animations = async (reducedMotion: "reduce" | "no-preference") => {
     const ctx = await browser.newContext({ reducedMotion });
     const page = await ctx.newPage();
-    await open(page, `/verify?${new URLSearchParams({ email: EMAIL, flow: "signin" })}`, "Check your inbox");
+    // Never answered, so the button and the frame stay busy.
+    await page.route("**/api/auth/email/verify", () => {});
+    await openScreen(page, VERIFY);
+    await expect(page.getByLabel("6-digit code")).toBeFocused();
+    const cursor = await page.locator(".ob-code6 span.cur").evaluate((el) => getComputedStyle(el, "::after").animationName);
+    await page.getByLabel("6-digit code").fill("123456");
+    await expect(page.locator(".sx-actions .sx-spin")).toBeVisible();
     const names = await page.evaluate(() => {
-      const cursor = document.querySelector(".ob-code6 span.cur");
-      const button = document.querySelector<HTMLElement>(".au-go .ah-btn");
-      button?.classList.add("is-loading");
-      return {
-        cursor: cursor ? getComputedStyle(cursor, "::after").animationName : "missing",
-        loading: button ? getComputedStyle(button, "::after").animationName : "missing",
+      const name = (sel: string, pseudo?: string) => {
+        const el = document.querySelector(sel);
+        return el ? getComputedStyle(el, pseudo).animationName : "missing";
       };
+      const busy = { spinner: name(".sx-actions .sx-spin"), bar: name(".sx-bar.on", "::after"), glow: name(".sx-glow") };
+      // The ring other buttons turn into while they load ("Send a new link", Welcome's).
+      document.querySelector(".sx-actions .ah-btn")?.classList.add("is-loading");
+      return { ...busy, ring: name(".sx-actions .ah-btn.is-loading", "::after") };
     });
     await ctx.close();
-    return names;
+    return { cursor, ...names };
   };
-  expect(await animations("no-preference")).toEqual({ cursor: "obBlink", loading: "obSpin" });
-  expect(await animations("reduce")).toEqual({ cursor: "none", loading: "none" });
+  expect(await animations("no-preference")).toEqual({ cursor: "obBlink", spinner: "obSpin", bar: "sxBar", glow: "sxBreathe", ring: "obSpin" });
+  expect(await animations("reduce")).toEqual({ cursor: "none", spinner: "none", bar: "none", glow: "none", ring: "none" });
 });
 
 test.describe("without JavaScript", () => {
@@ -205,13 +221,17 @@ test.describe("without JavaScript", () => {
 
   test("every screen paints its heading and form on first load", async ({ page }) => {
     for (const s of SCREENS) {
-      await open(page, s.path, s.title);
+      await page.goto(s.path);
+      await expect(heading(page, s.served ?? s.title), s.name).toBeVisible();
+      // In place of the loading skeleton, not under it.
+      await expect(page.locator(".sx--loading"), s.name).toBeHidden();
     }
     await page.goto("/sign-in");
     await expect(page.getByLabel("Work email")).toBeVisible();
     await page.goto("/sign-up");
+    await expect(page.getByLabel("First name")).toBeVisible();
     await expect(page.getByLabel("Work email")).toBeVisible();
-    await page.goto(`/verify?${new URLSearchParams({ email: EMAIL })}`);
+    await page.goto(VERIFY.path);
     await expect(page.getByLabel("6-digit code")).toBeAttached();
     await page.goto("/auth/2fa");
     await expect(page.getByLabel("6-digit code")).toBeAttached();
@@ -222,6 +242,6 @@ test.describe("without JavaScript", () => {
   test("/verify without an address goes to sign-in on the server", async ({ page }) => {
     await page.goto("/verify?next=%2Fproject%2Facme%2Frequests");
     await expect(page).toHaveURL(/\/sign-in\?next=%2Fproject%2Facme%2Frequests$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Welcome back" })).toBeVisible();
+    await expect(heading(page, "Sign in to APILens")).toBeVisible();
   });
 });
