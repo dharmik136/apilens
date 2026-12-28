@@ -14,6 +14,7 @@ import { radioKeyTarget } from "@/lib/radio-group";
 import { type AppSetupStatus, BUILD_NOTES, SDK_LANGUAGES, lastDataLine, reportedSdk, sdkDocs, setupSnippets } from "@/lib/sdk-setup";
 import { useTimeZone } from "@/lib/time-zone-context";
 import { PROJECT_SETTINGS } from "@/lib/data";
+import { Notice } from "../notice";
 import { PageHeader } from "../page-header";
 import "../org-settings/org-settings.css";
 import "../security/security.css";
@@ -87,7 +88,11 @@ function InstallCard({ project, ingestUrl }: { project: string; ingestUrl: strin
             </dd>
           </div>
         </dl>
-        {!ingestUrl ? <p className="sdk-note">{INGEST_URL_MISSING}</p> : null}
+        {!ingestUrl ? (
+          <Notice tone="warn" role="note" className="sdk-notice">
+            {INGEST_URL_MISSING}
+          </Notice>
+        ) : null}
         <p className="sdk-note">
           Replace <code>{KEY_PLACEHOLDER}</code> with an ingest key. A key’s full value is shown once, when it’s created.{" "}
           {canCreateKey ? (

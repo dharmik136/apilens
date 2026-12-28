@@ -49,10 +49,10 @@ describe("Connect an app: Install", () => {
     expect(page).not.toContain(INGEST_URL_PLACEHOLDER);
   });
 
-  it.each(IDS)("%s asks for the ingest URL when it is not set", (framework) => {
+  it.each(IDS)("%s asks for the ingest URL, above the code, when it is not set", (framework) => {
     const page = wizard(framework, "");
     expect(page).toContain(INGEST_URL_MISSING);
-    expect(page).toContain(`${INGEST_URL_PLACEHOLDER}/v1`);
+    expect(page.indexOf(`${INGEST_URL_PLACEHOLDER}/v1`)).toBeGreaterThan(page.indexOf(INGEST_URL_MISSING));
   });
 });
 

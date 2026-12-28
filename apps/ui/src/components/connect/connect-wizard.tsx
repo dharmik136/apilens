@@ -14,6 +14,7 @@ import { CodeBlock } from "@/components/code-block";
 import { CopyValue } from "@/components/copy-value";
 import { Dialog } from "@/components/dialog";
 import { Icon } from "@/components/icons";
+import { Notice } from "@/components/notice";
 import { useReauth } from "@/components/reauth-dialog";
 import { keysPath } from "@/lib/api-keys";
 import { REJECTION_REASON } from "@/lib/app-manage";
@@ -364,6 +365,11 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
 
   return (
     <Section title="Install the SDK" lead="Paste this, then restart your app.">
+      {!ingestUrl ? (
+        <Notice tone="warn" role="note" className="cn-notice">
+          {INGEST_URL_MISSING}
+        </Notice>
+      ) : null}
       {snippet.installNote ? (
         <>
           <p className="cn-hint">{snippet.installNote}</p>
@@ -374,7 +380,6 @@ function Install({ project, appName, framework, environment, ingestUrl, onBack, 
       )}
       {snippet.dependency ? <CodeBlock snippet={{ id: "dependency", title: "pom.xml", code: snippet.dependency }} /> : null}
       <CodeBlock snippet={{ id: "code", title: snippet.file, code: snippet.code }} secret={key ?? undefined} />
-      {!ingestUrl ? <p className="cn-hint">{INGEST_URL_MISSING}</p> : null}
       {!canCreate ? <p className="cn-hint">You can’t create ingest keys here. Ask a project admin for one and put it where the code says {KEY_PLACEHOLDER}.</p> : null}
       {keyError ? (
         <p className="ob-err" role="alert">
