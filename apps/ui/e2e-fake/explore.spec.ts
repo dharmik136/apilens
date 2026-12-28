@@ -331,7 +331,7 @@ test("filters from a deep link, edits them in the bar and keeps them in the URL"
   await seed(ROWS);
   // A shared link from before the filter bar reproduces the filtered view: the pills, the panel and the rows.
   await signIn(page, `${PAGE}?range=6h&method=POST&status=5xx`);
-  await expect(pills(page)).toHaveText(["Last 6 hours", "Method=POST", "Status=5xx"]);
+  await expect(pills(page)).toHaveText(["Last 6 hours", "Method = POST", "Status = 5xx"]);
   await expect(bodyRows(page)).toHaveCount(1);
   await expect(cell(page, 0, "path")).toHaveText("/charge");
   await expect(footer(page)).toHaveText("Showing 1 of 1 request");
@@ -351,7 +351,7 @@ test("filters from a deep link, edits them in the bar and keeps them in the URL"
   // An invalid status says why and leaves the URL alone; a valid one applies.
   const entries = await page.evaluate(() => history.length);
   const before = search(page);
-  await page.getByRole("button", { name: "Edit filter: Status is 5xx" }).click();
+  await page.getByRole("button", { name: "Edit filter: Status = 5xx" }).click();
   await expect(bar(page)).toHaveValue("5xx");
   await bar(page).fill("9xx");
   await bar(page).press("Enter");
@@ -456,7 +456,7 @@ test("the filter bar takes what the log shows and suggests endpoints, consumers 
   await bar(page).press("ArrowDown");
   await bar(page).press("Enter");
   await expectConditions(page, ["consumer:eq:c_acme"]);
-  await expect(pills(page)).toHaveText(["Last 24 hours", "Consumer=Acme Corp"]);
+  await expect(pills(page)).toHaveText(["Last 24 hours", "Consumer = Acme Corp"]);
   await expect(bodyRows(page)).toHaveCount(2);
   await toolbar(page).getByRole("button", { name: "Clear", exact: true }).click();
   await page.waitForURL((u) => u.search === "");
@@ -585,7 +585,7 @@ test("filters by app, names each row's app and keeps the app in the URL", async 
   await expectConditions(page, [`app:eq:${BILLING}`]);
   await expect(bodyRows(page)).toHaveCount(1);
   await expect(cell(page, 0, "path")).toHaveText("/invoices");
-  await expect(pills(page)).toHaveText(["Last 24 hours", "App=Billing"]);
+  await expect(pills(page)).toHaveText(["Last 24 hours", "App = Billing"]);
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
 
@@ -601,7 +601,7 @@ test("filters by app, names each row's app and keeps the app in the URL", async 
   const link = page.url();
   await page.goto(link);
   await expect(bodyRows(page)).toHaveCount(1);
-  await expect(pills(page)).toHaveText(["Last 24 hours", "App=Billing"]);
+  await expect(pills(page)).toHaveText(["Last 24 hours", "App = Billing"]);
   await expect(scope.getByRole("button", { name: "App: Billing" })).toBeVisible();
 
   // Removing the pill shows every app again.
