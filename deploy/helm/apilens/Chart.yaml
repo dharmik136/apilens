@@ -3,7 +3,7 @@ name: apilens
 description: APILens — open-source API observability (single binary, role-based deployments)
 type: application
 version: 0.1.0
-appVersion: "0.1.0-dev" # x-release-please-version
+appVersion: "0.1.0-dev"  # x-release-please-version
 kubeVersion: ">=1.29.0-0"
 home: https://github.com/apilens/apilens
 sources:
