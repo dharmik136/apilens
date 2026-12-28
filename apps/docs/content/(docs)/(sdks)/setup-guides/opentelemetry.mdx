@@ -116,7 +116,7 @@ In a container or on a hosting platform, set the same names and values, without 
 </Step>
 <Step title="Check it works">
 
-Start the app and call the endpoint:
+Start the app and call the endpoint. If your .NET app listens on another address, it prints it when it starts:
 
 ```bash tab="Go"
 curl -X POST http://localhost:8000/orders/42/ship
@@ -147,7 +147,7 @@ Another Go router may not pass its route on. apiLens then sees only the path and
 
 Our Python, Node.js and Java SDKs send more than these packages do. An app that connects this way has:
 
-- **No headers and no bodies.** A request shows its URL, status, duration and user agent.
+- **No headers and no bodies.** A request shows its path without the query string, its status, duration and user agent.
 - **No consumers.** Nothing tells apiLens who called.
 - **No stack traces and no logs.** A 5xx response counts as a server error, without the exception behind it.
 - **No calls inside a request.** The **Timeline** shows the request, but not its database queries or the APIs it called.
