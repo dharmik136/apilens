@@ -14,9 +14,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
@@ -115,6 +117,7 @@ class NoBaseUrlTest {
 
   private void assertSilent(ApiLensConfig config) {
     RecordingHttpClient http = new RecordingHttpClient();
+    Set<Thread> before = sdkThreads();
     ApiLensClient client = new ApiLensClient(config, http);
     client.start();
     client.capture(request());
@@ -126,6 +129,9 @@ class NoBaseUrlTest {
     assertFalse(client.sendMetadata(Map.of()));
     assertFalse(client.sendHeartbeat());
     assertEquals(0, client.flushAll());
+    Set<Thread> started = sdkThreads();
+    started.removeAll(before);
+    assertEquals(Set.of(), started);
     client.shutdown();
     assertEquals(List.of(), http.requests);
     assertEquals(1, warnings.size(), warnings.toString());
@@ -140,6 +146,13 @@ class NoBaseUrlTest {
     assertEquals(List.of("/v1/requests"), server.paths());
     assertEquals(List.of(), warnings);
     client.shutdown(false);
+  }
+
+  /** The live threads the SDK names: flush, heartbeat and resources. */
+  private static Set<Thread> sdkThreads() {
+    Set<Thread> threads = new HashSet<>(Thread.getAllStackTraces().keySet());
+    threads.removeIf(thread -> !thread.getName().startsWith("apilens-"));
+    return threads;
   }
 
   private static RequestRecord request() {

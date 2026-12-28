@@ -107,6 +107,7 @@ steps:
   - uses: apilens/apilens/packages/action-release@main
     with:
       api-key: ${{ secrets.APILENS_API_KEY }}
+      ingest-url: https://ingest.example.com # your ingest URL
       app-id: orders-api
       environment: production
 ```

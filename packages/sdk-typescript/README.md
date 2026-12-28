@@ -24,7 +24,7 @@ That is the whole setup. No agent, no sidecar, no code changes to your handlers.
 ## Table of contents
 
 - [Install](#install)
-- [The two values you need](#the-two-values-you-need)
+- [The values you need](#the-values-you-need)
 - [Quick start](#quick-start)
 - [How it works](#how-it-works)
 - [Endpoint grouping (path templating)](#endpoint-grouping-path-templating)
@@ -78,15 +78,14 @@ dependencies.
 | Value | What it is | Where to find it |
 |-------|-----------|------------------|
 | `apiKey` | **Project-level** key. One key works for every app in the project — the server derives the project from the key. | Project → API keys, in the [dashboard](https://app.apilens.ai). |
+| `baseUrl` | **Your ingest URL**, e.g. `https://ingest.example.com/v1`. There is no default: without it the SDK sends nothing and logs one warning. Falls back to env `APILENS_BASE_URL`. | Project settings → SDK setup, in your dashboard. |
 | `appId` | *Optional.* Name of the app (service) you're instrumenting, e.g. `"orders-api"` or `"Orders API"` — the server normalizes it to a slug and creates apps it hasn't seen. Falls back to env `APILENS_APP_ID`, then `OTEL_SERVICE_NAME`; with none set, data goes to the project's default app. | Any name you choose, or the app's page in the dashboard. |
 
 `apiKey` is required: the client throws at startup without it. The app choice
 is logged once at info, e.g. `APILens: app "orders-api" (from APILENS_APP_ID)`.
 `projectSlug`
 is **optional** — you only pass it if you want the SDK to assert the key
-belongs to a specific project. `baseUrl`
-(or `APILENS_BASE_URL`) is your ingest URL. It has **no default**: without it the
-SDK sends nothing and logs one warning.
+belongs to a specific project.
 
 > Keep the API key out of source. Read it from the environment (`APILENS_API_KEY`
 > is picked up automatically) or your secrets manager.
@@ -496,7 +495,7 @@ const log = pino(pino.multistream([{ stream: process.stdout }, { stream: logStre
 
 // 3. console, opt in with captureConsole (default false): console.error/warn/info/log/debug
 //    are shipped too, and still print.
-useApiLens(app, { apiKey, appId: "orders-api", captureLogs: "info", captureConsole: true });
+useApiLens(app, { apiKey, baseUrl, appId: "orders-api", captureLogs: "info", captureConsole: true });
 ```
 
 A `console` format string (`console.info("order %s paid", id)`) is kept as the

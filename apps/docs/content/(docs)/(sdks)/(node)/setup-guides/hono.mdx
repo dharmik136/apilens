@@ -112,6 +112,7 @@ The middleware takes the same options as the [Express middleware](/setup-guides/
 ```typescript
 instrumentHono(app, {
   apiKey,
+  baseUrl: "https://ingest.example.com/v1",
   appId: "storefront-api",
   captureProfile: "metadata",   // metadata | redacted | full
 });
@@ -145,7 +146,7 @@ On runtimes that expose `waitUntil` elsewhere, pass it in:
 ```typescript
 import { waitUntil } from "@vercel/functions";
 
-instrumentHono(app, { apiKey, appId: "storefront-api", waitUntil });
+instrumentHono(app, { apiKey, baseUrl, appId: "storefront-api", waitUntil });
 ```
 
 Without any `waitUntil`, inline mode finishes the work before the response is returned. On Node (`@hono/node-server`), Bun and Deno, the middleware batches records from timers, like the other Node adapters. Set `flushMode: "inline"` or `"background"` to choose yourself.
