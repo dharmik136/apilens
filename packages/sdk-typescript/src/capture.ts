@@ -25,6 +25,7 @@ import { instrumentDatabases } from "./db.js";
 import { slowTracker } from "./deps.js";
 import { applyStackTraceLimit } from "./exception.js";
 import { RequestExcluder } from "./exclusions.js";
+import { applyIpPolicy, resolveIpPolicy, type IpPolicy } from "./ip.js";
 import { effectiveConfig } from "./metadata.js";
 import { parseTracestateRate, Sampler, type SampleOutcome } from "./sampling.js";
 import {
@@ -179,6 +180,8 @@ export function buildClient(config: ApiLensExpressConfig = {}): ApiLensClient {
     captureUnhandled: config.captureUnhandled,
     captureLogs: config.captureLogs,
     captureConsole: config.captureConsole,
+    captureIp: config.captureIp,
+    anonymizeIp: config.anonymizeIp,
     retryBackoffBaseMs: config.retryBackoffBaseMs,
     retryBackoffMaxMs: config.retryBackoffMaxMs,
     enabled: config.enabled,
@@ -503,7 +506,7 @@ export class RequestCapture {
         response_time_ms: responseTimeMs,
         request_size: this.requestSize,
         response_size: Math.max(finalResponseSize, 0),
-        ip_address: this.ipAddress,
+        ip_address: applyIpPolicy(this.ipAddress, core.ipPolicy),
         user_agent: this.userAgent,
         consumer_id: consumer?.consumer_id || "",
         consumer_name: consumer?.consumer_name || "",
@@ -511,10 +514,10 @@ export class RequestCapture {
         request_payload: requestPayload,
         response_payload: responsePayload,
         request_headers:
-          sampled && core.captureHeaders ? serializeHeaders(this.headers, { redactor }) : "",
+          sampled && core.captureHeaders ? serializeHeaders(this.headers, { redactor, ipPolicy: core.ipPolicy }) : "",
         response_headers:
           sampled && core.captureHeaders
-            ? serializeHeaders(responseHeaders, { redactor })
+            ? serializeHeaders(responseHeaders, { redactor, ipPolicy: core.ipPolicy })
             : "",
         trace_id: trace?.traceId,
         span_id: trace?.spanId,
@@ -598,6 +601,8 @@ export class CaptureCore {
   readonly redactor: Redactor;
   readonly contentTypes: ContentTypeFilter;
   readonly sampler: Sampler;
+  /** What is sent of client IPs: this adapter's options, the client's and the environment's, strictest wins. */
+  readonly ipPolicy: IpPolicy;
   readonly parametrizePaths: boolean;
   readonly captureSpans: boolean;
   /** Whether requests count their dependency summary (`captureDependencies`). */
@@ -643,6 +648,7 @@ export class CaptureCore {
     // Bodies of other media types (multipart, binary) are never buffered and
     // are stored as an "[<type>, N bytes omitted]" placeholder.
     this.contentTypes = new ContentTypeFilter(config.captureContentTypes);
+    this.ipPolicy = resolveIpPolicy(config, client.config);
     // Validated here: an out-of-range sampleRate throws at startup.
     this.sampler = new Sampler({
       sampleRate: config.sampleRate,
@@ -692,6 +698,7 @@ export class CaptureCore {
       excluder: this.excluder,
       defaultExclusions: config.defaultExclusions !== false,
       sampleRate: this.sampler.sampleRate,
+      ipPolicy: this.ipPolicy,
       callbacks: {
         sample_on_request: typeof config.sampleOnRequest === "function",
         sample_on_response: typeof config.sampleOnResponse === "function",

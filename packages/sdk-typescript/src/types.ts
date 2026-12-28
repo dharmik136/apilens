@@ -290,6 +290,19 @@ export type ApiLensClientConfig = {
    * the `captureLogs` level (default false). The calls still print.
    */
   captureConsole?: boolean;
+  /**
+   * Send the client IP (default true). False sends none: the record's IP is
+   * empty and forwarding headers (`X-Forwarded-For`, `CF-Connecting-IP`, ...)
+   * are captured as `[redacted]`. `APILENS_CAPTURE_IP=false` turns it off
+   * regardless of this option.
+   */
+  captureIp?: boolean;
+  /**
+   * Truncate client IPs in-process, in the record and in captured forwarding
+   * headers: IPv4 to /24, IPv6 to /48 (default false). A value that is not an
+   * IP is dropped. `APILENS_ANONYMIZE_IP=true` turns it on regardless.
+   */
+  anonymizeIp?: boolean;
   /** Full-jitter exponential backoff for 408/429/5xx/network errors. */
   retryBackoffBaseMs?: number;
   retryBackoffMaxMs?: number;

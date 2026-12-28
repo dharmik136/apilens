@@ -9,6 +9,7 @@ import {
 } from "./utils.js";
 import { detectCommit, detectRelease } from "./release.js";
 import { resolveConfig } from "./env.js";
+import { applyIpPolicy, resolveIpPolicy, type IpPolicy } from "./ip.js";
 import { shared } from "./shared.js";
 import { exceptionContent, markReported, truncateHeadTail } from "./exception.js";
 import { installConsoleCapture, normalizeCaptureLogs, quietLogger, registerLogClient } from "./logs.js";
@@ -161,6 +162,9 @@ type RequiredConfig = {
   captureLogs: CaptureLogs;
   /** Whether `console.*` calls are shipped as app logs. */
   captureConsole: boolean;
+  /** Effective client IP policy: options and environment combined. */
+  captureIp: boolean;
+  anonymizeIp: boolean;
   retryBackoffBaseMs: number;
   retryBackoffMaxMs: number;
   enabled: boolean;
@@ -712,6 +716,7 @@ function normalizeRecord(
   defaultAppId: string,
   defaultRelease = "",
   defaultCommit = "",
+  ipPolicy: IpPolicy = { captureIp: true, anonymizeIp: false },
 ): ApiLensRecord {
   const payload = input || ({} as ApiLensRecordInput);
   // A sampled-out record keeps its base fields (it still counts in metrics)
@@ -730,7 +735,7 @@ function normalizeRecord(
     response_time_ms: Math.max(toNumber(payload.response_time_ms, 0), 0),
     request_size: toNonNegativeInt(payload.request_size, 0),
     response_size: toNonNegativeInt(payload.response_size, 0),
-    ip_address: String(payload.ip_address || ""),
+    ip_address: applyIpPolicy(String(payload.ip_address || ""), ipPolicy),
     user_agent: String(payload.user_agent || ""),
     consumer_id: String(payload.consumer_id || ""),
     consumer_name: String(payload.consumer_name || ""),
@@ -895,6 +900,7 @@ class ApiLensClient {
       captureUnhandled: config.captureUnhandled !== false,
       captureLogs: normalizeCaptureLogs(config.captureLogs),
       captureConsole: config.captureConsole === true,
+      ...resolveIpPolicy(config),
       retryBackoffBaseMs: Math.max(
         toNonNegativeInt(config.retryBackoffBaseMs, 250),
         1,
@@ -1164,6 +1170,9 @@ class ApiLensClient {
         this.config.environment,
         this.config.projectSlug,
         this.config.appId,
+        "",
+        "",
+        this.config,
       ),
       options,
     );
@@ -1357,6 +1366,7 @@ class ApiLensClient {
           this.config.appId,
           this.config.release,
           this.config.commit,
+          this.config,
         ),
       );
     }

@@ -20,7 +20,7 @@ The two lines use the same built-in lists, so a pattern you add on the server ca
 |---|---|---|---|---|
 | Method, route template, status, latency | Yes | `enabled=False` stops everything | `enabled: false` | `enabled=false` |
 | Request/response sizes, user agent, trace id | Yes | — | — | — |
-| Client IP | Yes, in full | `capture_ip=False`, `anonymize_ip=True` ([details](#client-ip)) | Not available: always sent in full | `capture-ip=false`, `anonymize-ip=true` |
+| Client IP | Yes, in full | `capture_ip=False`, `anonymize_ip=True` ([details](#client-ip)) | `captureIp: false`, `anonymizeIp: true` | `capture-ip=false`, `anonymize-ip=true` |
 | Request & response **headers** | Yes, [sensitive values masked](#automatic-header-redaction), 8 KB cap | `capture_headers=False`, `redact_headers=[…]` | `requestLogging.captureHeaders: false`, `redactHeaders` | `capture-headers=false`, `redact-headers` |
 | Request & response **bodies** | JSON, text and form-encoded only, [masked](#default-masking-patterns); [other types](#which-bodies-are-captured) become a size placeholder | `capture_payloads=False`, `log_request_body` / `log_response_body`, `redact_body_fields`, `mask_request_body` / `mask_response_body` | `requestLogging.capturePayloads`, `logRequestBody` / `logResponseBody`, `redactBodyFields`, `maskRequestBody` / `maskResponseBody` | `capture-payloads`, `log-request-body` / `log-response-body`, `redact-body-fields`, `maskRequestBody` / `maskResponseBody` |
 | Body size cap | 64 KB (Python, Java), 8 KB (TypeScript) | `max_payload_bytes` (`0` = no bodies) | `requestLogging.maxPayloadBytes` | `max-payload-bytes` |
@@ -264,16 +264,21 @@ app.add_middleware(ApiLensMiddleware, client=client, app_id="orders-api")
 
 ## Client IP
 
-The client IP is taken from the first `X-Forwarded-For` entry, then `X-Real-IP`, then the socket peer. Python and Java have two options, applied in your process before the record is built:
+The client IP is taken from the first `X-Forwarded-For` entry, then `X-Real-IP`, then the socket peer. Two options, applied in your process before the record is queued, limit what is sent:
 
-| Option | Python | Java | Env var | Effect |
-|---|---|---|---|---|
-| Drop the IP | `capture_ip=False` (Django `APILENS_CAPTURE_IP = False`) | `apilens.capture-ip=false` | `APILENS_CAPTURE_IP=false` | No IP is sent at all. Wins over anonymisation. |
-| Anonymise the IP | `anonymize_ip=True` (Django `APILENS_ANONYMIZE_IP = True`) | `apilens.anonymize-ip=true` | `APILENS_ANONYMIZE_IP=true` | IPv4 keeps its /24 (`203.0.113.42` → `203.0.113.0`); IPv6 keeps its /48 (`2001:db8:85a3:8d3::1` → `2001:db8:85a3::`). IPv4-mapped IPv6 is treated as IPv4. A value that is not a valid IP is dropped rather than sent. |
+| Option | Python | TypeScript | Java | Env var | Effect |
+|---|---|---|---|---|---|
+| Drop the IP | `capture_ip=False` (Django `APILENS_CAPTURE_IP = False`) | `captureIp: false` | `apilens.capture-ip=false` | `APILENS_CAPTURE_IP=false` | No IP is sent at all. Wins over anonymisation. |
+| Anonymise the IP | `anonymize_ip=True` (Django `APILENS_ANONYMIZE_IP = True`) | `anonymizeIp: true` | `apilens.anonymize-ip=true` | `APILENS_ANONYMIZE_IP=true` | IPv4 keeps its /24 (`203.0.113.42` → `203.0.113.0`); IPv6 keeps its /48 (`2001:db8:85a3:8d3::1` → `2001:db8:85a3::`). IPv4-mapped IPv6 is treated as IPv4. A value that is not a valid IP is dropped rather than sent. |
 
-**TypeScript:** not available yet; the SDK always sends the client IP in full.
+**Captured headers.** Proxies also put the client address in headers such as `X-Forwarded-For`, `Forwarded`, `X-Real-IP` and `CF-Connecting-IP`, which are captured with the other request headers:
 
-In Python both are client options (`ApiLensConfig(anonymize_ip=True)`), so they cover every framework integration; with the one-line `ApiLensMiddleware`, use the env vars. Outside Spring, Java's `IpPrivacy.apply(ip, captureIp, anonymizeIp)` applies the same rule. The env vars can only tighten capture: `APILENS_CAPTURE_IP=false` beats `capture_ip=True` in code, never the other way round.
+- **TypeScript:** the two options cover them. Without the IP their value is `[redacted]`; anonymised, each address in them is truncated and anything else is `[redacted]`. Add a proxy header with an unusual name to `redactHeaders`.
+- **Python and Java:** the options cover only the record's IP. Add `^x-forwarded-for$`, `^x-real-ip$`, `^forwarded$` and your CDN's header, such as `^cf-connecting-ip$`, to `redact_headers` (Java `redact-headers`), or turn header capture off.
+
+In every SDK, an address your app itself writes to a URL, body, consumer id, log or error message is sent as it is.
+
+In Python both are client options (`ApiLensConfig(anonymize_ip=True)`), so they cover every framework integration; with the one-line `ApiLensMiddleware`, use the env vars. In TypeScript they are options of every adapter and of `ApiLensClient`. Outside Spring, Java's `IpPrivacy.apply(ip, captureIp, anonymizeIp)` applies the same rule. The env vars can only tighten capture: `APILENS_CAPTURE_IP=false` beats `capture_ip=True` in code, never the other way round.
 
 <Note>
 **Limitation:** an anonymised IP is a network, not a client. All callers in the same /24 (IPv4) or /48 (IPv6) show up as **one** IP in the consumer and IP filters and are counted together. Requests recorded before you turned anonymisation on keep their full IP until they age out.
@@ -426,8 +431,8 @@ A value cut by the edge ends with `…[truncated]` and is counted as `truncated`
 Every option above can be set from the environment in all three SDKs, so tightening capture needs no code change (`APILENS_CAPTURE_PROFILE=metadata`, `APILENS_CAPTURE_HEADERS=false`, `APILENS_REDACT_BODY_FIELDS=…`). Most env vars lose to a value set explicitly in code; these act as kill switches and win over code, but only in the direction that captures less:
 
 - `APILENS_CAPTURE_SPANS=false`: stop all span capture (exception logs are still sent)
-- `APILENS_CAPTURE_IP=false`: stop sending client IPs (Python, Java)
-- `APILENS_ANONYMIZE_IP=true`: truncate client IPs to IPv4 /24, IPv6 /48 (Python, Java)
+- `APILENS_CAPTURE_IP=false`: stop sending client IPs
+- `APILENS_ANONYMIZE_IP=true`: truncate client IPs to IPv4 /24, IPv6 /48
 - `APILENS_PARAMETRIZE_PATHS=false`: disable heuristic path templating
 - `APILENS_EXCLUDE_PATHS` / `APILENS_EXCLUDE_USER_AGENTS`: add exclusions on top of the ones in code
 

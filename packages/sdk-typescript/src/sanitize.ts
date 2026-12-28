@@ -9,6 +9,8 @@
  * 8 KB by dropping the longest values first.
  */
 
+import { anonymizeIp, isIpHeader, type IpPolicy } from "./ip.js";
+
 export const REDACTED = "[redacted]";
 
 /**
@@ -132,6 +134,8 @@ export type SerializeHeadersOptions = {
   maxBytes?: number;
   /** Adds the app's own header patterns on top of the built-ins. */
   redactor?: Redactor;
+  /** What may be sent of the addresses in forwarding headers (default: all). */
+  ipPolicy?: IpPolicy;
 };
 
 function headerValueToString(value: Exclude<HeaderValue, undefined | null>): string {
@@ -155,6 +159,24 @@ function isSensitiveHeader(name: string, redactor: Redactor | undefined): boolea
     return true;
   }
   return redactor ? redactor.headerMatches(name) : DEFAULT_HEADER_RE.test(name);
+}
+
+/**
+ * A forwarding header's value under `policy`: `[redacted]` when no IP may be
+ * sent, else each entry of its list anonymised. An entry that is not a plain
+ * address (`unknown`, an RFC 7239 `for=...;proto=...`) is redacted whole.
+ */
+function ipHeaderValue(value: string, policy: IpPolicy): string {
+  if (!policy.captureIp) {
+    return REDACTED;
+  }
+  if (!policy.anonymizeIp) {
+    return value;
+  }
+  return value
+    .split(",")
+    .map((entry) => anonymizeIp(entry) || REDACTED)
+    .join(", ");
 }
 
 export type RedactorOptions = {
@@ -364,7 +386,8 @@ export class Redactor {
  * Returns `""` when there are no headers. Names are lower-cased; values of
  * {@link SENSITIVE_HEADERS} and of names matching
  * {@link DEFAULT_MASK_HEADER_PATTERNS} become `[redacted]`; a `redactor`
- * adds the app's own header patterns on top. Multi-value headers (Node
+ * adds the app's own header patterns on top. An `ipPolicy` hides or
+ * anonymises the addresses in forwarding headers. Multi-value headers (Node
  * arrays) are joined with `", "`. When the JSON exceeds `maxBytes` (UTF-8),
  * keys are dropped longest-value-first until it fits.
  */
@@ -382,10 +405,12 @@ export function serializeHeaders(
     if (!name || value === undefined || value === null) {
       continue;
     }
-    safe.set(
-      name,
-      isSensitiveHeader(name, options.redactor) ? REDACTED : headerValueToString(value),
-    );
+    if (isSensitiveHeader(name, options.redactor)) {
+      safe.set(name, REDACTED);
+      continue;
+    }
+    const text = headerValueToString(value);
+    safe.set(name, options.ipPolicy && isIpHeader(name) ? ipHeaderValue(text, options.ipPolicy) : text);
   }
   if (safe.size === 0) {
     return "";
