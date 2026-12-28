@@ -38,4 +38,3 @@ export async function readPage<T>(
   if ((rows > 0 && offset <= maxOffset) || total === 0 || last === page.page) return got;
   return fetch(Math.min(maxOffset, pageOffset({ page: last, per: page.per })));
 }
-
