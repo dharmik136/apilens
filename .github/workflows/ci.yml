@@ -608,6 +608,61 @@ jobs:
         if: always()
         run: $COMPOSE down -v --remove-orphans
 
+  # The browser specs that need no stack (apps/ui/e2e-fake): a fake identity server and
+  # `next dev`, both started by playwright.fake.config.ts. The specs share that server's state
+  # and run one at a time, so the suite is split across runners.
+  e2e-fake:
+    name: Web UI browser tests (fakes, ${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install UI dependencies
+        id: playwright
+        run: |
+          pnpm install --frozen-lockfile
+          echo "version=$(pnpm --filter ui exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      # Same cache as the e2e job.
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter ui exec playwright install --with-deps chromium
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter ui exec playwright install-deps chromium
+      - name: Run browser tests
+        run: pnpm --filter ui test:e2e:fake --shard=${{ matrix.shard }}/4
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-fake-traces-${{ matrix.shard }}
+          path: apps/ui/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
   security:
     name: Security (zizmor, actionlint, osv-scanner)
     needs: changes
@@ -661,6 +716,7 @@ jobs:
       - helm
       - installer
       - e2e
+      - e2e-fake
       - security
     runs-on: ubuntu-24.04
     timeout-minutes: 5
