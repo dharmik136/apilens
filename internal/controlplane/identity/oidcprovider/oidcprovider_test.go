@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,6 +83,44 @@ func TestMountServesDiscovery(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, CallbackPath+"?id=x&error=server_error", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("unknown callback error = %d", rec.Code)
+	}
+}
+
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// A multipart form is not read past the body limit; net/http alone would
+// spool all of it to disk.
+func TestBodyLimit(t *testing.T) {
+	s, err := NewStorage(nil, noKeys{}, testOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := New(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const limit = 1 << 20
+	const head = "--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"f\"\r\n\r\n"
+	body := &countingReader{r: strings.NewReader(head + strings.Repeat("x", 4*limit) + "\r\n--b--\r\n")}
+	req := httptest.NewRequest(http.MethodPost, TokenPath, body)
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=b")
+	rec := httptest.NewRecorder()
+	p.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("token = %d %s", rec.Code, rec.Body)
+	}
+	// MaxBytesReader reads one byte more to tell a full body from a larger one.
+	if body.n > limit+1 {
+		t.Errorf("read %d bytes of the body, want at most %d", body.n, limit+1)
 	}
 }
 
