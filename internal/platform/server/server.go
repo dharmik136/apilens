@@ -2,14 +2,14 @@
 //
 // Roles register plain handlers on Mux() (the ingest hot path) or typed
 // operations on API() (Huma, which also produces the OpenAPI 3.1 spec).
-// Health endpoints are always mounted, and Prometheus metrics unless
-// server.public_metrics is false:
+// Health endpoints are always mounted:
 //
 //	GET /livez    process is up
 //	GET /readyz   all registered readiness checks pass and we are not draining
-//	GET /metrics  Prometheus exposition
 //
-// With server.admin_addr set, a second listener serves /metrics and pprof.
+// With server.admin_addr set, a second listener serves Prometheus metrics at
+// /metrics and, with server.pprof, profiles at /debug/pprof/. The main listener
+// serves /metrics only with server.public_metrics.
 package server
 
 import (
@@ -282,11 +282,13 @@ func (s *Server) Run(ctx context.Context) error {
 func (s *Server) adminServer() *http.Server {
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", s.metricsHandler())
-	mux.HandleFunc("/debug/pprof/", pprof.Index)
-	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
-	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
-	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
-	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	if s.cfg.Pprof {
+		mux.HandleFunc("/debug/pprof/", pprof.Index)
+		mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+		mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+		mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	}
 	return &http.Server{Addr: s.cfg.AdminAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 }
 

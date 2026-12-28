@@ -214,6 +214,41 @@ The compose stack does not back itself up.
 - **ClickHouse:** use `clickhouse-backup` or the native `BACKUP ... TO S3/GCS`.
 - **Restores:** test them regularly.
 
+### Metrics and profiling
+
+`apilens` serves Prometheus metrics at `http://apilens:9090/metrics`, on an admin listener (`APILENS_SERVER__ADMIN_ADDR`) that has no authentication. Compose does not publish its port, so only containers on the stack's network, `apilens_default`, reach it. Port 8080 does not serve `/metrics`.
+
+To scrape it, attach your Prometheus container to that network (`docker network connect apilens_default <container>`, or an `external` network in its Compose file) and add the target:
+
+```yaml
+scrape_configs:
+  - job_name: apilens
+    static_configs:
+      - targets: ["apilens:9090"]
+```
+
+To read the metrics once, use the dashboard's container:
+
+```bash
+docker compose exec web wget -qO- http://apilens:9090/metrics
+```
+
+If your scraper cannot join the network, `APILENS_SERVER__PUBLIC_METRICS=true` serves `/metrics` on port 8080 too. Everyone who reaches that port can then read them, so block the path in your proxy.
+
+The binary on its own, outside Compose and the Helm chart, serves metrics nowhere until you set `APILENS_SERVER__ADMIN_ADDR` (for example `127.0.0.1:9090`) or `APILENS_SERVER__PUBLIC_METRICS`.
+
+pprof is off, because it shows stack traces and the command line, and profiling costs CPU. To turn it on for a debugging session, set it for one `up` instead of in `.env`:
+
+```bash
+APILENS_SERVER__PPROF=true docker compose up -d apilens    # restarts apilens with pprof
+docker compose exec -T web wget -qO- http://apilens:9090/debug/pprof/heap > heap.pprof
+docker compose exec -T web wget -qO- "http://apilens:9090/debug/pprof/profile?seconds=30" > cpu.pprof
+go tool pprof heap.pprof
+docker compose up -d apilens                               # restarts it without pprof
+```
+
+`apilens` restarts with empty memory, so reproduce the problem before you take a profile.
+
 ### Sign-in methods
 
 Email codes and passkeys work on every deployment, with no configuration. Organization
@@ -233,7 +268,7 @@ See [`helm/apilens/README.md`](helm/apilens/README.md). The chart expects extern
 ## Security notes
 
 - Terminate TLS in front of ports 8080 and 3000 with Caddy, nginx or a cloud load balancer. APILens itself serves plain HTTP. Use https public URLs so the dashboard session cookie is `Secure`.
-- `/metrics` (Prometheus) is served without authentication on port 8080 by default. If that port is public, set `APILENS_SERVER__PUBLIC_METRICS=false`, set `APILENS_SERVER__ADMIN_ADDR=:9090` and scrape `apilens:9090/metrics` from the compose network. The admin listener also serves pprof, so never publish its port. The Helm chart has `metrics.public` and `metrics.adminPort` for the same.
+- The admin listener (port 9090: `/metrics`, and pprof when it is on) has no authentication. It is reachable only on the compose network; never publish its port. See [Metrics and profiling](#metrics-and-profiling).
 - `/readyz` names the checks that failed; their errors are in the `apilens` log (`readiness check failed`).
 - The APILens containers:
   - run as UID 65532 with a read-only root filesystem;

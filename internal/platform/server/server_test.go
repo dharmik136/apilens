@@ -65,24 +65,46 @@ func TestReadyzKeepsErrorsInTheLog(t *testing.T) {
 	}
 }
 
-func TestMetricsListeners(t *testing.T) {
-	for _, tc := range []struct {
-		public bool
-		want   int
-	}{{true, http.StatusOK}, {false, http.StatusNotFound}} {
-		cfg := config.ServerConfig{Addr: ":0", AdminAddr: ":0", PublicMetrics: tc.public}
+// The admin listener always has /metrics and, with server.pprof, pprof. The
+// public one has /metrics only with server.public_metrics, and never pprof.
+func TestMetricsAndPprofListeners(t *testing.T) {
+	for _, cfg := range []config.ServerConfig{
+		{},
+		{PublicMetrics: true},
+		{Pprof: true},
+		{PublicMetrics: true, Pprof: true},
+	} {
 		s := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
+		public, admin := s.Handler(), s.adminServer().Handler
+		// Counted once it is answered, so /metrics has a request to show.
+		public.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/livez", nil))
 
-		rec := httptest.NewRecorder()
-		s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-		if rec.Code != tc.want {
-			t.Errorf("public_metrics=%t: public /metrics = %d, want %d", tc.public, rec.Code, tc.want)
-		}
-
-		rec = httptest.NewRecorder()
-		s.adminServer().Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "apilens_http_requests_total") {
-			t.Errorf("public_metrics=%t: admin /metrics = %d, want the metrics", tc.public, rec.Code)
+		for _, tc := range []struct {
+			listener string
+			handler  http.Handler
+			path     string
+			served   bool
+		}{
+			{"public", public, "/metrics", cfg.PublicMetrics},
+			{"public", public, "/debug/pprof/", false},
+			{"public", public, "/debug/pprof/heap", false},
+			{"admin", admin, "/metrics", true},
+			{"admin", admin, "/debug/pprof/", cfg.Pprof},
+			{"admin", admin, "/debug/pprof/heap", cfg.Pprof},
+			{"admin", admin, "/debug/pprof/cmdline", cfg.Pprof},
+		} {
+			want := http.StatusNotFound
+			if tc.served {
+				want = http.StatusOK
+			}
+			rec := httptest.NewRecorder()
+			tc.handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			if rec.Code != want {
+				t.Errorf("public_metrics=%t pprof=%t: %s %s = %d, want %d", cfg.PublicMetrics, cfg.Pprof, tc.listener, tc.path, rec.Code, want)
+			}
+			if tc.path == "/metrics" && tc.served && !strings.Contains(rec.Body.String(), "apilens_http_requests_total") {
+				t.Errorf("public_metrics=%t pprof=%t: %s /metrics has no request count", cfg.PublicMetrics, cfg.Pprof, tc.listener)
+			}
 		}
 	}
 }

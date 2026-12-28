@@ -393,13 +393,14 @@ defaultTopologySpread: true
 
 metrics:
   # Adds prometheus.io/* scrape annotations to role pods, for adminPort when it
-  # is set, else for port 8080. Not added when neither port serves /metrics.
+  # is on, else for port 8080. Not added when neither port serves /metrics.
   podAnnotations: true
-  # Serve /metrics on port 8080, the port the Service and the ingress expose
-  # (server.public_metrics). Set it to false, with an adminPort to scrape, when
-  # the ingress is public.
-  public: true
-  # A second container port serving /metrics and pprof without authentication
-  # (server.admin_addr), e.g. 9090; 0 disables it. No Service or ingress exposes
-  # it, but other pods can reach it: restrict it with a NetworkPolicy.
-  adminPort: 0
+  # Container port `admin`: serves /metrics without authentication
+  # (server.admin_addr); 0 disables it. No Service or ingress exposes it, but
+  # other pods can reach it: restrict it with a NetworkPolicy.
+  adminPort: 9090
+  # Serve /metrics on port 8080 too, the port the Service and the ingress expose
+  # (server.public_metrics).
+  public: false
+  # Serve pprof on adminPort (server.pprof). Turn it on only to debug.
+  pprof: false

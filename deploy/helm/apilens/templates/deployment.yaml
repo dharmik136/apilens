@@ -1,5 +1,5 @@
 {{- $implemented := list "all" "edge" "identity" "api" }}
-{{- $adminPort := int .Values.metrics.adminPort }}
+{{- $adminPort := include "apilens.adminPort" . | int }}
 {{- $configChecksum := include "apilens.configData" . | sha256sum }}
 {{- range $role, $spec := .Values.roles }}
 {{- if $spec.enabled }}
@@ -37,7 +37,7 @@ spec:
         {{- end }}
       annotations:
         checksum/config: {{ $configChecksum }}
-        {{- if and $.Values.metrics.podAnnotations (or $adminPort (dig "public" true $.Values.metrics)) }}
+        {{- if and $.Values.metrics.podAnnotations (or $adminPort (dig "public" false $.Values.metrics)) }}
         prometheus.io/scrape: "true"
         prometheus.io/port: {{ $adminPort | default 8080 | quote }}
         prometheus.io/path: /metrics

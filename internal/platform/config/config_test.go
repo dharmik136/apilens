@@ -575,15 +575,20 @@ func TestServerMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Server.PublicMetrics || cfg.Server.AdminAddr != "" {
-		t.Errorf("server = %+v, want /metrics on the public listener and no admin listener by default", cfg.Server)
+	if cfg.Server.PublicMetrics || cfg.Server.Pprof || cfg.Server.AdminAddr != "" {
+		t.Errorf("server = %+v, want no public metrics, no pprof and no admin listener by default", cfg.Server)
 	}
-	cfg, err = Load("", []string{kekEnv, "APILENS_SERVER__PUBLIC_METRICS=false", "APILENS_SERVER__ADMIN_ADDR=:9090"}, nil)
+	cfg, err = Load("", []string{
+		kekEnv,
+		"APILENS_SERVER__ADMIN_ADDR=:9090",
+		"APILENS_SERVER__PUBLIC_METRICS=true",
+		"APILENS_SERVER__PPROF=true",
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Server.PublicMetrics || cfg.Server.AdminAddr != ":9090" {
-		t.Errorf("server = %+v, want public metrics off and the admin listener on :9090", cfg.Server)
+	if !cfg.Server.PublicMetrics || !cfg.Server.Pprof || cfg.Server.AdminAddr != ":9090" {
+		t.Errorf("server = %+v, want public metrics, pprof and the admin listener on :9090", cfg.Server)
 	}
 }
 

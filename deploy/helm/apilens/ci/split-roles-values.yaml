@@ -1,5 +1,5 @@
-# ct lint: split roles (edge + identity + api), ingress, SMTP, a
-# metrics port and the in-chart SpiceDB. Dummy credentials only.
+# ct lint: split roles (edge + identity + api), ingress, SMTP and the
+# in-chart SpiceDB. Dummy credentials only.
 roles:
   all:
     enabled: false
@@ -28,10 +28,6 @@ email:
   provider: smtp
   host: smtp.example.com
   from: "APILens <no-reply@example.com>"
-
-metrics:
-  public: false
-  adminPort: 9090
 
 spicedb:
   enabled: true
