@@ -11,6 +11,10 @@
 - Fixed: two apps with the same URL, app id and environment but different API
   keys shared one metadata report, so the second project never got one and
   the first could list the second app's routes. Each key now has its own.
+- Fixed: `install_apilens_exporter` ignored a second client on the same tracer
+  provider, so the first client received the OpenTelemetry spans of both apps.
+  Each span now goes to the app whose request it belongs to; spans outside any
+  request still go to the client installed first.
 
 ## 0.5.0 (2026-12-24)
 

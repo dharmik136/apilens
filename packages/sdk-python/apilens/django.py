@@ -56,6 +56,7 @@ from .client.spans import (
 from .client.trace import (
     begin_request_trace,
     end_request_trace,
+    notify_request,
     reset_detail_sampled,
     set_detail_sampled,
 )
@@ -385,6 +386,7 @@ class ApiLensDjangoMiddleware:
         return None
 
     def __call__(self, request):
+        notify_request(self.client)
         log_token = bind_log_route(self._log_route)
         try:
             return self._handle(request)

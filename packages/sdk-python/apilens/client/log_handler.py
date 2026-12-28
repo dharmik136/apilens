@@ -46,7 +46,7 @@ from ._exception import MAX_EXCEPTION_MESSAGE, describe_exception, truncate_head
 from ._sanitize import MAX_LOG_ATTRIBUTE_ITEMS, MAX_LOG_ATTRIBUTE_TEXT, mask_log_value
 from .models import LogRecord
 from .spans import exception_reported, mark_exception_reported
-from .trace import current_span_id, current_trace_id
+from .trace import _app_ctx, current_app, current_span_id, current_trace_id
 
 if TYPE_CHECKING:
     from .client import ApiLensClient
@@ -143,7 +143,7 @@ def _record_attributes(record: logging.LogRecord) -> tuple[str, dict[str, object
 
 
 class _LogRoute:
-    """One app's log settings. ``level`` is None when the app turned log
+    """One app and its log settings. ``level`` is None when the app turned log
     capture off."""
 
     __slots__ = ("client", "app_id", "environment", "link_spans", "level", "__weakref__")
@@ -165,21 +165,15 @@ class _LogRoute:
         )
 
 
-# The route of the app handling the current request. Like the request's trace
-# it follows the request into its tasks and copied contexts, but it is also set
-# for the requests that open no trace (excluded paths, remotely disabled).
-_route_ctx: contextvars.ContextVar[_LogRoute | None] = contextvars.ContextVar("apilens_log_route", default=None)
-
-
 def bind_log_route(route: _LogRoute) -> contextvars.Token:
     """Send the logs written from here on to ``route``'s app; undo with
     :func:`unbind_log_route`."""
-    return _route_ctx.set(route)
+    return _app_ctx.set(route)
 
 
 def unbind_log_route(token: contextvars.Token) -> None:
     try:
-        _route_ctx.reset(token)
+        _app_ctx.reset(token)
     except ValueError:  # a response closed in another context than it began in
         pass
 
@@ -253,7 +247,7 @@ class ApiLensHandler(logging.Handler):
         current = self._current
         if current is None:  # attached by hand: one client, every record
             return self
-        route = _route_ctx.get()
+        route = current_app()
         if route is not None:
             # A handler installed by hand for the app's client replaces the
             # settings of its middleware.

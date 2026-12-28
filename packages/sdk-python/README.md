@@ -1492,6 +1492,15 @@ install_apilens_exporter(
 The exporter reads standard HTTP semantic-convention attributes, so no
 API-Lens-specific span attributes are required.
 
+Several apps in one process can install their own exporter on a shared tracer
+provider. Each span is sent to one app: the one whose request (or job) it
+belongs to, which the API Lens middleware on each app tells the exporter. Spans
+that belong to no request, or to an app without the middleware, go to the client
+installed first. To keep those apart too, give each app its own
+`TracerProvider` and pass it as `tracer_provider=`. Once two apps share a
+provider, the request spans of a third app with another API key and no exporter
+of its own are not exported.
+
 ---
 
 ## Troubleshooting

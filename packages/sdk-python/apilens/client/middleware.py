@@ -79,6 +79,7 @@ from .spans import (
 from .trace import (
     begin_request_trace,
     end_request_trace,
+    notify_request,
     reset_detail_sampled,
     set_detail_sampled,
 )
@@ -739,6 +740,7 @@ class ApiLensASGIMiddleware:
         if scope.get("type") not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
+        notify_request(self.client)
         log_token = bind_log_route(self._log_route)
         try:
             await self._handle(scope, receive, send)
@@ -1205,6 +1207,7 @@ class ApiLensWSGIMiddleware:
         start_wsgi_metadata(self)
 
     def __call__(self, environ: dict[str, Any], start_response: Callable) -> Any:
+        notify_request(self.client)
         # Excluded requests go straight to the app: no wrapping, no body buffering.
         user_agent = environ.get("HTTP_USER_AGENT") if self.excluder.checks_user_agent else None
         if self.excluder.matches(environ.get("PATH_INFO"), user_agent):

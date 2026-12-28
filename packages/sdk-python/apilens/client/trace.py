@@ -12,6 +12,7 @@ import contextvars
 import re
 import secrets
 import threading
+from collections.abc import Callable
 from typing import Any
 
 _TRACEPARENT_RE = re.compile(r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
@@ -80,6 +81,30 @@ _trace_ctx: contextvars.ContextVar[_RequestTrace | None] = contextvars.ContextVa
     "apilens_trace_ctx",
     default=None,
 )
+
+
+# The app handling the current request (``log_handler._LogRoute``). It follows
+# the request like its trace does, and is also set for the requests that open
+# no trace (excluded paths, remotely disabled).
+_app_ctx: contextvars.ContextVar[Any] = contextvars.ContextVar("apilens_app", default=None)
+
+
+def current_app() -> Any:
+    """The app whose request this context belongs to (None outside one)."""
+    return _app_ctx.get()
+
+
+# Called with an app's client when one of its requests starts, before any of
+# the app runs (``otel``, once two apps share a tracer provider).
+request_listeners: list[Callable[[Any], None]] = []
+
+
+def notify_request(client: Any) -> None:
+    for listener in request_listeners:
+        try:
+            listener(client)
+        except Exception:
+            pass
 
 
 def _live_trace() -> _RequestTrace | None:
