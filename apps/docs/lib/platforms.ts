@@ -1,4 +1,4 @@
-import { siNodedotjs, siOpenjdk, siPython } from "simple-icons";
+import { siDotnet, siGo, siNodedotjs, siOpenjdk, siPython } from "simple-icons";
 
 export interface Framework {
   name: string;
@@ -17,7 +17,7 @@ export interface Platform {
 
 const guide = (name: string, slug: string): Framework => ({ name, href: `/setup-guides/${slug}` });
 
-/** The SDKs the docs home lists, each with the frameworks it has a setup guide for. */
+/** The SDKs the docs home lists, each with the frameworks it has a setup guide for. Go and .NET share the OpenTelemetry guide. */
 export const platforms: Platform[] = [
   {
     id: "python",
@@ -50,6 +50,20 @@ export const platforms: Platform[] = [
     // The OpenJDK mark is black; Java's orange reads in both themes.
     icon: { path: siOpenjdk.path, color: "#ED8B00" },
     frameworks: [guide("Spring MVC", "spring-mvc"), guide("Spring WebFlux", "spring-webflux")],
+  },
+  {
+    id: "go",
+    name: "Go",
+    icon: { path: siGo.path, color: `#${siGo.hex}` },
+    href: "/setup-guides/opentelemetry",
+    frameworks: [],
+  },
+  {
+    id: "dotnet",
+    name: ".NET",
+    icon: { path: siDotnet.path, color: `#${siDotnet.hex}` },
+    href: "/setup-guides/opentelemetry",
+    frameworks: [],
   },
   {
     id: "other",

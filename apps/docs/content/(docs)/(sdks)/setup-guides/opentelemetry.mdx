@@ -1,0 +1,169 @@
+---
+title: Go and .NET
+description: Connect a Go or ASP.NET Core API to apiLens with OpenTelemetry.
+---
+
+apiLens has no SDK of its own for Go or .NET. These apps connect with [OpenTelemetry](https://opentelemetry.io), an open standard for recording what a service does. Its packages time every request, and your app sends the result to your own apiLens server. You see each request's route, status, duration and trace. [What is missing](#what-is-missing) lists what our own SDKs send on top of that.
+
+## Prerequisites
+
+- Go 1.26 or later with `net/http`, or .NET 10 or later with ASP.NET Core
+- A project API key (**Access → API keys** in your project)
+
+**Connect an app** in your project shows the same steps with your ingest URL, your app's name and a new key filled in.
+
+## Set up
+
+<Steps>
+<Step title="Install the packages">
+
+Run these in your app's folder:
+
+```bash tab="Go"
+go get go.opentelemetry.io/otel
+go get go.opentelemetry.io/otel/sdk
+go get go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp
+go get go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp
+```
+
+```bash tab=".NET"
+dotnet add package OpenTelemetry.Extensions.Hosting
+dotnet add package OpenTelemetry.Instrumentation.AspNetCore
+dotnet add package OpenTelemetry.Exporter.OpenTelemetryProtocol
+```
+
+</Step>
+<Step title="Add the code">
+
+In Go, set the tracer provider when the app starts and wrap your router. In .NET, register OpenTelemetry before `builder.Build()`. Here is a whole app with one endpoint:
+
+```go title="main.go" tab="Go"
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	"go.opentelemetry.io/otel/sdk/trace"
+)
+
+func main() {
+	exporter, err := otlptracehttp.New(context.Background())
+	if err != nil {
+		log.Fatal(err)
+	}
+	otel.SetTracerProvider(trace.NewTracerProvider(trace.WithBatcher(exporter)))
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /orders/{id}/ship", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	})
+	log.Fatal(http.ListenAndServe(":8000", otelhttp.NewHandler(mux, "server")))
+}
+```
+
+```csharp title="Program.cs" tab=".NET"
+using OpenTelemetry.Trace;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddOpenTelemetry().WithTracing(tracing => tracing
+    .AddAspNetCoreInstrumentation()
+    .AddOtlpExporter());
+
+var app = builder.Build();
+app.MapPost("/orders/{id}/ship", (string id) => Results.Accepted());
+app.Run();
+```
+
+The code holds no address and no key. OpenTelemetry reads both from the variables in the next step.
+
+</Step>
+<Step title="Set the variables">
+
+Set these in the shell that starts your app. Use your own ingest URL and key:
+
+```bash tab="Linux and macOS"
+export OTEL_SERVICE_NAME="orders-api"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.example.com/otlp"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
+export OTEL_EXPORTER_OTLP_HEADERS="X-API-Key=apl_live_..."
+```
+
+```powershell tab="PowerShell"
+$env:OTEL_SERVICE_NAME = "orders-api"
+$env:OTEL_RESOURCE_ATTRIBUTES = "deployment.environment.name=production"
+$env:OTEL_EXPORTER_OTLP_ENDPOINT = "https://ingest.example.com/otlp"
+$env:OTEL_EXPORTER_OTLP_PROTOCOL = "http/protobuf"
+$env:OTEL_EXPORTER_OTLP_HEADERS = "X-API-Key=apl_live_..."
+```
+
+| Variable | What it is |
+|---|---|
+| `OTEL_SERVICE_NAME` | Your app's name. apiLens creates the app with its first request. |
+| `OTEL_RESOURCE_ATTRIBUTES` | The environment. Without it, requests count as `production`. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Your ingest URL followed by `/otlp`. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | How the data is sent. .NET would use gRPC, which apiLens does not accept. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Your API key. Keep it in your secret store, like a password. |
+
+In a container or on a hosting platform, set the same names and values, without `export` and without the quotes.
+
+</Step>
+<Step title="Check it works">
+
+Start the app and call the endpoint:
+
+```bash tab="Go"
+curl -X POST http://localhost:8000/orders/42/ship
+```
+
+```bash tab=".NET"
+curl -X POST http://localhost:5000/orders/42/ship
+```
+
+Open **Traffic** in your project. OpenTelemetry sends every five seconds, so the request shows up within about ten seconds, grouped as `POST /orders/{id}/ship`.
+
+If nothing shows up:
+
+- Make sure the app started in the shell that has the variables.
+- Read the export errors. Go writes them to the app's error output. .NET writes them only when the app starts with `OTEL_DOTNET_SELF_DIAGNOSTICS_SINKS=stderr`. `401` means the key is wrong, `404` that the address is.
+- Look at **Project settings → Ingest health**, which lists what apiLens refused and why.
+
+</Step>
+</Steps>
+
+## How requests are grouped
+
+apiLens groups requests by the route you registered, so `/orders/42/ship` and `/orders/blue-mug/ship` count as one endpoint. This works for Go's own `http.ServeMux` and for ASP.NET Core endpoints and controllers.
+
+Another Go router may not pass its route on. apiLens then sees only the path and replaces numbers, UUIDs and long hexadecimal ids in it: `/orders/42` becomes `/orders/{id}`, but `/orders/blue-mug` stays as it is.
+
+## What is missing
+
+Our Python, Node.js and Java SDKs send more than these packages do. An app that connects this way has:
+
+- **No headers and no bodies.** A request shows its URL, status, duration and user agent.
+- **No consumers.** Nothing tells apiLens who called.
+- **No stack traces and no logs.** A 5xx response counts as a server error, without the exception behind it.
+- **No calls inside a request.** The **Timeline** shows the request, but not its database queries or the APIs it called.
+- **No capture settings.** The [remote capture policy](/getting-started/data-privacy#remote-capture-policy) in **Project settings → Capture** has no effect, and [health checks and probes](/sdk-reference/exclusions) count like any other request.
+- **No sign of life without traffic.** An app nobody calls looks the same as one that stopped, and there is no [CPU or memory use](/sdk-reference/runtime-resources). apiLens does not accept OpenTelemetry metrics.
+
+Two gaps differ by language:
+
+- **Go** starts a new trace for every request, also when the caller is part of one. When the app stops, the requests of its last seconds are lost.
+- **.NET** sends neither the caller's IP address nor the size of requests and responses.
+
+## Next steps
+
+<Cards>
+<Card title="Traffic" href="/dashboard/traffic">Requests, errors and response times per endpoint.</Card>
+<Card title="Explore" href="/dashboard/explore">Find one request and open its details.</Card>
+<Card title="Ingest API" href="/ingest/ingest-api">Every address your server accepts data on.</Card>
+<Card title="Troubleshooting" href="/support/troubleshooting">Nothing in Traffic? Start here.</Card>
+</Cards>

@@ -2,10 +2,11 @@
 // and code it shows for each, and the live status it derives from the connect-status route. Pure,
 // so the snippets and the status rules are unit tested (connect.test.ts). Snippets follow the
 // setup guides in apps/docs/setup-guides, one per framework.
-import { sdkBaseUrl } from "./install";
+import { INGEST_URL_PLACEHOLDER, sdkBaseUrl } from "./install";
+import { otelVariables } from "./opentelemetry";
 import { JAVA_DEPENDENCY, JAVA_INSTALL, JAVA_INSTALL_NOTE, NODE_INSTALL, NODE_INSTALL_NOTE } from "./sdk-source";
 
-export type ConnectLanguage = "python" | "node" | "java";
+export type ConnectLanguage = "python" | "node" | "java" | "go" | "dotnet";
 
 export interface FrameworkOption {
   id: string;
@@ -19,6 +20,8 @@ export const CONNECT_LANGUAGES: readonly { id: ConnectLanguage; label: string; l
   { id: "python", label: "Python", logo: "python" },
   { id: "node", label: "Node.js", logo: "nodedotjs" },
   { id: "java", label: "Java", logo: "openjdk" },
+  { id: "go", label: "Go", logo: "go" },
+  { id: "dotnet", label: ".NET", logo: "dotnet" },
 ];
 
 export const FRAMEWORKS: readonly FrameworkOption[] = [
@@ -34,6 +37,8 @@ export const FRAMEWORKS: readonly FrameworkOption[] = [
   { id: "koa", label: "Koa", language: "node", logo: "koa" },
   { id: "hono", label: "Hono", language: "node", logo: "hono" },
   { id: "spring", label: "Spring", language: "java", logo: "spring" },
+  { id: "nethttp", label: "net/http", language: "go", logo: "go" },
+  { id: "aspnetcore", label: "ASP.NET Core", language: "dotnet", logo: "dotnet" },
 ];
 
 export const frameworksOf = (language: ConnectLanguage) => FRAMEWORKS.filter((f) => f.language === language);
@@ -85,8 +90,10 @@ export interface ConnectSnippetInput {
 export interface ConnectSnippet {
   /** The commands to run, one per line. */
   install: string;
-  /** What the commands do and need, for the SDKs built from source. */
+  /** What the commands do and need, for the SDKs built from source and for OpenTelemetry. */
   installNote?: string;
+  /** The environment variables an OpenTelemetry app starts with. They hold the key, `code` does not. */
+  variables?: string;
   /** What to add to the build file after `install` ran (Java). */
   dependency?: string;
   /** The file the code goes into. */
@@ -95,6 +102,10 @@ export interface ConnectSnippet {
 }
 
 const q = (s: string) => JSON.stringify(s);
+
+/** Go and .NET have no apiLens SDK: their apps send OpenTelemetry (apps/docs setup guide `opentelemetry`). */
+const otelNote = (language: string) =>
+  `${language} connects with OpenTelemetry instead of an apiLens SDK. You see each request’s route, status, duration and trace, but not its body or its consumer.`;
 
 /** The install line and the code for `framework`, with the key, app name and environment filled in. */
 export function connectSnippet({ framework, apiKey, appName, environment, ingestUrl }: ConnectSnippetInput): ConnectSnippet {
@@ -226,6 +237,56 @@ export function connectSnippet({ framework, apiKey, appName, environment, ingest
         file: "application.properties",
         code: [`apilens.api-key=${apiKey}`, `apilens.app-id=${appName}`, `apilens.environment=${environment}`, `apilens.base-url=${base}`].join("\n"),
       };
+    case "nethttp":
+      return {
+        install: [
+          "go get go.opentelemetry.io/otel",
+          "go get go.opentelemetry.io/otel/sdk",
+          "go get go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp",
+          "go get go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
+        ].join("\n"),
+        installNote: otelNote("Go"),
+        variables: otelVariables({ apiKey, appName, environment, ingestUrl: ingestUrl || INGEST_URL_PLACEHOLDER }),
+        file: "main.go",
+        code: [
+          "import (",
+          '\t"context"',
+          "",
+          '\t"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"',
+          '\t"go.opentelemetry.io/otel"',
+          '\t"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"',
+          '\t"go.opentelemetry.io/otel/sdk/trace"',
+          ")",
+          "",
+          "exporter, err := otlptracehttp.New(context.Background())",
+          "if err != nil {",
+          "\tlog.Fatal(err)",
+          "}",
+          "otel.SetTracerProvider(trace.NewTracerProvider(trace.WithBatcher(exporter)))",
+          "",
+          "// mux is your router.",
+          'log.Fatal(http.ListenAndServe(":8000", otelhttp.NewHandler(mux, "server")))',
+        ].join("\n"),
+      };
+    case "aspnetcore":
+      return {
+        install: [
+          "dotnet add package OpenTelemetry.Extensions.Hosting",
+          "dotnet add package OpenTelemetry.Instrumentation.AspNetCore",
+          "dotnet add package OpenTelemetry.Exporter.OpenTelemetryProtocol",
+        ].join("\n"),
+        installNote: `${otelNote(".NET")} In PowerShell, write $env:NAME = "value" instead of export NAME="value".`,
+        variables: otelVariables({ apiKey, appName, environment, ingestUrl: ingestUrl || INGEST_URL_PLACEHOLDER }),
+        file: "Program.cs",
+        code: [
+          "using OpenTelemetry.Trace;",
+          "",
+          "// Before builder.Build().",
+          "builder.Services.AddOpenTelemetry().WithTracing(tracing => tracing",
+          "    .AddAspNetCoreInstrumentation()",
+          "    .AddOtlpExporter());",
+        ].join("\n"),
+      };
     default:
       return { install: "", file: "", code: "" };
   }
@@ -256,11 +317,13 @@ export function connectState(body: ConnectStatusBody | null, elapsedMs: number):
   return elapsedMs >= STILL_WAITING_MS ? "still-waiting" : "starting";
 }
 
-/** The status line's message and detail for `state`. */
-export function connectStateText(state: ConnectState, app: string): { message: string; detail: string } {
+/** The status line's message and detail for `state`. With `opentelemetry` the app says nothing when it starts, only once it served a request. */
+export function connectStateText(state: ConnectState, app: string, opentelemetry = false): { message: string; detail: string } {
   switch (state) {
     case "starting":
-      return { message: `Waiting for ${app} to start`, detail: "Checks every 3 s" };
+      return opentelemetry
+        ? { message: `Waiting for ${app}’s first request`, detail: "Send it one request" }
+        : { message: `Waiting for ${app} to start`, detail: "Checks every 3 s" };
     case "connected":
       return { message: `${app} is connected`, detail: "Send it one request" };
     case "still-waiting":

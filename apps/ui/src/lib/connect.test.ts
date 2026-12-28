@@ -42,9 +42,11 @@ describe("connectSnippet", () => {
       const s = connectSnippet({ ...base, framework: f.id });
       expect(s.install, f.id).not.toBe("");
       expect(s.file, f.id).not.toBe("");
-      expect(s.code, f.id).toContain("apl_live_x");
-      expect(s.code, f.id).toContain("payments-api");
-      expect(s.code, f.id).toContain("production");
+      expect(s.code, f.id).not.toBe("");
+      const settings = s.variables ?? s.code;
+      expect(settings, f.id).toContain("apl_live_x");
+      expect(settings, f.id).toContain("payments-api");
+      expect(settings, f.id).toContain("production");
     }
   });
   it.each(FRAMEWORKS.map((f) => [f.id, f.language] as const))("%s installs from a place that has the package", (framework, language) => {
@@ -52,6 +54,13 @@ describe("connectSnippet", () => {
     if (language === "python") {
       expect(s.install).toBe(`pip install "apilenss[${framework}]"`);
       expect(s.installNote).toBeUndefined();
+      return;
+    }
+    if (language === "go" || language === "dotnet") {
+      // OpenTelemetry's own packages, one command per line.
+      const command = language === "go" ? /^go get go\.opentelemetry\.io\/[a-z/]+$/ : /^dotnet add package OpenTelemetry\.[A-Za-z.]+$/;
+      for (const line of s.install.split("\n")) expect(line).toMatch(command);
+      expect(s.installNote).toContain("connects with OpenTelemetry");
       return;
     }
     // Neither npm nor Maven Central has the SDK: build it from source.
@@ -67,16 +76,18 @@ describe("connectSnippet", () => {
     expect(s.code).toContain('api_key="apl_live_x"');
   });
   it("always names the install's own ingest URL, for every framework", () => {
-    const line: Record<string, string> = { python: 'base_url="https://ingest.example.com/v1"', node: 'baseUrl: "https://ingest.example.com/v1"', java: "apilens.base-url=https://ingest.example.com/v1" };
+    const otlp = 'OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.example.com/otlp"';
+    const line: Record<string, string> = { python: 'base_url="https://ingest.example.com/v1"', node: 'baseUrl: "https://ingest.example.com/v1"', java: "apilens.base-url=https://ingest.example.com/v1", go: otlp, dotnet: otlp };
     for (const f of FRAMEWORKS) {
       const want = f.id === "django" ? 'APILENS_BASE_URL = "https://ingest.example.com/v1"' : line[f.language];
-      expect(connectSnippet({ ...base, framework: f.id }).code, f.id).toContain(want);
+      const s = connectSnippet({ ...base, framework: f.id });
+      expect(s.variables ?? s.code, f.id).toContain(want);
     }
   });
   it("shows the placeholder when the ingest URL is unknown, never another address", () => {
     for (const f of FRAMEWORKS) {
-      const { code } = connectSnippet({ ...base, framework: f.id, ingestUrl: "" });
-      expect(code.match(/https?:\/\/[^\s"]+/g), f.id).toEqual([`${INGEST_URL_PLACEHOLDER}/v1`]);
+      const { code, variables } = connectSnippet({ ...base, framework: f.id, ingestUrl: "" });
+      expect(`${variables ?? ""}\n${code}`.match(/https?:\/\/[^\s"]+/g), f.id).toEqual([`${INGEST_URL_PLACEHOLDER}/${variables ? "otlp" : "v1"}`]);
     }
   });
   it("quotes values safely", () => {
@@ -109,6 +120,10 @@ describe("connectState", () => {
   it("words every state", () => {
     expect(connectStateText("starting", "payments-api").message).toBe("Waiting for payments-api to start");
     expect(connectStateText("received", "payments-api").detail).toBe("From payments-api");
+  });
+  it("asks an OpenTelemetry app for a request, since it sends nothing when it starts", () => {
+    expect(connectStateText("starting", "payments-api", true)).toEqual({ message: "Waiting for payments-api’s first request", detail: "Send it one request" });
+    expect(connectStateText("received", "payments-api", true)).toEqual(connectStateText("received", "payments-api"));
   });
 });
 
