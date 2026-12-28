@@ -1356,8 +1356,9 @@ element, is `[redacted]`. Add a proxy header with another name to
 `redactHeaders`.
 
 Not covered: an address your app itself puts in a URL, a body, a consumer id, a
-log, an error message or the `request_headers` it passes to `client.capture()`. `sampleOnRequest`, `getConsumer` and the mask callbacks
-run in your process and still see the full address.
+log, an error message or the `request_headers` it passes to `client.capture()`.
+`sampleOnRequest`, `getConsumer` and the mask callbacks run in your process and
+still see the full address.
 
 ---
 
