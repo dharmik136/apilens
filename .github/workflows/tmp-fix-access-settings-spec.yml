@@ -1,0 +1,47 @@
+# Temporary: runs only what proves this branch. It is dropped when the branches are combined.
+name: tmp fix-access-settings-spec
+
+on:
+  push:
+    branches: [fix/access-settings-spec]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-fix-access-settings-spec
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web UI (typecheck, unit tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm --filter ui typecheck
+      - name: Test
+        run: pnpm --filter ui test
+      # On the layout as it was, exactly the 404 test has to fail.
+      - name: The 404 test fails without the fix
+        working-directory: apps/ui
+        env:
+          BASE: fc3117f127de75aa8238d1f3e061b3dbc42eed24
+          NO_COLOR: "1"
+        run: |
+          layout='src/app/project/[project]/layout.tsx'
+          git fetch --quiet --depth=1 origin "$BASE"
+          git show "$BASE:apps/ui/$layout" > "$layout"
+          pnpm exec vitest run 'project/[project]/layout.test' > "$RUNNER_TEMP/before.log" 2>&1 || true
+          cat "$RUNNER_TEMP/before.log"
+          grep -E 'Tests +1 failed \| 4 passed \(5\)' "$RUNNER_TEMP/before.log"
+          grep -F 'answers 404 itself for a project the user cannot see' "$RUNNER_TEMP/before.log"
