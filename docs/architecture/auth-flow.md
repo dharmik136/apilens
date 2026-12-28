@@ -222,7 +222,8 @@ Terms/Privacy line. No passkey button (a passkey belongs to an existing account)
   [115:21903](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=115-21903)).
 - The names travel with the email code (`first_name`, `last_name` on
   `POST /api/v1/auth/email/start`, intent `signup`) and identity sets them only when the code
-  creates the account, so a new account never sees the name step.
+  creates the account, so a new account never sees the name step. "Resend code" sends no names:
+  identity keeps those of the email it replaces.
 - **Address already has an account** (decision D1): identity answers `409 account_exists` and
   sends nothing; the field says "You already have an account. Sign in instead" (G7
   [119:11544](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=119-11544)), which opens

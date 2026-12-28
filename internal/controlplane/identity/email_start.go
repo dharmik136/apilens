@@ -221,6 +221,12 @@ func (e *EmailStart) start(ctx context.Context, in *EmailStartInput) (*EmailStar
 			e.record(ctx, userID, addr, intent, false)
 			return nil, ErrRetryAfter(CodeResendCooldown, wait)
 		}
+		// Only the sign-up form knows the names; "Resend code" asks without
+		// them. Keep those of the email this one replaces, or the account
+		// would be created without a name.
+		if first == nil && last == nil {
+			first, last = latest.FirstName, latest.LastName
+		}
 	}
 
 	req := audit.RequestFrom(ctx)

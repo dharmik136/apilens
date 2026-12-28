@@ -42,7 +42,8 @@ func (f *fakeEmailTokens) Issue(_ context.Context, addr string, intent emailauth
 	if f.issueErr != nil {
 		return emailauth.Issued{}, f.issueErr
 	}
-	row := db.AuthEmailToken{ID: uuid.New(), Email: addr, Intent: string(intent), UserID: opts.UserID, NextPath: opts.NextPath, CreatedAt: f.now(), ExpiresAt: f.now().Add(emailauth.TTL)}
+	row := db.AuthEmailToken{ID: uuid.New(), Email: addr, Intent: string(intent), UserID: opts.UserID, NextPath: opts.NextPath, CreatedAt: f.now(), ExpiresAt: f.now().Add(emailauth.TTL),
+		FirstName: opts.FirstName, LastName: opts.LastName}
 	f.rows = append(f.rows, row)
 	f.issued = append(f.issued, opts)
 	return emailauth.Issued{LinkToken: "link-" + row.ID.String(), Code: "123456", Row: row}, nil
@@ -255,6 +256,42 @@ func TestEmailStartKeepsSignUpNames(t *testing.T) {
 	// Over 100 characters after trimming is refused.
 	if code, _ := h.start(t, map[string]any{"email": "new2@example.com", "intent": "signup", "first_name": strings.Repeat("é", 101)}); code != http.StatusBadRequest {
 		t.Fatalf("long name: %d, want 400", code)
+	}
+}
+
+// "Resend code" asks again without the names, which only the sign-up form knows.
+func TestEmailStartResendKeepsSignUpNames(t *testing.T) {
+	h := newEmailStartHarness(t)
+	start := func(body map[string]any) (first, last string) {
+		t.Helper()
+		*h.clock = h.clock.Add(EmailResendCooldown)
+		body["email"] = "new@example.com"
+		if code, res := h.start(t, body); code != http.StatusOK {
+			t.Fatalf("%v: %d %v", body, code, res)
+		}
+		o := h.tokens.issued[len(h.tokens.issued)-1]
+		if o.FirstName != nil {
+			first = *o.FirstName
+		}
+		if o.LastName != nil {
+			last = *o.LastName
+		}
+		return first, last
+	}
+	start(map[string]any{"intent": "signup", "first_name": "Neel", "last_name": "Bhatt"})
+	// Twice: the second one replaces a code that was itself resent.
+	for i := range 2 {
+		if first, last := start(map[string]any{"intent": "signup"}); first != "Neel" || last != "Bhatt" {
+			t.Fatalf("resend %d issued names %q %q, want those of the sign-up", i+1, first, last)
+		}
+	}
+	// Names typed again replace both.
+	if first, last := start(map[string]any{"intent": "signup", "first_name": "Ada"}); first != "Ada" || last != "" {
+		t.Fatalf("a new sign-up issued names %q %q, want only its own", first, last)
+	}
+	// Sign in carries none, not even those of a sign-up before it.
+	if first, last := start(map[string]any{"intent": "signin"}); first != "" || last != "" {
+		t.Fatalf("signin kept names %q %q", first, last)
 	}
 }
 
