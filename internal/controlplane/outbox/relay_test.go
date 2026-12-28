@@ -1,6 +1,7 @@
 package outbox
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -304,10 +305,7 @@ type emptyStream struct {
 func (s emptyStream) Recv() (*v1.ReadRelationshipsResponse, error) { return nil, s.err }
 
 func (f *fakeSpiceDB) ReadRelationships(context.Context, *v1.ReadRelationshipsRequest, ...grpc.CallOption) (grpc.ServerStreamingClient[v1.ReadRelationshipsResponse], error) {
-	if f.readErr != nil {
-		return emptyStream{err: f.readErr}, nil
-	}
-	return emptyStream{err: io.EOF}, nil
+	return emptyStream{err: cmp.Or(f.readErr, io.EOF)}, nil
 }
 
 func TestRefusedTellsBadRowsFromOutages(t *testing.T) {
