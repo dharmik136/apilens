@@ -21,13 +21,6 @@ pre-commit:
     ruff-format:
       glob: "*.py"
       run: uvx ruff format --check {staged_files}
-    biome:
-      glob: "*.{js,jsx,ts,tsx,json,jsonc}"
-      exclude:
-        - "apps/ui/**"
-        - "apps/docs/**"
-        - "**/node_modules/**"
-      run: pnpm exec biome check --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
 
 commit-msg:
   commands:

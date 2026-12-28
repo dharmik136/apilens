@@ -1,7 +1,7 @@
 # Release automation (inactive until v2 is merged into main).
 #
-# release-please keeps one release PR per component (platform, AI service,
-# Helm chart, SDKs) from Conventional Commit titles. Merging a release PR tags
+# release-please keeps one release PR per component (platform, Helm chart,
+# SDKs) from Conventional Commit titles. Merging a release PR tags
 # it; for the platform (`v*`) this workflow then publishes binaries with
 # GoReleaser and the container images via images.yml. SDK tags
 # (sdk-python-v*, sdk-java-v*) are published by their own workflows.

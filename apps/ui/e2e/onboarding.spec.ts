@@ -6,6 +6,7 @@
 //   APILENS_E2E_UI_URL       the dashboard (default http://localhost:3200)
 //   APILENS_E2E_MAILPIT_URL  Mailpit's HTTP API (default http://localhost:8025)
 import { type Page, expect, test } from "@playwright/test";
+import { codeInMail } from "./mailpit";
 
 const MAILPIT = (process.env.APILENS_E2E_MAILPIT_URL ?? "http://localhost:8025").replace(/\/$/, "");
 
@@ -48,9 +49,7 @@ test("sign-up → verify → Welcome → organization with its first project", a
   await page.getByRole("button", { name: "Continue with email", exact: true }).click();
   await expect(page).toHaveURL(/\/verify\?/);
   const [codeMail] = await mailTo(email);
-  const code = codeMail.Subject.match(/\b(\d{6})\b/)?.[1];
-  if (!code) throw new Error(`no code in subject: ${codeMail.Subject}`);
-  await page.getByLabel("6-digit code").fill(code);
+  await page.getByLabel("6-digit code").fill(await codeInMail(codeMail.ID));
   await at(page, "/onboarding/welcome");
 
   // Welcome is the only screen: no step bar, no Back.

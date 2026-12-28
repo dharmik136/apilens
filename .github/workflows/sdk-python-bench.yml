@@ -10,9 +10,8 @@
 # on vs off. That one is a hard gate: a median sample over 1 ms, or more than
 # 0.1 % of one core at the 15 s interval, fails the job.
 #
-# Threshold: p50 added latency < 0.5 ms at 1 KB. For the first month (until
-# 2026-12-05) a breach is a ::warning:: annotation, not a red build; after that,
-# add --fail-on-threshold to the run step to make it blocking.
+# Threshold: p50 added latency < 0.5 ms at 1 KB for every capture profile. A
+# breach fails the job.
 name: Python SDK overhead benchmark
 
 on:
@@ -24,6 +23,11 @@ on:
         default: 5000
   schedule:
     - cron: '17 3 * * *'
+  # A change to the gate or to the benchmarks proves itself before it is merged.
+  pull_request:
+    paths:
+      - .github/workflows/sdk-python-bench.yml
+      - 'packages/sdk-python/benchmarks/**'
 
 permissions: {}
 
@@ -54,18 +58,45 @@ jobs:
         env:
           ITERATIONS: ${{ inputs.iterations || 5000 }}
         run: |
+          status=0
           uv run --frozen --extra fastapi python benchmarks/overhead.py \
             --iterations "$ITERATIONS" \
             --threshold-ms 0.5 \
+            --fail-on-threshold \
             --output overhead.md \
-            --json overhead.json
+            --json overhead.json || status=$?
+          # The table matters most when the gate fails.
           cat overhead.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
       - name: Resources sampler overhead (gate)
+        if: ${{ !cancelled() }}
         run: |
           uv run --frozen --extra fastapi --extra resources python benchmarks/resources_overhead.py \
             --max-sample-ms 1 --max-core-pct 0.1 \
             --output resources-overhead.md --json resources-overhead.json
           cat resources-overhead.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Diagnose the sampler cost (temporary)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          echo "processes: $(find /proc -maxdepth 1 -name '[0-9]*' | wc -l)"
+          nproc
+          grep -m1 'model name' /proc/cpuinfo
+          py="$PWD/.venv/bin/python"
+          for i in 1 2 3; do
+            echo "== host pid namespace, run $i"
+            "$py" benchmarks/resources_overhead.py --iterations 600 2>&1 | grep -E 'us \||over'
+            echo "== own pid namespace, run $i"
+            sudo unshare --pid --fork --mount-proc "$py" benchmarks/resources_overhead.py --iterations 600 2>&1 | grep -E 'us \||over'
+          done
+          git fetch -q --depth=1 https://github.com/apilens/apilens.git 6e5085b1ee65b4dc65f5224ab0a1ee26e6e3dc60
+          git worktree add -q ../../../sampler-base FETCH_HEAD
+          for i in 1 2 3; do
+            echo "== version that introduced the gate, run $i"
+            PYTHONPATH="$PWD/../../../sampler-base/packages/sdk-python" "$py" ../../../sampler-base/packages/sdk-python/benchmarks/resources_overhead.py --iterations 600 2>&1 | grep -E 'us \||over'
+          done
+          PYTHONPATH="$PWD/../../../sampler-base/packages/sdk-python" "$py" -c 'import apilens; print(apilens.__file__)'
+          true
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

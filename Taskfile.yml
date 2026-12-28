@@ -183,7 +183,7 @@ tasks:
       - go run ./cmd/apilens -target=all
 
   dev:
-    desc: Datastores + hot-reloading backend + web + AI (mprocs)
+    desc: Datastores + hot-reloading backend + web (mprocs)
     cmds:
       - pnpm exec mprocs
 
