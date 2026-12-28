@@ -686,7 +686,7 @@ so the gate decides again.
 
 | State | Treatment |
 |---|---|
-| Route loading | `(auth)/loading.tsx`: logo, title bar, two field bars (skeleton pulse, still with reduced motion). |
+| Route loading | `(auth)/loading.tsx`: logo, title bar, two field bars (skeleton pulse, still with reduced motion). Without JavaScript, `ob.css` shows the page itself in its place. |
 | Request in flight | Indeterminate bar on the column's top edge + busy button with `aria-busy`, label kept. |
 | Success hand-off | Button keeps loading until the next page replaces this one (no flash of the old form). |
 | Invalid input | Inline under the field, `aria-invalid` + `aria-describedby`. |
