@@ -1,7 +1,7 @@
 // Browser tests against a running stack: `task up` (datastores + Mailpit), then `task dev` (or the
 // compose stack). Mail never leaves the machine: identity sends to the dev Mailpit, and the tests
 // read codes from its API. Point elsewhere with APILENS_E2E_UI_URL, APILENS_E2E_MAILPIT_URL and
-// APILENS_E2E_EDGE_URL (the ingest edge onboarding.spec.ts sends its first request to).
+// APILENS_E2E_EDGE_URL (the server's API and ingest edge, which access-settings.spec.ts calls).
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
