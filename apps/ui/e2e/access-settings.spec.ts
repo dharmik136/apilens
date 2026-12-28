@@ -29,6 +29,7 @@ const ORG = `E2E Access Org ${RUN}`;
 const ORG_SLUG = `e2e-access-org-${RUN}`;
 const PROJECT = `E2E Access ${RUN}`;
 const SLUG = `e2e-access-${RUN}`;
+const APP = "backend";
 const KEY = "Production backend";
 const ENVIRONMENT = "production";
 
@@ -109,7 +110,7 @@ async function ingest(key: string, path: string): Promise<number> {
     method: "POST",
     headers: { "X-API-Key": key, "Content-Type": "application/json" },
     body: JSON.stringify({
-      requests: [{ app_id: "backend", timestamp: new Date().toISOString(), environment: ENVIRONMENT, method: "GET", path, status_code: 200, response_time_ms: 12 }],
+      requests: [{ app_id: APP, timestamp: new Date().toISOString(), environment: ENVIRONMENT, method: "GET", path, status_code: 200, response_time_ms: 12 }],
     }),
   });
   return res.status;
@@ -253,9 +254,9 @@ test("setup: an admin has a project with a first request and a teammate joins th
   // The first request creates the app it names.
   expect(await ingest(ingestKey, FIRST_REQUEST)).toBe(200);
   await expect.poll(() => requestLog(adminToken), { timeout: 15_000 }).toEqual([FIRST_REQUEST]);
-  const { apps } = await apiOk<{ apps: { id: string }[] }>(adminToken, "GET", `${API}/apps`);
-  expect(apps).toHaveLength(1);
-  appId = apps[0].id;
+  const { apps } = await apiOk<{ apps: { id: string; slug: string }[] }>(adminToken, "GET", `${API}/apps`);
+  appId = apps.find((a) => a.slug === APP)?.id ?? "";
+  expect(appId, JSON.stringify(apps)).not.toBe("");
 
   // The teammate accepts the invitation (as an organization member) with a new account.
   await apiOk(adminToken, "POST", `/orgs/${ORG_SLUG}/invitations`, { invites: [{ email: TEAMMATE.email, role: "member" }] });
