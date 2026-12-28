@@ -7,6 +7,7 @@
     "./dashboard/navigation",
     "./dashboard/traffic",
     "./dashboard/explore",
+    "./dashboard/incidents",
     "---Organization and projects---",
     "./platform/organization",
     "./platform/projects-apps-keys",
