@@ -35,7 +35,7 @@ const FIELDS: { key: Field; label: string; mono?: boolean; metric?: boolean }[] 
 ];
 const isMetric = (f: Field): f is MetricField => f === "requests" || f === "client_errors" || f === "server_errors" || f === "p95" || f === "p50" || f === "p99";
 /** The value stage's hint for a metric field. */
-const METRIC_HINT: Record<MetricField, string> = { requests: "> 1000, < 50", client_errors: "> 10, < 2%, = 0", server_errors: "> 0, < 1%", p95: "> 500 ms, < 1.5 s", p50: "> 200 ms" };
+const METRIC_HINT: Record<MetricField, string> = { requests: "> 1000, < 50", client_errors: "> 10, < 2%, = 0", server_errors: "> 0, < 1%", p95: "> 500 ms, < 1.5 s", p50: "> 200 ms", p99: "> 1 s" };
 
 type Option = { value: string; label: string; count?: number };
 
