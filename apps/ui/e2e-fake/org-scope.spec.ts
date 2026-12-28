@@ -84,6 +84,15 @@ test("/org opens the last project's organization, and old URLs move for good", a
   await expect(projectSwitcher(page)).toBeVisible();
 });
 
+test("the settings of an organization the user is not in are 404", async ({ page }) => {
+  await signIn(page, "/org/acme/general");
+  for (const path of ["/org/nope/general", "/org/nope/audit"]) {
+    const res = await page.goto(path);
+    expect(res?.status(), path).toBe(404);
+    await expect(page.getByRole("heading", { level: 1, name: "That page doesn’t exist." })).toBeVisible();
+  }
+});
+
 // Org scope vs project scope, light and dark, 1440 and 390: `ORG_SCOPE_SHOTS=<dir> pnpm test:e2e:fake org-scope`.
 test("screenshots", async ({ page }) => {
   const dir = process.env.ORG_SCOPE_SHOTS;

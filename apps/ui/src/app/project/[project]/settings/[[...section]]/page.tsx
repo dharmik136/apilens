@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { NotBuiltSection } from "@/components/project-settings/not-built";
-import { movedKeysHref } from "@/lib/access";
-import { KEYS_SECTION, keysPath } from "@/lib/api-keys";
 import { getContext } from "@/lib/auth/server";
 import { PROJECT_SETTINGS } from "@/lib/data";
 import type { SearchParams } from "@/lib/pagination";
@@ -14,9 +12,6 @@ import { projectHref } from "@/lib/routes";
 
 type Params = { project: string; section?: string[] };
 
-/** API keys moved to Access › API keys (#801); their old path redirects there for good. */
-const isKeys = (section: string[] | undefined) => section?.length === 1 && section[0] === KEYS_SECTION;
-
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { section } = await params;
   const found = projectSection(section);
@@ -27,7 +22,6 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
 // (`sections/index.ts`); a section without content shows "Nothing here yet".
 export default async function SettingsPage({ params, searchParams }: { params: Promise<Params>; searchParams: Promise<SearchParams> }) {
   const { project, section } = await params;
-  if (isKeys(section)) permanentRedirect(movedKeysHref(keysPath(project), await searchParams));
   const found = projectSection(section);
   if (!found) notFound();
   const next = `${projectHref(project, "settings")}${section?.[0] ? `/${section[0]}` : ""}`;

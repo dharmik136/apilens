@@ -83,11 +83,12 @@ test("a select replaces the nav on narrow screens", async ({ page }) => {
   await page.waitForURL((url) => url.pathname === "/project/shop/settings/health-checks");
 });
 
-test("unknown and nested sections are 404", async ({ page }) => {
+test("unknown and nested sections are 404, and so is a project the user cannot see", async ({ page }) => {
   await signIn(page, "/project/shop/settings");
-  for (const path of ["/project/shop/settings/general", "/project/shop/settings/privacy/x"]) {
+  for (const path of ["/project/shop/settings/general", "/project/shop/settings/privacy/x", "/project/nope/settings"]) {
     const res = await page.goto(path);
-    expect(res?.status()).toBe(404);
+    expect(res?.status(), path).toBe(404);
+    await expect(page.getByRole("heading", { level: 1, name: "That page doesn’t exist." })).toBeVisible();
   }
 });
 

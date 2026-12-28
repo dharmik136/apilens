@@ -90,6 +90,10 @@ test("renames the slug after the availability check; the old URL redirects", asy
   await page.waitForURL((url) => url.pathname === "/project/shop-api/settings/danger");
   await expect(card(page).getByRole("status")).toHaveText("Slug changed. Links to /project/shop now redirect here.");
 
+  // Permanent, although the settings layout answers 404 for a slug the user's projects do not have.
+  const old = await page.request.get("/project/shop/settings/danger", { maxRedirects: 0 });
+  expect(old.status()).toBe(308);
+  expect(old.headers().location).toBe("/project/shop-api/settings/danger");
   await page.goto("/project/shop/settings/danger");
   await page.waitForURL((url) => url.pathname === "/project/shop-api/settings/danger");
   await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Danger zone" })).toBeVisible();

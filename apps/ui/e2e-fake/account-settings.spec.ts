@@ -68,7 +68,8 @@ test("unknown sections are a 404", async ({ page }) => {
   await signIn(page, "/settings");
   for (const path of ["/settings/billing", "/settings/security/passkeys"]) {
     const res = await page.goto(path);
-    expect(res?.status()).toBe(404);
+    expect(res?.status(), path).toBe(404);
+    await expect(page.getByRole("heading", { level: 1, name: "That page doesn’t exist." })).toBeVisible();
   }
 });
 
