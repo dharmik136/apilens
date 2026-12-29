@@ -116,6 +116,7 @@ export function AppShell({
             label={viewLabel(view, { orgScope, account })}
             openIncidents={openIncidents}
             onMenu={sideless ? undefined : () => setDrawer(true)}
+            onSearch={() => setSwitcher(true)}
             trail={trail}
           />
           <div className="shell-body">

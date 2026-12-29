@@ -1,6 +1,6 @@
 // Access › Members (#806) against the fake identity (e2e-fake/fake-identity.ts): the list with each
-// person's effective role and where it comes from, the summary line, search, the role and source
-// filters, paging in the URL, the restricted-and-empty, error states, and a viewer seeing the same
+// person's effective role, when they were added, the default access, search on a long list, the role
+// and source filters of a link, paging in the URL, the restricted-and-empty, error states, and a viewer seeing the same
 // list. The fake's measured seed is nine acme people under the `org_role` default. No email is sent.
 import { type Page, expect, test } from "@playwright/test";
 
@@ -25,7 +25,20 @@ async function signIn(page: Page, next: string, capabilities: string[] = ADMIN) 
 }
 
 const table = (page: Page) => page.getByRole("table", { name: "People with access to Shop" });
-const rows = (page: Page) => table(page).locator("tbody tr");
+/** The people: the pending invitations follow them as rows of their own. */
+const rows = (page: Page) => table(page).locator("tbody tr").filter({ hasNotText: "Pending" });
+const everyone = (page: Page) => page.getByRole("combobox", { name: "Everyone in Acme" });
+const roleOf = (page: Page, name: string) => page.getByRole("combobox", { name: `Role of ${name}` });
+
+const THIRTY = Array.from({ length: 30 }, (_, i) => ({
+  user_id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+  name: `Person ${String(i + 1).padStart(2, "0")}`,
+  email: `person${String(i + 1).padStart(2, "0")}@example.com`,
+  org_role: i === 0 ? "owner" : "member",
+  direct_role: null,
+  added_at: "2026-10-01T10:00:00Z",
+  last_active_at: "2026-11-01T10:00:00Z",
+}));
 const row = (page: Page, name: string) => rows(page).filter({ has: page.getByRole("rowheader", { name: new RegExp(name) }) });
 
 test.beforeEach(async () => {
@@ -35,94 +48,85 @@ test.afterAll(async () => {
   await seed();
 });
 
-test("lists everyone with their effective role and where it comes from", async ({ page }) => {
+test("lists everyone with their effective role and when they were added", async ({ page }) => {
   await signIn(page, "/project/shop/access");
-  await expect(page.getByText("9 people have access: 4 Admins, 3 Editors, 2 Viewers.")).toBeVisible();
-  await expect(page.getByText("Default access: organization members can edit and organization viewers can view.")).toBeVisible();
+  await expect(everyone(page)).toHaveValue("org_role");
   await expect(rows(page)).toHaveCount(9);
-  await expect(table(page).locator("thead th")).toHaveText(["Person", "Role", "Source", "Last active", "Added by", "Actions"]);
+  await expect(table(page).locator("thead th")).toHaveText(["Person", "Role", "Added", "Actions"]);
 
-  const olive = row(page, "Olive Owner");
-  await expect(olive.locator('td[data-label="Role"]')).toHaveText("Admin Org owner");
-  await expect(row(page, "Ada Admin").locator('td[data-label="Role"]')).toHaveText("Admin");
-  await expect(olive.locator('td[data-label="Source"] li')).toHaveText(["Organization owner"]);
-  await expect(olive.locator('td[data-label="Added by"]')).toHaveText("—");
+  // Organization owners and admins are Admin everywhere: a label with the reason, not a select.
+  for (const name of ["Olive Owner", "Ada Admin"]) {
+    const role = row(page, name).locator("td").first();
+    await expect(role).toHaveText("Admin");
+    await expect(role.locator(".ah-badge")).toHaveAttribute("title", "Organization owners and admins are Admin on every project.");
+    await expect(roleOf(page, name)).toHaveCount(0);
+  }
+  await expect(row(page, "Olive Owner").getByRole("rowheader")).toContainText("olive@example.com");
+  await expect(row(page, "Olive Owner").locator("time")).toHaveAttribute("datetime", /^2026-/);
 
-  await expect(row(page, "Max Member").locator('td[data-label="Source"] li')).toHaveText(["Organization member (project default)"]);
-  await expect(row(page, "Sam Okafor").locator('td[data-label="Last active"]')).toHaveText("Never signed in");
-
-  // Two sources: two lines, each with the role it gives; the highest wins.
-  const tom = row(page, "Tom Becker");
-  await expect(tom.locator('td[data-label="Role"]')).toHaveText("Editor");
-  await expect(tom.locator('td[data-label="Source"] li')).toHaveText(["Organization viewer (project default) · Viewer", "Added to this project · Editor"]);
-  await expect(tom.locator('td[data-label="Added by"]')).toContainText("Ada Admin");
+  // Everyone else: the role that applies, whichever source gives it.
+  await expect(roleOf(page, "Max Member")).toHaveValue("editor");
+  await expect(roleOf(page, "Tom Becker")).toHaveValue("editor");
+  await expect(roleOf(page, "Vera Viewer")).toHaveValue("viewer");
 });
 
-test("search by name or email keeps the query in the URL", async ({ page }) => {
+test("search on a list longer than a page, by name or email, keeps the query in the URL", async ({ page }) => {
   await signIn(page, "/project/shop/access");
-  await page.getByRole("searchbox", { name: "Search people" }).fill("kovac");
-  await page.waitForURL((url) => url.searchParams.get("q") === "kovac");
+  // Nine people fit on the page: no search until the list runs past one.
+  await expect(rows(page)).toHaveCount(9);
+  await expect(page.getByRole("searchbox", { name: "Search people" })).toHaveCount(0);
+
+  await seed({ members: THIRTY });
+  await page.reload();
+  const search = page.getByRole("searchbox", { name: "Search people" });
+  await search.fill("person 07");
+  await page.waitForURL((url) => url.searchParams.get("q") === "person 07");
   await expect(rows(page)).toHaveCount(1);
-  await expect(row(page, "Lena Kovač")).toHaveCount(1);
-  await expect(page.getByText("1 of 9 people match")).toBeVisible();
+  await expect(row(page, "Person 07")).toHaveCount(1);
 
   await page.reload();
   await expect(rows(page)).toHaveCount(1);
-  await page.getByRole("searchbox", { name: "Search people" }).fill("priya@example");
+  await search.fill("person12@example");
   await expect(rows(page)).toHaveCount(1);
-  await expect(row(page, "Priya Patel")).toHaveCount(1);
+  await expect(row(page, "Person 12")).toHaveCount(1);
 
-  await page.getByRole("searchbox", { name: "Search people" }).fill("nobody-here");
+  await search.fill("nobody-here");
   await expect(page.getByText("Nobody matches “nobody-here”")).toBeVisible();
-  await page.getByRole("link", { name: "Clear search and filters" }).click();
-  await expect(rows(page)).toHaveCount(9);
+  await page.getByRole("link", { name: "Clear search" }).click();
+  await expect(rows(page)).toHaveCount(25);
 });
 
-test("filters by role and by source, in the URL", async ({ page }) => {
+test("a link's role and source filters still apply", async ({ page }) => {
   await signIn(page, "/project/shop/access");
-  await page.getByLabel("Role", { exact: true }).selectOption("editor");
-  await page.waitForURL((url) => url.searchParams.get("role") === "editor");
+  await page.goto("/project/shop/access?role=editor");
   await expect(rows(page)).toHaveCount(3);
-  await expect(page.getByText("3 of 9 people match")).toBeVisible();
-
-  await page.getByLabel("Source", { exact: true }).selectOption("direct");
-  await page.waitForURL((url) => url.searchParams.get("source") === "direct" && url.searchParams.get("role") === "editor");
+  await page.goto("/project/shop/access?role=editor&source=direct");
   await expect(rows(page).locator("th")).toHaveText([/Lena Kovač/, /Tom Becker/]);
-
   await page.goto("/project/shop/access?source=org_role");
   await expect(rows(page)).toHaveCount(3);
-  await expect(page.getByLabel("Source", { exact: true })).toHaveValue("org_role");
 });
 
 test("pages through a long list with the page in the URL", async ({ page }) => {
-  const members = Array.from({ length: 30 }, (_, i) => ({
-    user_id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
-    name: `Person ${String(i + 1).padStart(2, "0")}`,
-    email: `person${String(i + 1).padStart(2, "0")}@example.com`,
-    org_role: i === 0 ? "owner" : "member",
-    direct_role: null,
-    added_at: "2026-10-01T10:00:00Z",
-    last_active_at: "2026-11-01T10:00:00Z",
-  }));
-  await seed({ members });
+  await seed({ members: THIRTY, invitations: [] });
   await signIn(page, "/project/shop/access");
-  await expect(page.getByText("30 people have access: 1 Admin, 29 Editors.")).toBeVisible();
   await expect(rows(page)).toHaveCount(25);
   const pages = page.getByRole("navigation", { name: "Members pages" });
+  await expect(pages.locator(".pg-range")).toHaveText("Showing 1–25 of 30");
   await pages.getByRole("link", { name: /Next/ }).click();
   await page.waitForURL((url) => url.searchParams.get("page") === "2");
   await expect(rows(page)).toHaveCount(5);
   await expect(rows(page).first().locator("th")).toContainText("Person 26");
 
-  // A filter starts again at page 1.
-  await page.getByLabel("Role", { exact: true }).selectOption("editor");
-  await page.waitForURL((url) => url.searchParams.get("role") === "editor" && !url.searchParams.has("page"));
+  // A search starts again at page 1.
+  await page.getByRole("searchbox", { name: "Search people" }).fill("person");
+  await page.waitForURL((url) => url.searchParams.get("q") === "person" && !url.searchParams.has("page"));
   await expect(rows(page)).toHaveCount(25);
 });
 
 test("a restricted project nobody was added to says so", async ({ page }) => {
   await seed({
     default_access: "none",
+    invitations: [],
     members: [
       { user_id: "0c9d8e7f-6a5b-4c3d-8e2f-1a0b9c8d7e6f", name: "Fake User", email: "you@example.com", org_role: "owner", direct_role: null, added_at: "2026-10-01T10:00:00Z", last_active_at: null },
       { user_id: "3c4d5e6f-7a8b-4c9d-8e1f-2a3b4c5d6e7f", name: "Max Member", email: "max@example.com", org_role: "member", direct_role: null, added_at: "2026-10-01T10:00:00Z", last_active_at: null },
@@ -130,8 +134,9 @@ test("a restricted project nobody was added to says so", async ({ page }) => {
   });
   await signIn(page, "/project/shop/access");
   await expect(page.getByText(/^Nobody has been added to shop$/i)).toBeVisible();
-  await expect(page.getByText("Default access: only organization owners and admins, and people added directly.")).toBeVisible();
-  await expect(rows(page)).toHaveCount(1);
+  await expect(page.getByText("is restricted: only organization owners and admins can open it.")).toBeVisible();
+  await expect(everyone(page)).toHaveValue("none");
+  await expect(page.getByRole("button", { name: "Invite people" })).toBeEnabled();
 });
 
 test("an API failure says so instead of an empty list", async ({ page }) => {
@@ -143,20 +148,24 @@ test("an API failure says so instead of an empty list", async ({ page }) => {
 
 test("a viewer sees the same list, read-only", async ({ page }) => {
   await signIn(page, "/project/shop/access", VIEWER);
-  await expect(page.getByText("9 people have access: 4 Admins, 3 Editors, 2 Viewers.")).toBeVisible();
+  await expect(page.getByText("Only project admins can change who has access. You can see everyone who does.")).toBeVisible();
   await expect(rows(page)).toHaveCount(9);
-  // Changing access (#807) is there, disabled with the reason.
-  for (const b of await table(page).getByRole("button").all()) await expect(b).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Add people" })).toBeDisabled();
+  // Changing access (#807) is out of reach: roles are labels, rows have no menu.
+  await expect(row(page, "Tom Becker").locator("td").first()).toHaveText("Editor");
+  await expect(table(page).getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Invite people" })).toBeDisabled();
   await expect(table(page).getByRole("combobox")).toHaveCount(0);
 });
 
-test("at 390 px each person is a card of labelled lines", async ({ page }) => {
+test("at 390 px the page keeps its width and each person's name and role are in view", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, "/project/shop/access");
-  await expect(table(page).locator("thead")).toBeHidden();
   const tom = row(page, "Tom Becker");
-  for (const label of ["Role", "Source", "Last active", "Added by"]) await expect(tom.locator(`td[data-label="${label}"]`)).toBeVisible();
+  await tom.scrollIntoViewIfNeeded();
+  await expect(tom.getByText("Tom Becker")).toBeInViewport({ ratio: 1 });
+  // On one line, not squeezed to a letter a line.
+  expect((await tom.getByText("Tom Becker").boundingBox())!.height).toBeLessThan(30);
+  await expect(roleOf(page, "Tom Becker")).toBeInViewport({ ratio: 1 });
   const scrolls = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(scrolls).toBe(false);
 });

@@ -134,6 +134,20 @@ const PAGES: [name: string, path: string][] = [
   ["integrations", "/project/shop/settings/integrations"],
 ];
 
+/** The other settings pages and Access, for the pictures only: their tables scroll sideways on a phone. */
+const SETTINGS_PAGES: typeof PAGES = [
+  ["general", "/project/shop/settings"],
+  ["apps", "/project/shop/settings/apps"],
+  ["environments", "/project/shop/settings/environments"],
+  ["sdk", "/project/shop/settings/sdk"],
+  ["stats", "/project/shop/settings/stats"],
+  ["capture", "/project/shop/settings/capture"],
+  ["privacy", "/project/shop/settings/privacy"],
+  ["members", "/project/shop/access"],
+  ["keys", "/project/shop/access/keys"],
+  ["activity", "/project/shop/access/activity"],
+];
+
 /** PAGES and the seeded rule's own page, whose id the fake makes up. */
 async function pages(page: Page): Promise<typeof PAGES> {
   await page.goto("/project/shop/incidents/rules");
@@ -170,7 +184,7 @@ test("every link on the Alerts pages opens a page", async ({ page }) => {
   }
   expect([...links.keys()]).toEqual(expect.arrayContaining([expect.stringMatching(/\/explore\?/), "/project/shop/incidents/1", "/project/shop/settings/alerts"]));
   // The check itself: pages this build does not have, with and without a loading state.
-  expect(await deadLink(page, "/project/shop/errors")).not.toBeNull();
+  expect(await deadLink(page, "/project/shop/releases")).not.toBeNull();
   expect(await deadLink(page, "/project/shop/access/members")).not.toBeNull();
   const dead: string[] = [];
   for (const [href, from] of links) {
@@ -240,10 +254,10 @@ test("an empty list on the Detectors page keeps clear of its card's edge", async
 });
 
 test("screenshots", async ({ page }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(480_000);
   await signIn(page, "/project/shop/settings/alerts");
   await addChannel(page);
-  const all = await pages(page);
+  const all = [...(await pages(page)), ...SETTINGS_PAGES];
   for (const theme of ["light", "dark"] as const) {
     await page.evaluate((t) => localStorage.setItem("theme", t), theme);
     await page.emulateMedia({ colorScheme: theme });

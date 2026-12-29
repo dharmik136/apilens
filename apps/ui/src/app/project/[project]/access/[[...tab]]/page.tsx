@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ActivityFrame, ActivityNotAllowed, ActivitySkeleton } from "@/components/access/activity";
-import { NotBuiltAccessTab } from "@/components/access/not-built";
 import { accessTab, accessTitle, visibleAccessTabs } from "@/lib/access";
 import { getContext } from "@/lib/auth/server";
 import type { SearchParams } from "@/lib/pagination";
@@ -38,20 +37,23 @@ export default async function AccessPage({ params, searchParams }: { params: Pro
   const ctx: SectionContext = { project, projectName: scoped.project.name, context, search: await searchParams, next };
   // The shell and the section menu (Members, API keys, Activity) come from `../layout.tsx` (#1051).
   return !found ? (
-    <ActivityFrame project={ctx.project} projectName={ctx.projectName}>
+    <ActivityFrame projectName={ctx.projectName}>
       <ActivityNotAllowed />
     </ActivityFrame>
   ) : found.slug === "activity" ? (
-    <ActivityFrame project={ctx.project} projectName={ctx.projectName}>
-      <Suspense key={JSON.stringify(ctx.search)} fallback={<ActivitySkeleton />}>
-        <ActivityTab {...ctx} />
-      </Suspense>
-    </ActivityFrame>
+    <Suspense
+      key={JSON.stringify(ctx.search)}
+      fallback={
+        <ActivityFrame projectName={ctx.projectName}>
+          <ActivitySkeleton />
+        </ActivityFrame>
+      }
+    >
+      <ActivityTab {...ctx} />
+    </Suspense>
   ) : found.slug === "keys" ? (
     keys.render(await keys.load(ctx), ctx)
-  ) : found.slug === "" ? (
-    members.render(ctx)
   ) : (
-    <NotBuiltAccessTab project={ctx.project} projectName={ctx.projectName} tab={found} />
+    members.render(ctx)
   );
 }

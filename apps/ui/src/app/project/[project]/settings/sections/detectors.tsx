@@ -1,5 +1,6 @@
 import { DetectorsSettings } from "@/components/alerts/detectors";
 import { ComingSoonCard } from "@/components/coming-soon/coming-soon";
+import { SettingsPage } from "@/components/settings/settings";
 import { getSession } from "@/lib/auth/server";
 import { type DetectorList, identity, isApiError } from "@/lib/identity";
 import { released } from "@/lib/scope";
@@ -24,14 +25,14 @@ export async function load({ project, context, next }: SectionContext): Promise<
 export function render(list: DetectorList | null, { project, context }: SectionContext) {
   if (!released(context, "detectors")) {
     return (
-      <div className="page page--measure cs-soon cs-soon--section">
+      <SettingsPage title="Detectors">
         <ComingSoonCard
           project={project}
-          heading="h2"
+          heading="none"
           title="Detectors"
           blurb="Built-in checks that watch your traffic and open an Incident when something breaks, with no rule to write."
         />
-      </div>
+      </SettingsPage>
     );
   }
   return (

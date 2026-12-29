@@ -29,8 +29,8 @@ async function signIn(page: Page, capabilities: string[] = ["project.read", "api
   await page.waitForURL((url) => url.pathname === SDK);
 }
 
-const install = (page: Page) => page.getByRole("region", { name: "Install an SDK" });
-const status = (page: Page) => page.getByRole("region", { name: "Status" });
+const install = (page: Page) => page.getByRole("region", { name: "Install and configure" });
+const status = (page: Page) => page.getByRole("region", { name: "See it arrive" });
 
 const REPORT = {
   environment: "production",
@@ -51,36 +51,36 @@ test.afterAll(async () => {
   await seedIngested(null);
 });
 
-test("tabs switch the snippets, which carry the key placeholder, app name and ingest URL", async ({ page, context }) => {
+test("the language switches the snippets, which carry the key placeholder, app name and ingest URL", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await signIn(page);
-  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "SDK setup" })).toBeVisible();
+  await expect(page.locator("header.ph").getByRole("heading", { level: 1, name: "SDK setup" })).toBeVisible();
   await expect(page.getByRole("navigation").getByRole("link", { name: "SDK setup" })).toHaveAttribute("aria-current", "page");
 
-  const tabs = install(page).getByRole("tab");
-  await expect(tabs).toHaveText(["Python", "Node.js", "Java"]);
-  await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
-  const panel = install(page).getByRole("tabpanel");
+  const languages = install(page).getByRole("radiogroup", { name: "SDK language" }).getByRole("radio");
+  await expect(languages).toHaveText(["Python", "Node.js", "Java"]);
+  await expect(languages.nth(0)).toHaveAttribute("aria-checked", "true");
+  const panel = install(page);
   await expect(panel).toContainText("pip install apilenss");
   await expect(panel).toContainText("export APILENS_API_KEY=<your-ingest-key>");
   await expect(panel).toContainText(`base_url="${INGEST_URL}/v1"`);
   await expect(panel).toContainText('app_id="shop"');
-  await expect(install(page)).toContainText(INGEST_URL);
-  await expect(install(page).getByRole("link", { name: "Create a key in API keys" })).toHaveAttribute("href", "/project/shop/access/keys");
-  await expect(panel.getByRole("link", { name: "Python SDK docs (FastAPI)" })).toHaveAttribute("href", /\/setup-guides\/fastapi$/);
+  await expect(install(page).locator(".st-row").filter({ hasText: "Ingest URL" })).toContainText(INGEST_URL);
+  await expect(install(page).getByRole("link", { name: "Create key" })).toHaveAttribute("href", "/project/shop/access/keys");
+  await expect(panel.getByRole("link", { name: "Python guide (FastAPI)" })).toHaveAttribute("href", /\/setup-guides\/fastapi$/);
   // Never a stored key.
   await expect(install(page)).not.toContainText("apl_live_");
 
-  // Arrow keys move between tabs.
-  await tabs.nth(0).focus();
+  // Arrow keys move between the languages.
+  await languages.nth(0).focus();
   await page.keyboard.press("ArrowRight");
-  await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
-  await expect(tabs.nth(1)).toBeFocused();
+  await expect(languages.nth(1)).toHaveAttribute("aria-checked", "true");
+  await expect(languages.nth(1)).toBeFocused();
   await expect(panel).toContainText("--filter apilens-js-sdk build");
   await expect(panel).toContainText("npm install ./apilens-js-sdk-*.tgz");
-  await expect(panel.getByRole("link", { name: "Node.js SDK docs (Express)" })).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Node.js guide (Express)" })).toBeVisible();
 
-  await tabs.nth(2).click();
+  await languages.nth(2).click();
   await expect(panel).toContainText("packages/sdk-java/pom.xml install");
   await expect(panel).toContainText("apilens.app-id=shop");
   await expect(panel).toContainText(`apilens.base-url=${INGEST_URL}/v1`);
@@ -93,27 +93,25 @@ test("tabs switch the snippets, which carry the key placeholder, app name and in
 
 test("without api_keys.create the key line asks an admin instead", async ({ page }) => {
   await signIn(page, ["project.read"]);
-  await expect(install(page).getByRole("link", { name: "Create a key in API keys" })).toHaveCount(0);
-  await expect(install(page)).toContainText("Ask an admin for one");
-  await expect(install(page).getByRole("link", { name: "API keys", exact: true })).toHaveAttribute("href", "/project/shop/access/keys");
+  await expect(install(page).getByRole("link", { name: "Create key" })).toHaveCount(0);
+  await expect(install(page)).toContainText("Ask an admin for one to replace <your-ingest-key>.");
+  await expect(install(page).getByRole("link", { name: "See keys" })).toHaveAttribute("href", "/project/shop/access/keys");
 });
 
 test("a new app waits for its first request, and refresh shows it once it reports", async ({ page }) => {
   await seedApps([{ id: SHOP, slug: "shop", name: "Shop" }]);
   await signIn(page);
   await expect(status(page)).toContainText("No data received yet.");
-  await expect(status(page).getByRole("heading", { name: "Shop", level: 3 })).toBeVisible();
-  await expect(status(page)).toContainText("Waiting for the first request.");
-  await expect(status(page).getByRole("table")).toHaveCount(0);
+  const app = status(page).locator(".st-row").filter({ hasText: "Shop" });
+  await expect(app).toContainText("waiting for the first request");
+  await expect(app.getByText("Waiting", { exact: true })).toBeVisible();
 
   await seedApps([{ id: SHOP, slug: "shop", name: "Shop", environments: [REPORT] }]);
   await seedIngested(new Date(Date.now() - 3 * 60_000).toISOString());
   await status(page).getByRole("button", { name: "Refresh" }).click();
   await expect(status(page)).toContainText(/Last data received [23]m ago\./);
-  const table = status(page).getByRole("table", { name: "Shop" });
-  await expect(table.getByRole("row")).toHaveCount(2);
-  await expect(table.getByRole("row").nth(1)).toContainText("production");
-  await expect(table.getByRole("row").nth(1)).toContainText("fastapi 0.115.0 · Python 3.13.1 · SDK 0.4.0");
-  await expect(status(page).getByText("Waiting for the first request.")).toHaveCount(0);
+  await expect(app).toContainText("production · fastapi 0.115.0 · Python 3.13.1 · SDK 0.4.0 · reported");
+  await expect(app.getByText("Receiving", { exact: true })).toBeVisible();
+  await expect(app).not.toContainText("waiting for the first request");
   await expect(status(page).getByRole("button", { name: "Refresh" })).toHaveCount(0);
 });

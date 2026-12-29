@@ -1,5 +1,8 @@
-/* Project settings → Integrations (#820). Tokens from tokens.css only; cards reuse .os-* (org settings). */
-.int .os-card { margin-top: var(--card-gap); }
+/* Project settings → Integrations (#820). Tokens from tokens.css only; the page and its
+   cards are the settings kit's (components/settings). */
+.int-body .ob-f { margin-top: 0; }
+.int-body .ob-in { padding: 0 var(--space-3); }
+.int-body .ob-in.ro { background: var(--surface-2); }
+.int-body .ob-in input:disabled { color: var(--ink-muted); cursor: not-allowed; }
 .int-preview { margin: var(--space-2) 0 0; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); overflow-wrap: anywhere; }
 .int-preview code { font: 400 12px/18px var(--font-mono); color: var(--ink); }
-.int-line { margin: var(--space-4) 0 0; font: 400 14px/20px var(--font-sans); }

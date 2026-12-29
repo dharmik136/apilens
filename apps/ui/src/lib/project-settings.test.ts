@@ -1,22 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { PROJECT_SECTIONS, projectSection, projectSectionHref, projectSectionTitle, visibleProjectSections } from "./project-settings";
+import { PROJECT_SECTIONS, movedSection, movedSectionHref, projectSection, projectSectionHref, projectSectionTitle } from "./project-settings";
 
 describe("PROJECT_SECTIONS", () => {
   it("lists the sections in order and grouped", () => {
     expect(PROJECT_SECTIONS.map((s) => `${s.group}: ${s.label}`)).toEqual([
       "Project: General",
+      "Project: Apps",
       "Project: Environments",
       "Project: SDK setup",
-      "Data: Capture",
-      "Data: Privacy",
-      "Data: Retention",
-      "Data: Ingest health",
-      "Data: Usage",
+      "Project: Stats",
+      "Project: Integrations",
+      "Processing: Capture",
+      "Processing: Security & Privacy",
       "Alerting: Notification channels",
-    "Alerting: Detectors",
+      "Alerting: Detectors",
       "Alerting: Health checks",
-      "More: Integrations",
-      "More: Danger zone",
     ]);
   });
 
@@ -26,8 +24,8 @@ describe("PROJECT_SECTIONS", () => {
     expect(slugs).not.toContain("keys");
   });
 
-  it("flags only the danger zone", () => {
-    expect(PROJECT_SECTIONS.filter((s) => s.danger).map((s) => s.slug)).toEqual(["danger"]);
+  it("never lists a section that moved", () => {
+    for (const s of PROJECT_SECTIONS) expect(movedSection([s.slug])).toBeUndefined();
   });
 });
 
@@ -38,13 +36,15 @@ describe("projectSection", () => {
   });
 
   it("resolves sections by slug", () => {
-    expect(projectSection(["ingest"])?.label).toBe("Ingest health");
+    expect(projectSection(["stats"])?.label).toBe("Stats");
+    expect(projectSection(["privacy"])?.label).toBe("Security & Privacy");
     expect(projectSection(["alerts"])?.label).toBe("Notification channels");
     expect(projectSection(["health-checks"])?.label).toBe("Health checks");
   });
 
   it("is undefined (404) for unknown or nested sections", () => {
     expect(projectSection(["keys"])).toBeUndefined();
+    expect(projectSection(["danger"])).toBeUndefined();
     expect(projectSection(["general"])).toBeUndefined();
     expect(projectSection([""])).toBeUndefined();
     expect(projectSection(["capture", "x"])).toBeUndefined();
@@ -62,16 +62,34 @@ describe("projectSectionHref", () => {
   });
 });
 
-describe("visibleProjectSections", () => {
-  it("hides the danger zone without project.delete", () => {
-    const shown = visibleProjectSections({ shop: ["project.read"] }, "shop").map((s) => s.slug);
-    expect(shown).not.toContain("danger");
-    expect(shown).toHaveLength(PROJECT_SECTIONS.length - 1);
+describe("movedSection", () => {
+  it("sends the folded sections to where they went", () => {
+    expect(movedSection(["danger"])).toEqual({ slug: "", hash: "danger" });
+    expect(movedSection(["ingest"])).toEqual({ slug: "stats", hash: "apps" });
+    expect(movedSection(["retention"])).toEqual({ slug: "stats", hash: "retention" });
+    expect(movedSection(["usage"])).toEqual({ slug: "stats" });
   });
 
-  it("shows it with project.delete, or when it is the current section", () => {
-    expect(visibleProjectSections({ shop: ["project.delete"] }, "shop").map((s) => s.slug)).toContain("danger");
-    expect(visibleProjectSections({}, "shop", "danger").map((s) => s.slug)).toContain("danger");
+  it("is undefined for the rest", () => {
+    expect(movedSection(undefined)).toBeUndefined();
+    expect(movedSection(["privacy"])).toBeUndefined();
+    expect(movedSection(["integrations"])).toBeUndefined();
+    expect(movedSection(["danger", "x"])).toBeUndefined();
+  });
+});
+
+describe("movedSectionHref", () => {
+  it("keeps the project and the query, and jumps to the card", () => {
+    expect(movedSectionHref("/project/shop/settings/danger", "")).toBe("/project/shop/settings#danger");
+    expect(movedSectionHref("/project/shop/settings/danger", "?renamed=old")).toBe("/project/shop/settings?renamed=old#danger");
+    expect(movedSectionHref("/project/shop/settings/ingest", "?app=web")).toBe("/project/shop/settings/stats?app=web#apps");
+    expect(movedSectionHref("/project/shop/settings/usage", "?days=7")).toBe("/project/shop/settings/stats?days=7");
+  });
+
+  it("is null for current sections, deeper paths and other pages", () => {
+    for (const path of ["/project/shop/settings", "/project/shop/settings/integrations", "/project/shop/settings/danger/x", "/project/shop/traffic", "/settings/danger", "/"]) {
+      expect(movedSectionHref(path, ""), path).toBeNull();
+    }
   });
 });
 

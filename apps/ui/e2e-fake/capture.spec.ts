@@ -25,11 +25,13 @@ async function signIn(page: Page, capabilities: string[] = ADMIN, next = CAPTURE
   await page.waitForURL((url) => url.pathname === CAPTURE);
 }
 
-const policy = (page: Page) => page.locator("form").filter({ has: page.getByRole("heading", { name: "Capture policy", exact: true }) });
+const policy = (page: Page) => page.getByRole("form", { name: /^Capture policy of / });
 const sdk = (page: Page) => page.getByRole("region", { name: "What the SDKs run with" });
-const toggle = (page: Page, name: string) => policy(page).getByRole("switch", { name });
-const rate = (page: Page) => policy(page).getByRole("textbox", { name: /Sample rate/ });
-const cap = (page: Page) => policy(page).getByRole("textbox", { name: "Custom body size cap in bytes" });
+const toggle = (page: Page, name: string) => policy(page).getByRole("switch", { name, exact: true });
+const rate = (page: Page) => policy(page).getByRole("textbox", { name: "Traces sample rate" });
+const bodies = (page: Page) => policy(page).getByRole("radiogroup", { name: "Request bodies" });
+const picked = (page: Page) => bodies(page).getByRole("radio", { checked: true });
+const cap = (page: Page) => policy(page).getByRole("textbox", { name: "Custom cap" });
 const save = (page: Page) => policy(page).getByRole("button", { name: "Save" });
 const status = (page: Page) => policy(page).getByRole("status");
 
@@ -39,61 +41,72 @@ test.beforeEach(async () => {
 
 test("an admin edits the policy and sees it apply within 60 s", async ({ page }) => {
   await signIn(page);
-  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Capture", exact: true })).toBeVisible();
-  await expect(policy(page)).toContainText("Saved changes apply within 60 s, on the SDKs’ next heartbeat.");
+  await expect(page.locator("header.ph").getByRole("heading", { level: 1, name: "Capture", exact: true })).toBeVisible();
+  await expect(page.locator("header.ph")).toContainText("Changes reach the SDKs in a minute, no deploy.");
   await expect(policy(page)).toContainText("Never changed: the app captures everything.");
-  await expect(toggle(page, "Capture requests")).toHaveAttribute("aria-checked", "true");
+  await expect(toggle(page, "Requests")).toHaveAttribute("aria-checked", "true");
   await expect(rate(page)).toHaveValue("100");
-  await expect(cap(page)).toHaveValue("");
-  await expect(save(page)).toBeDisabled();
+  await expect(save(page)).toHaveCount(0);
 
   // Checked in the browser before anything is sent.
   await rate(page).fill("150");
   await save(page).click();
   await expect(policy(page).getByText("Enter a percentage from 0 to 100, with at most 2 decimals.")).toBeVisible();
   await rate(page).fill("12.5");
-  await cap(page).fill("0");
-  await save(page).click();
-  await expect(policy(page).getByText(/Enter a size from 1 to 1,048,576 bytes/)).toBeVisible();
-
-  await cap(page).fill("4096");
   await toggle(page, "Headers").click();
-  await toggle(page, "Request bodies").click();
+  await toggle(page, "Response bodies").click();
+  await bodies(page).getByRole("radio", { name: "Small" }).click();
+  await expect(picked(page)).toHaveText("Small");
+  await expect(status(page)).toHaveText("4 unsaved changes");
   await save(page).click();
-  await expect(status(page)).toHaveText("Saved. Shop’s SDKs apply it within 60 s.");
+  await expect(status(page)).toHaveText("Saved. Shop’s SDKs pick it up within a minute.");
   await expect(policy(page)).toContainText(/Last changed .* by you\. Every change is recorded in the audit log\./);
-  await expect(save(page)).toBeDisabled();
+  await expect(save(page)).toHaveCount(0);
 
   await page.reload();
   await expect(rate(page)).toHaveValue("12.5");
-  await expect(cap(page)).toHaveValue("4096");
+  await expect(picked(page)).toHaveText("Small");
   await expect(toggle(page, "Headers")).toHaveAttribute("aria-checked", "false");
-  await expect(toggle(page, "Request bodies")).toHaveAttribute("aria-checked", "false");
-  await expect(toggle(page, "Response bodies")).toHaveAttribute("aria-checked", "true");
+  await expect(toggle(page, "Response bodies")).toHaveAttribute("aria-checked", "false");
+});
+
+test("a cap set some other way is a custom size, checked before it is sent", async ({ page }) => {
+  await seedApps([{ id: SHOP, slug: "shop", name: "Shop", policy: { max_payload_bytes: 4096 } }]);
+  await signIn(page);
+  await expect(picked(page)).toHaveText("Custom (4 KiB)");
+  await expect(cap(page)).toHaveValue("4096");
+  await cap(page).fill("0");
+  await save(page).click();
+  await expect(policy(page).getByText(/Enter a size from 1 to 1,048,576 bytes/)).toBeVisible();
+  await cap(page).fill("8192");
+  await save(page).click();
+  await expect(status(page)).toHaveText("Saved. Shop’s SDKs pick it up within a minute.");
+  await page.reload();
+  await expect(cap(page)).toHaveValue("8192");
 });
 
 test("turning capture off asks first", async ({ page }) => {
   await signIn(page);
-  await toggle(page, "Capture requests").click();
+  await toggle(page, "Requests").click();
   await expect(policy(page)).toContainText("Off: the SDKs send nothing for this app until capture is turned back on.");
   await save(page).click();
 
-  const confirm = policy(page).getByRole("group", { name: /Stop capturing Shop\?/ });
+  const confirm = page.getByRole("dialog", { name: "Stop capturing Shop?" });
   await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
   await confirm.getByRole("button", { name: "Cancel" }).click();
-  await expect(confirm).toHaveCount(0);
-  await expect(status(page)).toHaveText("");
+  await expect(confirm).toBeHidden();
+  await expect(status(page)).toHaveText("1 unsaved change");
 
   await save(page).click();
   await confirm.getByRole("button", { name: "Stop capturing" }).click();
-  await expect(status(page)).toHaveText("Saved. Shop’s SDKs stop capturing within 60 s.");
+  await expect(status(page)).toHaveText("Saved. Shop’s SDKs stop capturing within a minute.");
   await page.reload();
-  await expect(toggle(page, "Capture requests")).toHaveAttribute("aria-checked", "false");
+  await expect(toggle(page, "Requests")).toHaveAttribute("aria-checked", "false");
 
   // Turning it back on needs no confirmation.
-  await toggle(page, "Capture requests").click();
+  await toggle(page, "Requests").click();
   await save(page).click();
-  await expect(status(page)).toHaveText("Saved. Shop’s SDKs apply it within 60 s.");
+  await expect(status(page)).toHaveText("Saved. Shop’s SDKs pick it up within a minute.");
 });
 
 test("a viewer sees the policy read-only", async ({ page }) => {
@@ -102,9 +115,11 @@ test("a viewer sees the policy read-only", async ({ page }) => {
   await expect(page.getByText("You can see this policy. Only project admins can change it.")).toBeVisible();
   await expect(rate(page)).toHaveValue("25");
   await expect(rate(page)).toBeDisabled();
+  await expect(picked(page)).toHaveText("Custom (8 KiB)");
+  for (const size of await bodies(page).getByRole("radio").all()) await expect(size).toBeDisabled();
   await expect(cap(page)).toHaveValue("8192");
   await expect(cap(page)).toBeDisabled();
-  for (const name of ["Capture requests", "Headers", "Request bodies", "Response bodies", "Keep slow traces"]) await expect(toggle(page, name)).toBeDisabled();
+  for (const name of ["Requests", "Headers", "Response bodies", "Keep slow traces"]) await expect(toggle(page, name)).toBeDisabled();
   await expect(toggle(page, "Headers")).toHaveAttribute("aria-checked", "false");
   await expect(save(page)).toHaveCount(0);
   await expect(policy(page)).toContainText("by a project admin");
@@ -132,7 +147,7 @@ test("shows what each environment's SDK runs with and the narrower setting that 
   ]);
   await signIn(page);
   await expect(sdk(page)).toContainText("fastapi 0.115.0 · Python 3.12.4 · SDK 0.6.0 · reported");
-  const table = sdk(page).getByRole("table", { name: "production" });
+  const table = sdk(page).getByRole("table", { name: "What the SDK in production runs with" });
   await expect(table.getByRole("columnheader")).toHaveText(["Setting", "This policy", "SDK config", "Applies"]);
   const row = (name: string) => table.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) });
   await expect(row("Sample rate").getByRole("cell")).toHaveText(["50.0%", "25.0%", "25.0%set by the SDK"]);
@@ -144,7 +159,7 @@ test("shows what each environment's SDK runs with and the narrower setting that 
   // Saving the policy updates what applies.
   await rate(page).fill("10");
   await save(page).click();
-  await expect(status(page)).toHaveText("Saved. Shop’s SDKs apply it within 60 s.");
+  await expect(status(page)).toHaveText("Saved. Shop’s SDKs pick it up within a minute.");
   await expect(row("Sample rate").getByRole("cell")).toHaveText(["10.0%", "25.0%", "10.0%"]);
 });
 
@@ -161,11 +176,11 @@ test("each app has its own policy", async ({ page }) => {
   await signIn(page);
   const picker = page.getByRole("combobox", { name: /App/ });
   await expect(picker).toHaveValue("shop");
-  await expect(toggle(page, "Capture requests")).toHaveAttribute("aria-checked", "true");
+  await expect(toggle(page, "Requests")).toHaveAttribute("aria-checked", "true");
   await picker.selectOption("worker");
   await page.waitForURL((url) => url.searchParams.get("app") === "worker");
-  await expect(toggle(page, "Capture requests")).toHaveAttribute("aria-checked", "false");
-  await expect(policy(page)).toContainText("What Worker’s SDKs send.");
+  await expect(toggle(page, "Requests")).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByRole("form", { name: "Capture policy of Worker" })).toBeVisible();
 });
 
 // Visual check (light/dark at 1440 and 390): `CAPTURE_SHOTS=<dir> pnpm test:e2e:fake capture`.
@@ -194,7 +209,7 @@ test("screenshots", async ({ page }) => {
         await page.reload();
         await expect(policy(page)).toBeVisible();
         if (caps === ADMIN) {
-          await toggle(page, "Capture requests").click();
+          await toggle(page, "Requests").click();
           await save(page).click();
         }
         await page.screenshot({ path: `${dir}/capture-${caps === ADMIN ? "admin" : "viewer"}-${theme}-${width}.png`, fullPage: true });

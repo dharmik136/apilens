@@ -188,7 +188,12 @@
 //                                                  without incidents.respond; reset by /__fake/sections
 //   GET  /api/v1/issues?project=, /api/v1/issues/{id}  two fixed Issues of shop (Incidents ticket 11) and the
 //                                                  detail of either, with sample events and stack traces;
-//                                                  with source=response, the one 412 response Issue (ticket 13)
+//                                                  with source=response, the one 412 response Issue (ticket 13);
+//                                                  honours status, app and env
+//   POST /__fake/issues {issues?, samples?, down?}  test hook: the exception Issues instead of the two (each
+//                                                  over a default Issue; [] for none), every detail's sample events
+//                                                  (each over a default one); down: both reads answer 503; reset by
+//                                                  /__fake/sections
 //   PUT  /api/v1/projects/shop/issues/server-caused  {app_id, fingerprint, state}: confirm or reject the 412 response
 //                                                  Issue (403 without incidents.respond); reset by /__fake/sections
 //   GET  /api/v1/deploys/changes?project=          deploys with before/after numbers (#597), as seeded
@@ -792,6 +797,8 @@ const FAKE_RELEASES: Record<string, string> = { "v2.41.0": "5e1ea5e0-0000-4000-8
 let responseServerCaused: "suggested" | "confirmed" | "rejected" = "suggested";
 /** Issue id → its triage, as `PUT /projects/shop/issues/{id}/status` set it (Incidents ticket 12); reset by `/__fake/sections`. */
 const issueTriage = new Map<string, { status: string; by: string; at: string; resolution?: string; release?: string | null; commit?: string | null }>();
+/** What the Issue reads answer instead of the two fixed Issues, as `/__fake/issues` set it; reset by `/__fake/sections`. */
+let issuesSeed: { issues?: Record<string, unknown>[]; samples?: Record<string, unknown>[]; down?: boolean } = {};
 /** Target ("incident:<ref>" or "issue:<id>") → its external links (Incidents ticket 24); reset by `/__fake/sections`. */
 const externalLinks = new Map<string, Record<string, unknown>[]>();
 /** One link as the API stores it: GitHub issues and pull requests are recognised, other http(s) URLs are generic; null when the URL is neither. */
@@ -3810,6 +3817,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const user = signedInUser(req);
     if (!user) return problem(res, 401, "unauthenticated");
     if ((url.searchParams.get("project") ?? "") !== PROJECT) return problem(res, 404, "not_found");
+    if (issuesSeed.down) return problem(res, 503, "unavailable");
     const buckets = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(2026, 10, 5, 10 + i)).toISOString());
     const issue = (id: string, title: string, culprit: string, series: number[], envs: [string, number][], regressed = false) => ({
       id, app_id: "11111111-1111-4111-8111-111111111111", app: "storefront", app_name: "storefront", source: "exception", title, culprit,
@@ -3826,14 +3834,18 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       status: responseServerCaused === "rejected" ? "ignored" : "unresolved",
     };
     const wantedSource = url.searchParams.get("source") ?? "";
+    const seeded = issuesSeed.issues?.map((i) => ({ ...issue("0a1b2c3d-0000-4000-8000-000000000001", "KeyError: order not found", "/app/orders.py:load", [0, 2, 5, 1, 0, 4], [["production", 12]]), ...i }));
     const issues = [
       ...(wantedSource === "response" || issueMatch[1] ? [responseIssue] : []),
-      ...(wantedSource === "response" ? [] : [issue("0a1b2c3d-0000-4000-8000-000000000001", "KeyError: order not found", "/app/orders.py:load", [0, 2, 5, 1, 0, 4], [["production", 9], ["staging", 3]]),
+      ...(wantedSource === "response" ? [] : seeded ?? [issue("0a1b2c3d-0000-4000-8000-000000000001", "KeyError: order not found", "/app/orders.py:load", [0, 2, 5, 1, 0, 4], [["production", 9], ["staging", 3]]),
       issue("0a1b2c3d-0000-4000-8000-000000000002", "ValueError: bad qty", "/app/cart.py:add", [1, 0, 0, 0, 0, 0], [["production", 1]], true)]),
     ].map((i) => triaged(i));
     if (!issueMatch[1]) {
       const wanted = url.searchParams.get("status") ?? "";
-      const shown = issues.filter((i) => (wanted ? i.status === wanted : i.status !== "ignored"));
+      const [app, env] = [url.searchParams.get("app"), url.searchParams.get("env")];
+      const shown = issues.filter(
+        (i) => (wanted ? i.status === wanted : i.status !== "ignored") && (!app || i.app_id === app) && (!env || (i.environments as { name: string }[]).some((e) => e.name === env)),
+      );
       return send(res, 200, { range: "7d", from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, issues: shown });
     }
     const found = issues.find((i) => i.id === issueMatch[1]);
@@ -3843,7 +3855,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       stack_trace: 'Traceback (most recent call last):\n  File "/app/orders.py", line 42, in load\n    raise KeyError(order_id)',
       request: { method: "GET", path: "/orders/{id}", status_code: 500, consumer_id: "alice" },
     });
-    return send(res, 200, { ...found, current_release: "v2.41.1", current_release_id: FAKE_RELEASES["v2.41.1"], release_ordering: "time", links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
+    return send(res, 200, { ...found, current_release: "v2.41.1", current_release_id: FAKE_RELEASES["v2.41.1"], release_ordering: "time", links: externalLinks.get(`issue:${found.id}`) ?? [], incidents: issueIncidents(found.id), from: buckets[0], to: buckets[5], bucket_seconds: 3600, buckets, samples: issuesSeed.samples?.map((s) => ({ ...sample("KeyError: order 7 not found", "production"), ...s })) ?? [sample("KeyError: order 7 not found", "production"), sample("KeyError: order 9 not found", "staging")] });
   }
   const issueLinksMatch = /^\/api\/v1\/projects\/shop\/issues\/([^/]+)\/links(?:\/([^/]+))?$/.exec(path);
   if (issueLinksMatch) {
@@ -4084,8 +4096,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const body = await readBody(req);
     sections = Object.fromEntries(SECTION_NAMES.map((name) => [name, body[name] === true])) as typeof sections;
     issueTriage.clear();
+    issuesSeed = {};
     responseServerCaused = "suggested";
     externalLinks.clear();
+    return send(res, 204);
+  }
+  if (req.method === "POST" && path === "/__fake/issues") {
+    issuesSeed = await readBody(req);
     return send(res, 204);
   }
   if (req.method === "POST" && path === "/__fake/query-down") {
@@ -5645,6 +5662,7 @@ interface FakeEnvironment {
   is_production: boolean;
   color: string | null;
   hidden_at: string | null;
+  incident_notifications: boolean;
   source: "sdk" | "dashboard";
   first_seen_at: string | null;
   last_seen_at: string | null;
@@ -5657,7 +5675,7 @@ interface FakeEnvironment {
 /** An environment someone just added: no data, nothing refers to it. */
 function newEnvironment(name: string, fields: Partial<FakeEnvironment> = {}): FakeEnvironment {
   return {
-    name, is_production: false, color: null, hidden_at: null, source: "dashboard", first_seen_at: null, last_seen_at: null,
+    name, is_production: false, color: null, hidden_at: null, incident_notifications: false, source: "dashboard", first_seen_at: null, last_seen_at: null,
     created_at: new Date().toISOString(), has_data: false, api_keys: 0, health_checks: 0, ...fields,
   };
 }
@@ -5918,11 +5936,13 @@ async function projectSettings(req: IncomingMessage, res: ServerResponse, path: 
     const bad =
       (b.is_production !== undefined && typeof b.is_production !== "boolean") ||
       (b.hidden !== undefined && typeof b.hidden !== "boolean") ||
+      (b.incident_notifications !== undefined && typeof b.incident_notifications !== "boolean") ||
       (b.color !== undefined && b.color !== "none" && !ENV_COLORS.has(String(b.color))) ||
       (b.position !== undefined && !(Number.isInteger(b.position) && (b.position as number) >= 0));
     if (bad) return problem(res, 422, "invalid_request"), true;
     const env = envs[at];
     if (typeof b.is_production === "boolean") env.is_production = b.is_production;
+    if (typeof b.incident_notifications === "boolean") env.incident_notifications = b.incident_notifications;
     if (b.color !== undefined) env.color = b.color === "none" ? null : String(b.color);
     if (typeof b.hidden === "boolean" && b.hidden !== (env.hidden_at !== null)) env.hidden_at = b.hidden ? new Date().toISOString() : null;
     if (typeof b.position === "number") {

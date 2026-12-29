@@ -1,6 +1,6 @@
 ---
 title: "Masking"
-description: "Built-in masking defaults, your own patterns, body and log-record callbacks, captured content types, and the server-side policy with its tester."
+description: "Built-in masking defaults, your own patterns, body and log-record callbacks, captured content types, and the server-side policy."
 ---
 
 Masking replaces sensitive **values** in captured request data with `[redacted]` (or a whole body with `[masked]`) while keeping the **names** visible, so the request log still shows what was sent. It runs in four layers inside the SDK, before a record is queued, and once more on the ingest edge before it is stored:
@@ -354,7 +354,7 @@ When a request raises or returns a 5xx, the SDK sends an `ERROR` log record with
 
 The ingest edge masks every request and log record again before writing it to ClickHouse, whichever SDK or client sent it. It applies the built-in defaults above, plus the project's policy, plus the record's app's policy, so a pattern added here catches what an SDK config missed without a redeploy.
 
-Set it in the project under **Settings → Privacy**, or with the API (signed-in session; project admins and editors):
+Set it in the project under **Settings → Security & Privacy**, or with the API (signed-in session; project admins and editors):
 
 ```http
 PUT /api/v1/projects/{slug}/privacy-policy
@@ -382,9 +382,9 @@ The edge differs from the SDKs in three ways:
 | `text/*` bodies and non-JSON text | Left as is | `key=value` and `key: value` pairs masked, as in log messages |
 | Log records | Python only (built-ins plus `mask_log_record`) | Always, with the policy's patterns too |
 
-### Tester
+### Example
 
-**Settings → Privacy → Test a request** shows what a sample URL, header block and body become with the patterns on screen, unsaved ones included. It runs in your browser with the same rules as the edge and sends nothing. The default sample, with the built-ins plus a policy of `mask_query_params: ["^session_id$"]`, `mask_headers: ["^x-tenant-"]` and `mask_body_fields: ["^email$"]`, comes out as (from `apps/ui/src/lib/privacy-policy.test.ts`):
+What the edge stores, with the built-ins plus a policy of `mask_query_params: ["^session_id$"]`, `mask_headers: ["^x-tenant-"]` and `mask_body_fields: ["^email$"]`, for a sample request:
 
 | Field | Sample | Stored |
 |---|---|---|
@@ -392,8 +392,6 @@ The edge differs from the SDKs in three ways:
 | Headers | `Authorization: Bearer eyJhbGciOiJIUzI1NiJ9` | `Authorization: [redacted]` |
 | Headers | `X-Tenant-Id: acme` | `X-Tenant-Id: [redacted]` |
 | Body | `"email": "ada@example.com"`, `"card_number": "4242424242424242"`, `"cvc": 123`, `"sku": "A-1"` | `"email": "[redacted]"`, `"card_number": "[redacted]"`, `"cvc": "[redacted]"`, `"sku": "A-1"` (formatting kept) |
-
-Headers can be pasted one `Name: value` per line or as a JSON object; the body as JSON, form-encoded or plain text.
 
 <Note>
 Masking applies to records captured from then on. It does not rewrite what is already stored; that ages out with [retention](/getting-started/data-privacy#retention). Configure it before pointing production traffic at apiLens.

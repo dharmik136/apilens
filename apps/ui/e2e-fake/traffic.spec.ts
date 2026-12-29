@@ -82,7 +82,7 @@ async function signIn(page: Page, next = PAGE) {
 }
 
 /** The totals over the chart: requests, error share, p95 and consumers. */
-const totals = (page: Page) => page.locator(".exc-legend__sum");
+const totals = (page: Page) => page.locator(".tr-totals__line");
 const plot = (page: Page) => page.getByRole("group", { name: /^Requests over time: / });
 const endpointsTable = (page: Page) => page.getByRole("table", { name: "Endpoints" });
 /** The endpoints with traffic; routes declared without any have a group of their own. */
@@ -542,6 +542,79 @@ test("says so when the query API cannot answer, with a way to try again", async 
   await queryDown(false);
   await alert.getByRole("link", { name: "Try again" }).click();
   await expect(endpointsTable(page).locator("tbody tr")).toHaveCount(2);
+});
+
+// Compared with the previous period -----------------------------------------------------------------
+
+const PREVIOUS = { ...SUMMARY, requests: 10_000, server_errors: 20, p95_ms: 500 };
+const COMPARED = {
+  "": { summary: { ...SUMMARY, previous: PREVIOUS }, points: POINTS, endpoints: ENDPOINTS },
+  production: { ...PRODUCTION, summary: { ...PRODUCTION.summary, previous: { ...PREVIOUS, requests: 12_000, server_errors: 60, p95_ms: 194 } } },
+};
+const changes = (page: Page) => totals(page).locator(".tr-change");
+/** What a screen reader gets for each change. */
+const spoken = (page: Page) => totals(page).locator(".tr-change + .tr-vh");
+
+test("compares requests, errors and p95 with the previous period, under the page's filters", async ({ page }) => {
+  await seed(COMPARED);
+  await signIn(page);
+  await expect(changes(page)).toHaveText(["▲ 24.0%", "▲ 0.3 pts worse", "▼ 17.5% better"]);
+  await expect(spoken(page)).toHaveText(["up 24.0%", "up 0.3 percentage points, worse", "down 17.5%, better"]);
+  for (const c of await changes(page).all()) await expect(c).toHaveAttribute("aria-hidden", "true");
+  await expect(totals(page)).toContainText("vs previous 24 hours");
+
+  // The environment's own previous period, and the range's name.
+  await signIn(page, `${PAGE}?env=production&range=7d`);
+  await expect(changes(page)).toHaveText(["▼ 25.0%", "▼ 0.4 pts better", "▲ 100.0% worse"]);
+  await expect(totals(page)).toContainText("vs previous 7 days");
+});
+
+test("follows a refresh, and shows no change without earlier data", async ({ page }) => {
+  await seed(COMPARED);
+  await signIn(page);
+  await drawn(page);
+  const refresh = page.getByRole("toolbar", { name: "Traffic actions" }).getByRole("button", { name: "Refresh", exact: true });
+  await expect(changes(page)).toHaveCount(3);
+
+  // Equal numbers, no errors before, and no response times before.
+  await seed({ "": { ...COMPARED[""], summary: { ...SUMMARY, previous: { ...SUMMARY, server_errors: 0, p95_ms: 0 } } } });
+  await refresh.click();
+  await expect(changes(page)).toHaveText(["no change", "▲ 0.5 pts worse"]);
+
+  await seed();
+  await refresh.click();
+  await expect(changes(page)).toHaveCount(0);
+  await expect(totals(page)).toHaveText(/^12,400 requests · 0\.5% errors · 413 ms p95/);
+  await expect(totals(page)).not.toContainText("previous");
+});
+
+test("the changes fit beside the legend or above the chart, in both themes", async ({ page }) => {
+  test.slow(); // ten sizes and themes, each checked with axe
+  await seed({ ...COMPARED, "": { ...COMPARED[""], summary: { ...SUMMARY, requests: 1_234_567, server_errors: 152_345, p95_ms: 12_340, previous: { ...PREVIOUS, requests: 1000, server_errors: 1, p95_ms: 5000 } } } });
+  await seedConsumers({ consumers: 12_345, new: 1, returning: 1 });
+  await signIn(page);
+  for (const theme of ["light", "dark"] as const) {
+    await page.evaluate((t) => localStorage.setItem("theme", t), theme);
+    await page.emulateMedia({ colorScheme: theme });
+    for (const width of [1600, 1280, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(allEnvs(PAGE));
+      await drawn(page);
+      await expect(changes(page)).toHaveText(["▲ >999%", "▲ 12.2 pts worse", "▲ 146.8% worse"]);
+      for (const part of await totals(page).locator(".tr-totals__part").all()) await expect(part).toBeInViewport({ ratio: 1 });
+      expect(await tooWide(page), `${theme} ${width}`).toEqual(FITS);
+      // No number lies over a level of the legend.
+      const overlap = await page.locator(".tr-over").evaluate((over) => {
+        const boxes = (sel: string) => [...over.querySelectorAll(sel)].map((el) => el.getBoundingClientRect());
+        return boxes(".tr-totals__part").some((a) => boxes(".exc-legend__item").some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
+      });
+      expect(overlap, `${theme} ${width}`).toBe(false);
+      const a11y = await new AxeBuilder({ page }).include(".tr-over").analyze();
+      expect(a11y.violations).toEqual([]);
+      // CI keeps `endpoint-*.png` as the screens artifact.
+      if (width !== 320) await page.screenshot({ path: test.info().outputPath(`endpoint-traffic-change-${theme}-${width}.png`) });
+    }
+  }
 });
 
 // Phones -------------------------------------------------------------------------------------------

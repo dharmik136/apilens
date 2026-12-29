@@ -812,7 +812,7 @@ jobs:
           path: apps/ui/test-results/
           retention-days: 7
           if-no-files-found: ignore
-      # Written by e2e-fake/alerts-screens.spec.ts and endpoint.spec.ts, on whichever shard runs them.
+      # Written by e2e-fake/alerts-screens.spec.ts, endpoint.spec.ts and issues.spec.ts, on whichever shard runs them.
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -821,6 +821,7 @@ jobs:
           path: |
             apps/ui/test-results/**/alerts-*.png
             apps/ui/test-results/**/endpoint-*.png
+            apps/ui/test-results/**/errors-*.png
           retention-days: 7
           if-no-files-found: ignore
 

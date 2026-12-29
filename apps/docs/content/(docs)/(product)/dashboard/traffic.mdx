@@ -11,10 +11,10 @@ Traffic is laid out like [Explore](/dashboard/explore): the same header, chart, 
 
 The chart shows requests over time, stacked by level: **Success** (2xx and 3xx), **Warning** (4xx) and **Error** (5xx). The legend on the left gives each level's count. Click a level to filter to it.
 
-The line centred over the bars sums up the range and filters you picked:
+The line over the bars sums up the range and filters you picked:
 
 ```text
-1,003 requests · 1.5% errors · p95 132 ms · 6 consumers · last 7 days
+1,003 requests ▲ 20.0% · 1.5% errors ▲ 0.4 pts worse · 132 ms p95 ▼ 12.0% better · 6 consumers · vs previous 7 days
 ```
 
 | Part | Meaning |
@@ -27,6 +27,17 @@ The line centred over the bars sums up the range and filters you picked:
 4xx and 5xx are kept apart on purpose. A 4xx means a caller sent a bad request; a 5xx means your API failed. The 4xx count is in the legend (**Warning**) and in the table.
 
 Drag across the chart, or click a bar, to pick a time window. The page then filters to that window.
+
+### Compared with the previous period
+
+Requests, errors and p95 each show how they changed against the period of the same length just before the range, with the same filters. For the last 24 hours that is the 24 hours before them; for a custom window, the window before it.
+
+- **Requests** and **p95** change in percent. **Errors** change in percentage points (**pts**): from 1.1% to 1.5% is 0.4 pts.
+- A rise in errors or p95 is marked **worse**, a fall **better**. More or fewer requests is neither.
+- **no change** means both periods show the same number.
+- When the period before had no requests, no change is shown. p95 has none when either period has no response times.
+
+A project that started sending requests partway through the previous period is compared with that part only, so its first rises look large.
 
 ## The header
 

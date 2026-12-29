@@ -8,6 +8,7 @@ import { type SummaryPart, errorShare } from "./explore-timeline";
 import type { EndpointTraffic, NamedApp, QueryRange, TrafficPoint, TrafficSummary } from "./identity";
 import { envParam } from "./scope-defaults";
 import { projectHref } from "./routes";
+import type { Change, TrafficChanges } from "./traffic-compare";
 import { type MetricCond, metricParam, parseMetricParams } from "./traffic-metrics";
 
 export const TRAFFIC_RANGES: readonly QueryRange[] = ["1h", "6h", "24h", "7d"];
@@ -512,15 +513,18 @@ export function rangeWords(q: Pick<TrafficState, "range" | "from" | "to">): stri
   return q.from && q.to ? "selected window" : `last ${RANGE_LABEL[q.range]}`;
 }
 
+/** One number of the totals line, with its change against the previous period when there is one. */
+export type TotalsPart = SummaryPart & { change?: Change | null };
+
 /**
- * The totals line over Traffic's bars, Explore's (StatusChart `summary`): requests, the error
- * share (5xx, as Explore), p95 and the consumers when known, then the range.
- * `1,003 requests · 1.5% errors · p95 132 ms · 6 consumers · last 7 days`.
+ * The totals line over Traffic's bars (TrafficTotals), worded as Explore's: requests, the error
+ * share (5xx, as Explore), p95 and the consumers when known.
+ * `1,003 requests · 1.5% errors · 132 ms p95 · 6 consumers`.
  */
-export function trafficTotals(s: Pick<TrafficSummary, "requests" | "client_errors" | "server_errors" | "p95_ms">, consumers: number | null): SummaryPart[] {
-  const parts: SummaryPart[] = [{ n: formatCount(s.requests), word: s.requests === 1 ? "request" : "requests" }];
+export function trafficTotals(s: Pick<TrafficSummary, "requests" | "client_errors" | "server_errors" | "p95_ms">, consumers: number | null, changes: TrafficChanges | null = null): TotalsPart[] {
+  const parts: TotalsPart[] = [{ n: formatCount(s.requests), word: s.requests === 1 ? "request" : "requests", change: changes?.requests }];
   // "errors" as Explore counts them (exploreSummary): the 5xx share; 4xx stay in the legend.
-  if (s.requests > 0) parts.push({ n: errorShare(s.server_errors / s.requests), word: "errors" }, { n: formatLatency(s.p95_ms), word: "p95" });
+  if (s.requests > 0) parts.push({ n: errorShare(s.server_errors / s.requests), word: "errors", change: changes?.errors }, { n: formatLatency(s.p95_ms), word: "p95", change: changes?.p95 });
   if (consumers !== null) parts.push({ n: formatCount(consumers), word: consumers === 1 ? "consumer" : "consumers" });
   // No time window: the Time range pill already says it, as on Explore's chart.
   return parts;

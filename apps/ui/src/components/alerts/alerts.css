@@ -16,7 +16,7 @@
 
 /* The "nobody is notified" banner between the header and the Open bar (#978). */
 .al > .pagehead + .al-nobody { margin-bottom: var(--space-6); }
-.st-note + .al-card, .al-card + .st-note { margin-top: var(--card-gap); }
+.ps-note + .al-card, .al-card + .ps-note { margin-top: var(--card-gap); }
 
 .al-card { border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-1); }
 .al-table { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--ink); }

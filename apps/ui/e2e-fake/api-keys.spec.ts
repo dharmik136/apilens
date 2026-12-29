@@ -18,17 +18,22 @@ async function signIn(page: Page, opts: { capabilities?: string[]; apiKeys?: Rec
   await page.waitForURL((url) => url.pathname === KEYS);
 }
 
-const card = (page: Page) => page.getByRole("region", { name: "API keys" });
-const rows = (page: Page) => card(page).locator("tbody tr.pk-row");
+const card = (page: Page) => page.locator("main");
+const rows = (page: Page) => card(page).locator("tbody tr");
+/** A row's cell: the key itself, what it can do, its last use, when it expires. */
+const cell = (row: Locator, name: "Key" | "Can" | "Last used" | "Expires") => row.locator("th, td").nth(["Key", "Can", "Last used", "Expires"].indexOf(name));
+/** "Create key" at the top of the page; an empty list repeats it. */
+const createKey = (page: Page) => card(page).getByRole("button", { name: "Create key" }).first();
+const status = (page: Page) => card(page).locator(".st-status");
 /** The "…" button of a row. */
 const actions = (row: Locator) => row.getByRole("button", { name: /^Actions for/ });
 const dialog = (page: Page) => page.getByRole("dialog");
-const inactive = (page: Page) => card(page).getByRole("checkbox", { name: /Show inactive/ });
-const stateFilter = (page: Page) => card(page).getByRole("combobox", { name: "State" });
+/** The two lists: Active (every key that still works) and Revoked (revoked or expired), with their counts. */
+const lists = (page: Page) => card(page).getByRole("radiogroup", { name: "Which keys" }).getByRole("radio");
 
 const HOUR = 3_600_000;
 const iso = (offsetHours: number) => new Date(Date.now() + offsetHours * HOUR).toISOString();
-/** `14 Nov`, as the State column names the end of a rotation. */
+/** `14 Nov`, as a key's label names the end of a rotation. */
 const dayMonth = (at: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(Date.parse(at));
 
 const SEEDED = [
@@ -58,66 +63,58 @@ function stateKeys() {
   ];
 }
 
-test("lists keys with what they can do, creator, last use, expiry and state; inactive keys are behind a toggle", async ({ page }) => {
+test("lists keys with what they can do, last use, expiry and state; revoked and expired keys are a list of their own", async ({ page }) => {
   const seeded = stateKeys();
   await signIn(page, { apiKeys: seeded });
-  await expect(card(page).getByRole("columnheader")).toHaveText(["Name", "Key", "Can", "Created", "Last used", "Expires", "State", "Actions"]);
+  await expect(card(page).getByRole("columnheader")).toHaveText(["Key", "Can", "Last used", "Expires", "Actions"]);
 
-  // Expired and revoked keys are hidden until "Show inactive" is on.
-  await expect(inactive(page)).not.toBeChecked();
-  await expect(inactive(page)).toHaveAccessibleName("Show inactive (2)");
+  await expect(lists(page)).toHaveText(["Active · 3", "Revoked · 2"]);
+  await expect(lists(page).first()).toBeChecked();
   await expect(rows(page)).toHaveCount(3);
-  await expect(rows(page).nth(0).getByRole("cell")).toHaveText([
-    "Production backend",
-    "apl_live_Hk27sQe…",
-    "Ingest and create appsAll apps · Only production",
-    /by Ada Admin$/,
-    "6 minutes agoapilenss 0.5.0",
-    "Never",
-    "Active",
-    "",
-  ]);
-  // Last use: relative time, the SDK and version, the exact time on hover.
-  await expect(rows(page).nth(0).locator("td[data-label='Last used'] time")).toHaveAttribute("title", /UTC$/);
-  await expect(rows(page).nth(1).getByRole("cell").nth(6)).toHaveText(`Rotating until ${dayMonth(seeded[1].expires_at as string)}`);
-  await expect(rows(page).nth(1).getByRole("cell").nth(4)).toHaveText("3 hours agoapilenss 0.4.2");
-  await expect(rows(page).nth(2).getByRole("cell").nth(2)).toHaveText("Ingest and readAll apps · All environments");
-  await expect(rows(page).nth(2).getByRole("cell").nth(3)).toHaveText("Aug 20, 2026by Priya Patel");
-  await expect(rows(page).nth(2).getByRole("cell").nth(4)).toHaveText("Never");
-  await expect(rows(page).nth(2).getByRole("cell").nth(6)).toHaveText("Expires in 5 days");
+  const [fresh, old, expiring] = [0, 1, 2].map((i) => rows(page).nth(i));
+  await expect(cell(fresh, "Key").locator(".ak-name")).toHaveText("Production backend");
+  await expect(cell(fresh, "Key").locator("code")).toHaveText("apl_live_Hk27sQe…");
+  await expect(cell(fresh, "Can").locator(".ah-badge")).toHaveText(["Ingest", "Create apps"]);
+  await expect(cell(fresh, "Can")).toContainText("All apps · Only production");
+  await expect(cell(fresh, "Expires")).toHaveText("Never");
+  // Last use: relative time; the exact time, the SDK and its version on hover.
+  await expect(cell(fresh, "Last used")).toHaveText("6 minutes ago");
+  await expect(cell(fresh, "Last used").locator("time")).toHaveAttribute("title", / UTC · apilenss 0\.5\.0$/);
 
-  await inactive(page).check();
+  await expect(cell(old, "Key").locator(".ah-badge")).toHaveText(`Rotating until ${dayMonth(seeded[1].expires_at as string)}`);
+  await expect(cell(old, "Last used")).toHaveText("3 hours ago");
+  await expect(cell(old, "Last used").locator("time")).toHaveAttribute("title", / · apilenss 0\.4\.2$/);
+  await expect(cell(old, "Expires")).toHaveText(/^in 2[12] hours$/);
+  // Not limited to apps or environments: nothing under the labels.
+  await expect(cell(expiring, "Can")).toHaveText("IngestRead");
+  await expect(cell(expiring, "Last used")).toHaveText("Never");
+  await expect(cell(expiring, "Key").locator(".ah-badge")).toHaveText("Expires in 5 days");
+  await expect(cell(expiring, "Expires")).toHaveText("in 5 days");
+
+  await lists(page).nth(1).click();
   await page.waitForURL((url) => url.searchParams.get("inactive") === "1");
-  await expect(rows(page)).toHaveCount(5);
-  await expect(rows(page).nth(3).getByRole("cell").nth(5)).toHaveText("Jul 31, 2026");
-  await expect(rows(page).nth(3).getByRole("cell").nth(6)).toHaveText("Expired");
-  await actions(rows(page).nth(3)).click();
+  await expect(lists(page).nth(1)).toBeChecked();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(card(page).getByRole("columnheader").nth(3)).toHaveText("Stopped");
+  await expect(cell(rows(page).nth(0), "Expires")).toHaveText("Expired Jul 31, 2026");
+  await actions(rows(page).nth(0)).click();
   await expect(page.getByRole("menuitem")).toHaveText(["Revoke"]);
   await page.keyboard.press("Escape");
   // A revoked key cannot be revoked again.
-  await expect(rows(page).nth(4).getByRole("cell")).toHaveText(["Old analytics export", "apl_live_k3Vn7Ws…", "Read", "Jun 1, 2026", "Never", "Never", "Revoked", ""]);
+  await expect(cell(rows(page).nth(1), "Key")).toContainText("apl_live_k3Vn7Ws…");
+  await expect(cell(rows(page).nth(1), "Can")).toHaveText("Read");
+  await expect(cell(rows(page).nth(1), "Expires")).toHaveText("Revoked Aug 15, 2026");
+  await expect(rows(page).nth(1).getByRole("button")).toHaveCount(0);
 
-  // Filter by state, in the URL.
-  await stateFilter(page).selectOption("rotating");
-  await page.waitForURL((url) => url.searchParams.get("state") === "rotating");
-  await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page).first()).toContainText("apl_live_Q2x9aZ1…");
-  await stateFilter(page).selectOption("revoked");
-  await page.waitForURL((url) => url.searchParams.get("state") === "revoked");
-  await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page).first()).toContainText("Old analytics export");
+  // The list is in the URL; links saved with the old State filter still open the right one.
   await page.reload();
-  await expect(rows(page)).toHaveCount(1);
-  await expect(stateFilter(page)).toHaveValue("revoked");
-
-  // Hiding inactive keys drops a filter that only matches them.
-  await inactive(page).uncheck();
+  await expect(lists(page).nth(1)).toBeChecked();
+  await expect(rows(page)).toHaveCount(2);
+  await page.goto(`${KEYS}?state=revoked`);
+  await expect(rows(page)).toHaveCount(2);
+  await lists(page).first().click();
   await page.waitForURL((url) => !url.searchParams.has("state") && !url.searchParams.has("inactive"));
   await expect(rows(page)).toHaveCount(3);
-  await expect(stateFilter(page).locator("option")).toHaveText(["All states", "Active", "Expiring soon", "Rotating"]);
-  await stateFilter(page).selectOption("expiring");
-  await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page).first()).toContainText("Staging worker");
 });
 
 test("creates a key and shows it once with copy", async ({ page, context }) => {
@@ -125,10 +122,10 @@ test("creates a key and shows it once with copy", async ({ page, context }) => {
   await signIn(page);
 
   // The empty state points to SDK setup.
-  await expect(card(page).getByRole("heading", { name: "No API keys yet" })).toBeVisible();
+  await expect(card(page).getByText("No keys yet")).toBeVisible();
   await expect(card(page).getByRole("link", { name: "Set up the SDK" })).toHaveAttribute("href", "/project/shop/settings/sdk");
-  await card(page).getByRole("button", { name: "Create API key" }).click();
-  await expect(dialog(page).getByRole("heading", { name: "Create API key" })).toBeVisible();
+  await createKey(page).click();
+  await expect(dialog(page).getByRole("heading", { name: "Create a key" })).toBeVisible();
   const name = dialog(page).getByRole("textbox", { name: /Name/ });
   await expect(name).toBeFocused();
 
@@ -146,8 +143,7 @@ test("creates a key and shows it once with copy", async ({ page, context }) => {
 
   // The one-time reveal: Escape does not dismiss it; Copy puts the full key on the clipboard.
   await expect(dialog(page).getByRole("heading", { name: "Copy your new key" })).toBeVisible();
-  const field = dialog(page).getByRole("textbox", { name: "API key" });
-  const raw = await field.inputValue();
+  const raw = await dialog(page).getByRole("textbox", { name: /^Production backend/ }).inputValue();
   expect(raw).toMatch(/^apl_live_[A-Za-z0-9_-]{20,}$/);
   await expect(dialog(page)).toContainText("Ingest, Read · Can create apps · expires");
   // The environment to copy has this install's ingest URL (APILENS_PUBLIC_INGEST_URL in
@@ -164,11 +160,11 @@ test("creates a key and shows it once with copy", async ({ page, context }) => {
   await expect(dialog(page)).toHaveCount(0);
 
   // Listed by prefix only, and never shown again: not on the page, in the DOM or after a reload.
-  await expect(card(page).getByRole("status")).toHaveText("Created Production backend.");
+  await expect(status(page)).toHaveText("Created Production backend.");
   await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page).first().getByRole("cell").nth(1)).toHaveText(`${raw.slice(0, 16)}…`);
-  await expect(rows(page).first().getByRole("cell").nth(2)).toHaveText("Ingest, create apps and readAll apps · All environments");
-  await expect(rows(page).first().getByRole("cell").nth(6)).toHaveText("Active");
+  await expect(cell(rows(page).first(), "Key").locator("code")).toHaveText(`${raw.slice(0, 16)}…`);
+  await expect(cell(rows(page).first(), "Can")).toHaveText("IngestCreate appsRead");
+  await expect(lists(page).first()).toHaveText("Active · 1");
   await expect(page.getByText(raw)).toHaveCount(0);
   expect(await page.content()).not.toContain(raw);
   await page.reload();
@@ -179,11 +175,11 @@ test("creates a key and shows it once with copy", async ({ page, context }) => {
 
 test("cancelling the dialog creates nothing", async ({ page }) => {
   await signIn(page, { apiKeys: SEEDED.slice(0, 1) });
-  await card(page).getByRole("button", { name: "Create API key" }).click();
+  await createKey(page).click();
   await dialog(page).getByRole("textbox", { name: /Name/ }).fill("Throwaway");
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
-  await card(page).getByRole("button", { name: "Create API key" }).click();
+  await createKey(page).click();
   await expect(dialog(page).getByRole("textbox", { name: /Name/ })).toHaveValue("");
   await dialog(page).getByRole("button", { name: "Cancel" }).click();
   await expect(rows(page)).toHaveCount(1);
@@ -214,22 +210,23 @@ test("revokes a key after typing its name in the shared dialog", async ({ page }
   await typed.fill("Analytics script");
   await action.click();
   await expect(confirm).toHaveCount(0);
-  await expect(card(page).getByRole("status")).toHaveText("Revoked Analytics script. Requests using it are rejected from now on.");
-  // Revoked keys are inactive: hidden until "Show inactive" is on.
+  await expect(status(page)).toHaveText("Revoked Analytics script. Requests using it are rejected from now on.");
+  // It moves to the Revoked list.
   await expect(rows(page)).toHaveCount(1);
-  await expect(inactive(page)).toHaveAccessibleName("Show inactive (1)");
+  await expect(rows(page).first()).toContainText("Production backend");
+  await expect(lists(page)).toHaveText(["Active · 1", "Revoked · 1"]);
   await page.reload();
-  await inactive(page).check();
-  await expect(rows(page)).toHaveCount(2);
-  await expect(rows(page).nth(1).getByRole("cell").nth(6)).toHaveText("Revoked");
-  await expect(rows(page).nth(1).getByRole("button", { name: /Revoke/ })).toHaveCount(0);
-  await expect(rows(page).nth(0).getByRole("cell").nth(6)).toHaveText("Active");
+  await lists(page).nth(1).click();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first()).toContainText("Analytics script");
+  await expect(cell(rows(page).first(), "Expires")).toHaveText(/^Revoked /);
+  await expect(rows(page).first().getByRole("button")).toHaveCount(0);
 });
 
 test("without api_keys.create/revoke the list is read-only and says why", async ({ page }) => {
   await signIn(page, { capabilities: ["project.read"], apiKeys: SEEDED.slice(0, 1) });
   await expect(rows(page)).toHaveCount(1);
-  await expect(card(page).getByRole("button", { name: "Create API key" })).toHaveCount(0);
+  await expect(card(page).getByRole("button", { name: "Create key" })).toHaveCount(0);
   await expect(rows(page).first().getByRole("button")).toHaveCount(0);
   await expect(card(page)).toContainText("You can see this project’s keys but not change them.");
 });
@@ -237,7 +234,7 @@ test("without api_keys.create/revoke the list is read-only and says why", async 
 test("limits a key to apps, which turns off creating apps, and back", async ({ page }) => {
   await signIn(page, { apiKeys: SEEDED.slice(0, 1) });
   await actions(rows(page).first()).click();
-  await page.getByRole("menuitem", { name: "Edit access" }).click();
+  await page.getByRole("menuitem", { name: "Limit to apps" }).click();
   const create = dialog(page).getByRole("checkbox", { name: /Can create apps/ });
   await expect(create).toBeChecked();
   await dialog(page).getByRole("radio", { name: /Limit to apps/ }).check();
@@ -248,21 +245,21 @@ test("limits a key to apps, which turns off creating apps, and back", async ({ p
   await dialog(page).getByRole("checkbox", { name: /Shop/ }).check();
   await dialog(page).getByRole("button", { name: "Save access" }).click();
   await expect(dialog(page)).toHaveCount(0);
-  await expect(rows(page).first().getByRole("cell").nth(2)).toHaveText("IngestOnly Shop · All environments");
+  await expect(cell(rows(page).first(), "Can")).toHaveText("IngestOnly Shop · All environments");
 
   await actions(rows(page).first()).click();
-  await page.getByRole("menuitem", { name: "Edit access" }).click();
+  await page.getByRole("menuitem", { name: "Limit to apps" }).click();
   await dialog(page).getByRole("radio", { name: /All apps/ }).check();
   await expect(create).toBeEnabled();
   await dialog(page).getByRole("button", { name: "Save access" }).click();
-  await expect(rows(page).first().getByRole("cell").nth(2)).toHaveText("Ingest and create appsAll apps · All environments");
+  await expect(cell(rows(page).first(), "Can")).toHaveText("IngestCreate apps");
 });
 
 // Rotation (#811): each overlap, then the new key is revealed once and never again.
 for (const overlap of [
-  { label: "Stop now", hint: "The old key stops working as soon as you rotate." },
-  { label: "24 hours", hint: /^The old key keeps working until .+ UTC\.$/ },
-  { label: "7 days", hint: /^The old key keeps working until .+ UTC\.$/ },
+  { label: "Stop now", hint: /The old key stops working as soon as you rotate\.$/ },
+  { label: "24 hours", hint: /The old key keeps working until .+ UTC\.$/ },
+  { label: "7 days", hint: /The old key keeps working until .+ UTC\.$/ },
 ]) {
   test(`rotates a key with "${overlap.label}"; the new key is shown once and gone after reload`, async ({ page }) => {
     await signIn(page, { apiKeys: SEEDED.slice(0, 1) });
@@ -270,10 +267,10 @@ for (const overlap of [
     await opener.click();
     await page.getByRole("menuitem", { name: "Rotate" }).click();
     const rotate = page.getByRole("dialog", { name: "Rotate Production backend?" });
-    await expect(rotate).toContainText("A new key with the same access replaces apl_live_Q2x9aZ1…");
+    await expect(rotate).toContainText("A new key is created. The old one keeps working for the overlap you pick, then stops.");
     await expect(rotate.getByRole("button", { name: "Cancel" })).toBeFocused();
     // 24 hours is the default; Escape cancels and focus goes back to Rotate.
-    await expect(rotate.getByRole("radio", { name: /24 hours/ })).toBeChecked();
+    await expect(rotate.getByRole("radio", { name: "24 hours" })).toBeChecked();
     await page.keyboard.press("Escape");
     await expect(rotate).toHaveCount(0);
     await expect(opener).toBeFocused();
@@ -281,13 +278,14 @@ for (const overlap of [
 
     await opener.click();
     await page.getByRole("menuitem", { name: "Rotate" }).click();
-    await rotate.getByRole("radio", { name: new RegExp(overlap.label) }).check();
-    await expect(rotate.getByRole("group", { name: "How long the old key keeps working" })).toHaveAccessibleDescription(overlap.hint);
-    await rotate.getByRole("button", { name: "Rotate key" }).click();
+    await rotate.getByRole("radiogroup", { name: "Old key keeps working for" }).getByRole("radio", { name: overlap.label }).click();
+    await expect(rotate.getByRole("radio", { name: overlap.label })).toBeChecked();
+    await expect(rotate.locator("[aria-live=polite]")).toHaveText(overlap.hint);
+    await rotate.getByRole("button", { name: "Rotate" }).click();
 
     // The reveal: Escape does not dismiss it and Done waits for "I have stored this key".
     await expect(dialog(page).getByRole("heading", { name: "Copy your new key" })).toBeVisible();
-    const raw = await dialog(page).getByRole("textbox", { name: "API key" }).inputValue();
+    const raw = await dialog(page).getByRole("textbox", { name: /^Production backend/ }).inputValue();
     expect(raw).toMatch(/^apl_live_[A-Za-z0-9_-]{20,}$/);
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toBeVisible();
@@ -298,28 +296,28 @@ for (const overlap of [
     await expect(dialog(page)).toHaveCount(0);
 
     const fresh = rows(page).first();
-    await expect(fresh.getByRole("cell").nth(1)).toHaveText(`${raw.slice(0, 16)}…`);
-    await expect(fresh.getByRole("cell").nth(6)).toHaveText("Active");
+    await expect(cell(fresh, "Key").locator("code")).toHaveText(`${raw.slice(0, 16)}…`);
+    await expect(cell(fresh, "Key").locator(".ah-badge")).toHaveCount(0);
     if (overlap.label === "Stop now") {
-      await expect(card(page).getByRole("status")).toHaveText("Rotated Production backend. The old key no longer works.");
-      // The old key expired at once: it is inactive, behind the toggle.
+      await expect(status(page)).toHaveText("Rotated Production backend. The old key no longer works.");
+      // The old key expired at once: it is in the Revoked list.
       await expect(rows(page)).toHaveCount(1);
-      await expect(inactive(page)).toHaveAccessibleName("Show inactive (1)");
+      await expect(lists(page)).toHaveText(["Active · 1", "Revoked · 1"]);
     } else {
-      await expect(card(page).getByRole("status")).toHaveText(/^Rotated Production backend\. The old key works until .+ UTC\.$/);
+      await expect(status(page)).toHaveText(/^Rotated Production backend\. The old key works until .+ UTC\.$/);
       await expect(rows(page)).toHaveCount(2);
       const days = overlap.label === "7 days" ? 7 : 1;
-      await expect(rows(page).nth(1).getByRole("cell").nth(6)).toHaveText(`Rotating until ${dayMonth(iso(days * 24))}`);
+      await expect(cell(rows(page).nth(1), "Key").locator(".ah-badge")).toHaveText(`Rotating until ${dayMonth(iso(days * 24))}`);
       // A key in its overlap is not rotated again.
       await actions(rows(page).nth(1)).click();
-      await expect(page.getByRole("menuitem")).toHaveText(["Edit access", "Revoke"]);
+      await expect(page.getByRole("menuitem")).toHaveText(["Limit to apps", "Revoke"]);
     }
 
     // Never shown again: not on the page, in the DOM or after a reload.
     expect(await page.content()).not.toContain(raw);
     await page.reload();
     await expect(rows(page)).toHaveCount(overlap.label === "Stop now" ? 1 : 2);
-    await expect(rows(page).first().getByRole("cell").nth(1)).toHaveText(`${raw.slice(0, 16)}…`);
+    await expect(cell(rows(page).first(), "Key").locator("code")).toHaveText(`${raw.slice(0, 16)}…`);
     expect(await page.content()).not.toContain(raw);
   });
 }
@@ -328,7 +326,7 @@ test("creates a key with an expiry date and limited to environments", async ({ p
   // Shop's measured environments: production, staging, canary, preview and a hidden qa-legacy.
   await fetch(`${IDENTITY}/__fake/environments`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   await signIn(page);
-  await card(page).getByRole("button", { name: "Create API key" }).click();
+  await createKey(page).click();
   await dialog(page).getByRole("textbox", { name: /Name/ }).fill("Staging worker");
   await dialog(page).getByRole("combobox", { name: /Expires/ }).selectOption("custom");
   await dialog(page).getByLabel("Expiry date").fill("2099-01-15");
@@ -351,16 +349,17 @@ test("creates a key with an expiry date and limited to environments", async ({ p
   // Creating needs no acknowledgement; Done closes it.
   await dialog(page).getByRole("button", { name: "Done" }).click();
   await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page).first().getByRole("cell").nth(2)).toHaveText("Ingest and create appsAll apps · Only production and staging");
-  await expect(rows(page).first().getByRole("cell").nth(5)).toHaveText("Jan 15, 2099");
+  await expect(cell(rows(page).first(), "Can")).toHaveText("IngestCreate appsAll apps · Only production and staging");
+  await expect(cell(rows(page).first(), "Expires")).toHaveText(/^in \d+ days$/);
+  await expect(cell(rows(page).first(), "Expires").locator("time")).toHaveAttribute("datetime", /^2099-01-1[56]/);
   await page.reload();
-  await expect(rows(page).first().getByRole("cell").nth(2)).toHaveText("Ingest and create appsAll apps · Only production and staging");
+  await expect(cell(rows(page).first(), "Can")).toHaveText("IngestCreate appsAll apps · Only production and staging");
 });
 
 test("a read-only key never shows the environment field", async ({ page }) => {
   await fetch(`${IDENTITY}/__fake/environments`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   await signIn(page);
-  await card(page).getByRole("button", { name: "Create API key" }).click();
+  await createKey(page).click();
   await expect(dialog(page).getByRole("group", { name: "Environments it may send data for" })).toBeVisible();
   await dialog(page).getByRole("checkbox", { name: /Ingest/ }).uncheck();
   await dialog(page).getByRole("checkbox", { name: /Read/ }).check();
@@ -390,7 +389,7 @@ test("screenshots", async ({ page }) => {
       await page.evaluate((t) => localStorage.setItem("theme", t), theme);
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
-        await page.goto(label === "list" ? `${KEYS}?inactive=1` : KEYS);
+        await page.goto(KEYS);
         await expect(card(page)).toBeVisible();
         if (label === "revoke") {
           await actions(rows(page).nth(2)).click();
@@ -403,7 +402,7 @@ test("screenshots", async ({ page }) => {
           await expect(page.getByRole("dialog", { name: /^Rotate/ })).toBeVisible();
         }
         if (label === "reveal") {
-          await card(page).getByRole("button", { name: "Create API key" }).click();
+          await createKey(page).click();
           await dialog(page).getByRole("textbox", { name: /Name/ }).fill("Production backend");
           await dialog(page).getByRole("combobox", { name: /Expires/ }).selectOption("365");
           await dialog(page).getByRole("button", { name: "Create key" }).click();

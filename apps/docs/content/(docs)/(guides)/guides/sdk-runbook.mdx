@@ -69,7 +69,7 @@ Rules worth knowing when something does not apply:
 
 ### In the dashboard
 
-**Project settings → Ingest health** shows, per app, what the ingest edge did with the records (**Accepted**, **Rejected**, **Truncated**, **Masked**, per UTC day) and what the SDKs could not deliver (**Sent**, **Waiting in queues**, **Failed batches**, **Dropped** by reason), summed over the instances seen in the last hour. Counter meanings: [Ingest health](/ingest/ingest-health).
+**Project settings → Stats** (**Per app**) shows, per app, what the ingest edge did with the records (**Accepted**, **Rejected**, **Truncated**, **Masked**, per UTC day) and what the SDKs could not deliver (**Sent**, **Waiting in queues**, **Failed batches**, **Dropped** by reason), summed over the instances seen in the last hour. Counter meanings: [Ingest health](/ingest/ingest-health).
 
 ### In the process
 
@@ -131,8 +131,8 @@ When a field turns out to carry personal data (from the [PII audit](/guides/pii-
 
 ### At the ingest edge, no deploy
 
-1. Open **Project settings → Privacy**. Add the regex to the query parameter, header or body field list, for the whole project or for one app.
-2. Check it in the live tester on the same page, then save. Edges pick it up within 60 s.
+1. Open **Project settings → Security & Privacy**. Add the regex to the query parameter, header or body field list, for the whole project. A list for one app is set [through the API](/sdk-reference/masking#server-side-policy).
+2. Save. Edges pick it up within 60 s.
 3. Confirm: new records show `[redacted]` in the request log, and the app's **Masked** counter in **Ingest health** rises.
 
 Patterns are case-insensitive RE2 regexes matched against the **name**, at most 50 per list and 256 bytes each. Anchor them (`^iban$`) unless you mean "contains". This covers every SDK and every client at once, but the value still leaves the service; the SDK option below keeps it in the process.

@@ -55,7 +55,7 @@ test("a paused project shows the banner on every page and Resume clears it", asy
   await expect(b).toContainText("Data collection is paused.");
   await expect(b).not.toContainText("A project admin can resume it.");
 
-  await page.goto("/project/shop/settings/danger");
+  await page.goto("/project/shop/settings/capture");
   await expect(banner(page)).toBeVisible();
   // General has its own fuller notice, so the banner stays off that page.
   await page.goto("/project/shop/settings");
@@ -71,14 +71,16 @@ test("a paused project shows the banner on every page and Resume clears it", asy
   await expect(banner(page)).toHaveCount(0);
 });
 
-test("pausing from the Danger zone shows the banner without a reload", async ({ page }) => {
-  await signIn(page, "/project/shop/settings/danger");
-  await expect(banner(page)).toHaveCount(0);
-  const card = page.getByRole("region", { name: "Pause, rename or delete" });
-  await card.getByRole("button", { name: "Pause data collection" }).click();
+test("pausing from the Danger zone shows on every page without a reload", async ({ page }) => {
+  await signIn(page, "/project/shop/settings");
+  await expect(page.getByRole("region", { name: "Ingest is paused" })).toHaveCount(0);
+  await page.getByRole("region", { name: "Danger zone" }).getByRole("button", { name: "Pause" }).click();
   const d = page.getByRole("dialog", { name: "Pause data collection for Shop?" });
   await d.getByRole("textbox").fill("Shop");
   await d.getByRole("button", { name: "Pause data collection" }).click();
+  await expect(page.getByRole("region", { name: "Ingest is paused" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Project settings" }).getByRole("link", { name: "Capture" }).click();
+  await page.waitForURL((url) => url.pathname === "/project/shop/settings/capture");
   await expect(banner(page)).toBeVisible();
 });
 

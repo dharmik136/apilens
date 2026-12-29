@@ -27,8 +27,10 @@ async function signIn(page: Page, next: string, capabilities: string[] = ADMIN) 
   await page.waitForURL((url) => url.pathname === next.split("?")[0]);
 }
 
-const log = (page: Page) => page.getByRole("region", { name: "Activity log", exact: true });
-const rows = (page: Page) => log(page).locator("tbody tr.acl-row");
+const log = (page: Page) => page.locator("main");
+const rows = (page: Page) => log(page).locator("button.acl-row");
+/** What happened, as each row says it. */
+const sentences = (page: Page) => rows(page).locator(".acl-what");
 
 test.beforeEach(async () => {
   await seedAudit();
@@ -38,38 +40,40 @@ test.afterAll(async () => {
   await seedAudit();
 });
 
-test("lists the project's activity newest first with the retention line, a page at a time", async ({ page }) => {
+test("lists the project's activity by day, newest first, a page at a time", async ({ page }) => {
   await signIn(page, PATH);
-  await expect(page.getByRole("heading", { level: 1, name: "Access" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Activity" })).toBeVisible();
   await expect(rows(page)).toHaveCount(25);
-  const first = rows(page).first();
-  await expect(first.getByRole("button")).toHaveText("Ada Admin rotated key Production backend");
-  await expect(first.locator("td").nth(1)).toHaveText("Ada Admin");
-  await expect(first.locator("td").nth(4)).toHaveText("203.0.113.24");
-  await expect(first.locator("time")).toHaveAttribute("title", / UTC$/);
-  await expect(log(page).getByText("The activity log goes back 400 days; older events are deleted.")).toBeVisible();
+  await expect(sentences(page).first()).toHaveText("Ada Admin rotated key Production backend");
+  await expect(rows(page).first().locator("time")).toHaveText(/^\d\d:\d\d$/);
+  await expect(rows(page).first().locator("time")).toHaveAttribute("title", / UTC · /);
+  // Each day is a section named after it, and the days run backwards.
+  const days = await log(page).locator(".acl-day").evaluateAll((all) => all.map((d) => d.querySelector("time")!.dateTime.slice(0, 10)));
+  expect(days.length).toBeGreaterThan(1);
+  expect(days).toEqual([...new Set(days)].sort().reverse());
+  await expect(log(page).getByRole("region", { name: /^(Today|Yesterday)$/ }).first()).toBeVisible();
 
   const pager = page.getByRole("navigation", { name: "Activity pages" });
   await pager.getByRole("link", { name: "Older" }).click();
   await page.waitForURL((url) => url.searchParams.has("cursor"));
   await expect(rows(page)).toHaveCount(10);
-  await expect(rows(page).last().getByRole("button")).toHaveText("Olive Owner created project shop");
+  await expect(sentences(page).last()).toHaveText("Olive Owner created project shop");
   await pager.getByRole("link", { name: "Newer" }).click();
   await page.waitForURL((url) => !url.searchParams.has("cursor"));
   await expect(rows(page)).toHaveCount(25);
 });
 
-test("filters by action group and person, in the URL, and clears them", async ({ page }) => {
+test("filters by kind of change, person and text, in the URL, and clears them", async ({ page }) => {
   await signIn(page, PATH);
-  await log(page).getByLabel("Action").selectOption({ label: "API keys" });
+  await log(page).getByLabel("Kind of change").selectOption({ label: "API keys" });
   await page.waitForURL((url) => url.searchParams.get("group") === "keys");
   await expect(rows(page)).toHaveCount(6);
   await expect(log(page).getByRole("link", { name: "Export CSV" })).toBeVisible();
 
   // A group spread over several nouns is read as one merged list, newest first.
-  await log(page).getByLabel("Action").selectOption({ label: "Alerts" });
+  await log(page).getByLabel("Kind of change").selectOption({ label: "Alerts" });
   await page.waitForURL((url) => url.searchParams.get("group") === "alerts");
-  await expect(rows(page).getByRole("button")).toHaveText([
+  await expect(sentences(page)).toHaveText([
     "Priya Patel updated alert rule Checkout p95 over 800 ms",
     "Priya Patel created health check GET /healthz",
     "Priya Patel created notification channel #payments-oncall",
@@ -80,12 +84,17 @@ test("filters by action group and person, in the URL, and clears them", async ({
   await expect(log(page).getByRole("button", { name: "Export CSV" })).toBeDisabled();
   await expect(log(page).getByText("Clear the Alerts filter to export.", { exact: false })).toBeVisible();
 
-  await log(page).getByLabel("Action").selectOption({ label: "All actions" });
+  await log(page).getByLabel("Kind of change").selectOption({ label: "All changes" });
   await page.waitForURL((url) => !url.searchParams.has("group"));
   await expect(rows(page)).toHaveCount(25);
   await log(page).getByLabel("Person").selectOption({ label: "Priya Patel" });
   await page.waitForURL((url) => url.searchParams.get("who") === PRIYA && !url.searchParams.has("group"));
   await expect(rows(page)).toHaveCount(11);
+
+  // The search looks at what was changed, and starts from the newest again.
+  await log(page).getByRole("searchbox", { name: "Search activity" }).fill("checkout p95");
+  await page.waitForURL((url) => url.searchParams.get("q") === "checkout p95" && url.searchParams.get("who") === PRIYA);
+  await expect(sentences(page)).toHaveText(["Priya Patel updated alert rule Checkout p95 over 800 ms", "Priya Patel created alert rule Checkout p95 over 800 ms"]);
 
   await log(page).getByRole("link", { name: "Clear filters" }).click();
   await page.waitForURL((url) => url.search === "");
@@ -94,9 +103,9 @@ test("filters by action group and person, in the URL, and clears them", async ({
 
 test("a deep link opens a filtered view", async ({ page }) => {
   await signIn(page, `${PATH}?group=access&who=${ADA}`);
-  await expect(log(page).getByLabel("Action")).toHaveValue("access");
+  await expect(log(page).getByLabel("Kind of change")).toHaveValue("access");
   await expect(log(page).getByLabel("Person")).toHaveValue(ADA);
-  await expect(rows(page).getByRole("button")).toHaveText([
+  await expect(sentences(page)).toHaveText([
     "Ada Admin changed tom@example.com’s role to Editor",
     "Ada Admin added tom@example.com to the project as Viewer",
     "Ada Admin removed former@example.com from the project",
@@ -104,13 +113,20 @@ test("a deep link opens a filtered view", async ({ page }) => {
   ]);
 
   await page.goto(`${PATH}?from=2020-01-01&to=2020-01-31`);
+  await expect(log(page).getByLabel("Date range")).toHaveValue("custom");
   await expect(log(page).getByLabel("From")).toHaveValue("2020-01-01");
-  await expect(log(page).getByRole("heading", { name: "No activity matches these filters" })).toBeVisible();
+  await expect(log(page).getByText("No matching changes")).toBeVisible();
+
+  // A preset range is a From date.
+  await log(page).getByLabel("Date range").selectOption({ label: "Last 7 days" });
+  await page.waitForURL((url) => /^\d{4}-\d\d-\d\d$/.test(url.searchParams.get("from") ?? "") && !url.searchParams.has("to"));
+  await expect(log(page).getByLabel("Date range")).toHaveValue("7");
+  await expect(rows(page).first()).toBeVisible();
 });
 
 test("the detail panel opens from the keyboard, shows every field and the changes, and closes with Escape", async ({ page }) => {
   await signIn(page, PATH);
-  const open = rows(page).nth(1).getByRole("button");
+  const open = rows(page).nth(1);
   await open.focus();
   await page.keyboard.press("Enter");
   const panel = page.getByRole("dialog", { name: "Ada Admin changed tom@example.com’s role to Editor" });
@@ -126,8 +142,8 @@ test("the detail panel opens from the keyboard, shows every field and the change
   await expect(panel).toBeHidden();
   await expect(open).toBeFocused();
 
-  // A click on the row opens it too; the close button closes it.
-  await rows(page).first().locator("td").first().click();
+  // A click anywhere on the row opens it too; the close button closes it.
+  await rows(page).first().locator("time").click();
   const keyPanel = page.getByRole("dialog", { name: "Ada Admin rotated key Production backend" });
   await expect(keyPanel.getByText("This event records no changed fields.")).toBeVisible();
   await keyPanel.getByRole("button", { name: "Close event details" }).click();
@@ -154,12 +170,12 @@ test("exports the current filter as CSV", async ({ page }) => {
 test("empty and error states", async ({ page }) => {
   await seedAudit({ events: [] });
   await signIn(page, PATH);
-  await expect(log(page).getByRole("heading", { name: "No activity yet" })).toBeVisible();
+  await expect(log(page).getByText("No activity yet")).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
 
   await seedAudit({ down: true });
   await page.reload();
-  await expect(page.locator("p[role=alert]")).toHaveText("Couldn’t load the activity log. Reload the page to try again.");
+  await expect(log(page).getByRole("alert")).toHaveText("Couldn’t load the activity log. Reload the page to try again.");
 });
 
 test("without audit.read the tab is hidden and a direct link shows the not-allowed state", async ({ page }) => {
@@ -167,9 +183,10 @@ test("without audit.read the tab is hidden and a direct link shows the not-allow
   await expect(page.getByRole("navigation", { name: "Access", exact: true }).getByRole("link")).toHaveText(["Members", "API keys"]);
   const res = await page.goto(PATH);
   expect(res?.status()).toBe(200);
-  await expect(page.getByRole("heading", { level: 1, name: "Access" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "You can’t see this project’s activity log" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Activity log", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Activity" })).toBeVisible();
+  await expect(page.getByText("Only admins see activity")).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Export CSV" })).toHaveCount(0);
 });
 
 // Visual check (light/dark at 1440 and 390): `ACTIVITY_SHOTS=<dir> pnpm test:e2e:fake access-activity`.
@@ -185,7 +202,7 @@ test("screenshots", async ({ page }) => {
       await page.goto(PATH);
       await expect(rows(page)).toHaveCount(25);
       await page.screenshot({ path: `${dir}/activity-${theme}-${width}.png` });
-      await rows(page).nth(1).getByRole("button").click();
+      await rows(page).nth(1).click();
       await page.screenshot({ path: `${dir}/activity-detail-${theme}-${width}.png` });
       await page.keyboard.press("Escape");
     }

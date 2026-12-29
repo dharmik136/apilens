@@ -1,6 +1,6 @@
 // Nav sections and cross-links (#998) against the fake identity (e2e-fake/fake-identity.ts): the
 // rail lists Incidents with its open count, then the areas that hold the pages, with Access and
-// Project settings at its foot; the top bar names the page and the open incidents on a phone, and
+// Project settings under a divider; the top bar names the page and the open incidents on a phone, and
 // Alert rules links to the Notification channels.
 import { type Page, expect, test } from "@playwright/test";
 
@@ -33,8 +33,8 @@ test("the rail lists Incidents with its open count, the pages by area, then Acce
   // Folded to icons until hovered, which shows the pages of the open area.
   await pages.hover();
   await expect(pages.getByRole("button", { name: "API" })).toHaveAttribute("aria-expanded", "true");
-  await expect(pages.getByRole("link")).toHaveText([/Incidents\s*2/, "Explore", "Traffic"]);
-  await expect(page.locator(".rl-foot").getByRole("link")).toHaveText(["Access", "Project settings"]);
+  await expect(pages.getByRole("link")).toHaveText([/Incidents\s*2/, "Explore", "Traffic", "Errors", "Access", "Project settings"]);
+  await expect(pages.locator(".rl-group--settings").getByRole("link")).toHaveText(["Access", "Project settings"]);
   await page.screenshot({ path: test.info().outputPath("rail-sections.png") });
 });
 
@@ -86,5 +86,5 @@ test("Alert rules links to the Notification channels", async ({ page }) => {
   await signIn(page, "/project/shop/incidents/rules");
   await page.locator("header.st-head").getByRole("link", { name: "Notification channels" }).click();
   await page.waitForURL((url) => url.pathname === "/project/shop/settings/alerts");
-  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Notification channels" })).toBeVisible();
+  await expect(page.locator("header.ph").getByRole("heading", { level: 1, name: "Notification channels" })).toBeVisible();
 });

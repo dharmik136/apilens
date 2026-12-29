@@ -162,7 +162,6 @@ As the project's server-side policy (**Project settings → Privacy**, or `PUT /
 }
 ```
 
-The page's live tester shows what a sample value becomes before you save.
 
 ### The audit gate
 
@@ -189,7 +188,7 @@ Know what the audit cannot see, and check those by hand:
 - [ ] [Starter deny list](#starter-deny-list) trimmed to the service and merged into the manifest ([Manifest](/guides/redaction-manifest#manifest)).
 - [ ] Patterns set as `APILENS_REDACT_QUERY_PARAMS`, `APILENS_REDACT_HEADERS`, `APILENS_REDACT_BODY_FIELDS` ([Your own patterns](/sdk-reference/masking#your-own-patterns)).
 - [ ] Non-JSON or free-text bodies handled by `mask_request_body` / `mask_response_body`, or not captured ([Body mask callbacks](/sdk-reference/masking#body-mask-callbacks)).
-- [ ] The same patterns saved in the project's server-side policy and checked in the live tester ([Server-side policy](/sdk-reference/masking#server-side-policy)).
+- [ ] The same patterns saved in the project's server-side policy ([Server-side policy](/sdk-reference/masking#server-side-policy)).
 - [ ] Service-specific identifiers written to `pii-patterns.txt` next to the manifest ([Adding patterns](/guides/pii-audit#adding-patterns)).
 - [ ] `apilens pii-audit` on staging traffic exits `0`, and the date is in the manifest's **Verified** column ([PII audit](/guides/pii-audit)).
 - [ ] Form bodies, error logs and IPs checked by hand in **Explore** request detail ([Explore](/dashboard/explore#the-request-drawer)).
@@ -296,7 +295,7 @@ Deploy the pull request to staging with the phase 2 to 4 configuration, drive tr
 3. **Masking holds.** Open requests for each PII-tagged route in **Explore** and read the request detail: query strings, headers and bodies show `[redacted]` where the manifest says so, and the client IP matches the phase 2 decision.
 4. **Exclusions hold.** Excluded routes and health checks never appear in Explore.
 5. **The audit is clean.** `apilens pii-audit` on the new traffic exits `0` ([PII audit](/guides/pii-audit)).
-6. **Delivery is healthy.** **Project settings → Ingest health** shows **Accepted** growing and **Dropped** at zero. In the process, `client.stats()` shows `last_success_at` advancing ([Stats](/sdk-reference/delivery#stats)).
+6. **Delivery is healthy.** **Project settings → Stats** (**Per app**) shows **Accepted** growing and **Dropped** at zero. In the process, `client.stats()` shows `last_success_at` advancing ([Stats](/sdk-reference/delivery#stats)).
 7. **The kill switches work.** Turn **Capture requests** off in **Project settings → Capture** and confirm records stop within about 2 minutes while the app stays **Reporting**; turn it back on. Then deploy once with `APILENS_ENABLED=false` and confirm nothing is sent. In the review run, the reviewed service with `APILENS_ENABLED=false` sent no records and no heartbeats.
 8. **Errors are captured, not caused.** Hit a route that fails: the 5xx appears with its error log on the request's **Trace** and **Logs**, and the service's own error handling is unchanged.
 

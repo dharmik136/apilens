@@ -280,19 +280,18 @@ test("restricting the project takes it from the teammate, on every page and from
   await expect.poll(mateRole, { timeout: 15_000 }).toBe("editor");
   expect((await matePage.goto(settings))?.status()).toBe(200);
   await expect(matePage.getByRole("form", { name: "Details" }).getByLabel("Name")).toBeEditable();
-  await expect(matePage.getByText("You can see these settings. Only project admins and editors can change them.")).toHaveCount(0);
+  await expect(matePage.getByText("Only project admins and editors can change them.")).toHaveCount(0);
   expect(await mateEdits()).toBe(200);
 
   // Restrict.
   await page.goto(`/project/${SLUG}/access`);
-  const card = page.getByRole("region", { name: "Default access" });
-  await card.getByRole("button", { name: "Change default access" }).click();
-  await card.getByRole("radio", { name: /^Restricted: only people added here/ }).check();
-  await card.getByRole("button", { name: "Save default access" }).click();
+  const everyone = page.getByRole("combobox", { name: /^Everyone in / });
+  await everyone.selectOption({ label: "No access" });
   const restrict = page.getByRole("dialog", { name: `Restrict ${PROJECT}?` });
   await expect(restrict.locator('[data-impact="lose"]')).toHaveText(`1 person loses access to ${PROJECT}: ${TEAMMATE_NAME}.`);
   await restrict.getByRole("button", { name: "Restrict project" }).click();
-  await expect(card.getByRole("status")).toHaveText("This project is now restricted.");
+  await expect(page.getByRole("status").filter({ hasText: "This project is now restricted." })).toBeVisible();
+  await expect(everyone).toHaveValue("none");
 
   // The teammate loses it once the change reaches the permission checks.
   await expect.poll(mateRole, { timeout: 15_000 }).toBe(404);
@@ -331,13 +330,13 @@ test("adding the teammate as Viewer gives the project back read-only: the server
   const page = adminPage;
 
   await page.goto(`/project/${SLUG}/access`);
-  await page.getByRole("button", { name: "Add people" }).click();
-  const add = page.getByRole("dialog", { name: `Add people to ${PROJECT}` });
+  await page.getByRole("button", { name: "Invite people" }).click();
+  const add = page.getByRole("dialog", { name: `Invite to ${PROJECT}` });
   await add.getByRole("checkbox", { name: TEAMMATE.email }).check();
-  await add.getByRole("radio", { name: /^Viewer/ }).check();
+  await add.getByRole("combobox", { name: "Role" }).selectOption({ label: "Viewer" });
   await add.getByRole("button", { name: "Add person" }).click();
   await expect(add).toBeHidden();
-  await expect(page.locator(".am-status")).toHaveText(`Added ${TEAMMATE_NAME} to ${PROJECT} as Viewer.`);
+  await expect(page.locator(".st-stack > .st-status")).toHaveText(`Added ${TEAMMATE_NAME} to ${PROJECT} as Viewer.`);
 
   // They see it again, read-only.
   await expect.poll(mateRole, { timeout: 15_000 }).toBe("viewer");
@@ -345,11 +344,11 @@ test("adding the teammate as Viewer gives the project back read-only: the server
   expect((await matePage.goto(`/project/${SLUG}/traffic`))?.status()).toBe(200);
   await expect(matePage.getByRole("heading", { level: 1, name: "Traffic" })).toBeVisible();
   expect((await matePage.goto(`/project/${SLUG}/settings`))?.status()).toBe(200);
-  await expect(matePage.getByText("You can see these settings. Only project admins and editors can change them.")).toBeVisible();
+  await expect(matePage.getByText("Only project admins and editors can change them.")).toBeVisible();
   await expect(matePage.getByRole("form", { name: "Details" }).getByLabel("Name")).toBeDisabled();
   expect((await matePage.goto(`/project/${SLUG}/access`))?.status()).toBe(200);
   await expect(matePage.getByText("Only project admins can change the default access.")).toBeVisible();
-  await expect(matePage.getByRole("button", { name: "Add people" })).toBeDisabled();
+  await expect(matePage.getByRole("button", { name: "Invite people" })).toBeDisabled();
 
   // Changes sent past the screens, straight to the server, are refused too.
   await expectRefused("403 forbidden");
@@ -358,25 +357,24 @@ test("adding the teammate as Viewer gives the project back read-only: the server
 test("rotating the ingest key keeps the old key working during the overlap", async () => {
   const page = adminPage;
   await page.goto(`/project/${SLUG}/access/keys`);
-  const card = page.getByRole("region", { name: "API keys" });
-  const rows = card.locator("tbody tr.pk-row");
+  const rows = page.getByRole("table", { name: "Active API keys" }).locator("tbody tr");
   await expect(rows).toHaveCount(1);
   await rows.getByRole("button", { name: `Actions for ${KEY}` }).click();
   await page.getByRole("menuitem", { name: "Rotate" }).click();
   const rotate = page.getByRole("dialog", { name: `Rotate ${KEY}?` });
-  await expect(rotate.getByRole("radio", { name: /24 hours/ })).toBeChecked();
-  await rotate.getByRole("button", { name: "Rotate key" }).click();
+  await expect(rotate.getByRole("radio", { name: "24 hours" })).toBeChecked();
+  await rotate.getByRole("button", { name: "Rotate" }).click();
 
   const reveal = page.getByRole("dialog");
   await expect(reveal.getByRole("heading", { name: "Copy your new key" })).toBeVisible();
-  const fresh = await reveal.getByRole("textbox", { name: "API key" }).inputValue();
+  const fresh = await reveal.getByRole("textbox").inputValue();
   expect(fresh).toMatch(/^apl_live_[\w-]{20,}$/);
   expect(fresh).not.toBe(ingestKey);
   await reveal.getByRole("checkbox", { name: /I have stored this key/ }).check();
   await reveal.getByRole("button", { name: "Done" }).click();
-  await expect(card.getByRole("status")).toHaveText(new RegExp(`^Rotated ${KEY}\\. The old key works until .+\\.$`));
+  await expect(page.locator(".st-stack > .st-status")).toHaveText(new RegExp(`^Rotated ${KEY}\\. The old key works until .+\\.$`));
   await expect(rows).toHaveCount(2);
-  await expect(rows.nth(1).locator('[data-label="State"]')).toHaveText(/^Rotating until /);
+  await expect(rows.nth(1).locator("th .ah-badge")).toHaveText(/^Rotating until /);
 
   // The app keeps sending with the old key during the overlap, and the new key works too.
   expect(await ingest(ingestKey, `/e2e/${RUN}/old-key`)).toBe(200);
@@ -390,19 +388,25 @@ test("an environment's settings change, and the project is deleted and restored 
 
   // Environments: give production a colour.
   await page.goto(`/project/${SLUG}/settings/environments`);
-  const env = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: ENVIRONMENT, exact: true }) });
-  await env.getByLabel(`Colour of ${ENVIRONMENT}`).selectOption({ label: "Teal" });
+  const colour = async () => {
+    await page.getByRole("button", { name: `Actions for ${ENVIRONMENT}` }).click();
+    await page.getByRole("menuitem", { name: "Colour" }).click();
+    return page.getByRole("dialog", { name: `Colour of ${ENVIRONMENT}` });
+  };
+  const dialog = await colour();
+  await dialog.getByLabel("Colour", { exact: true }).selectOption({ label: "Teal" });
+  await dialog.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("status").filter({ hasText: `${ENVIRONMENT} is teal now.` })).toBeVisible();
   await page.reload();
-  await expect(env.getByLabel(`Colour of ${ENVIRONMENT}`)).toHaveValue("teal");
+  await expect((await colour()).getByLabel("Colour", { exact: true })).toHaveValue("teal");
 
   // Delete, with the slug typed to confirm.
-  await page.goto(`/project/${SLUG}/settings/danger`);
-  await page.getByRole("region", { name: "Pause, rename or delete" }).getByRole("button", { name: "Delete project" }).click();
+  await page.goto(`/project/${SLUG}/settings`);
+  await page.getByRole("region", { name: "Danger zone" }).getByRole("button", { name: "Delete project" }).click();
   const del = page.getByRole("dialog", { name: `Delete ${PROJECT}?` });
   await expect(del.getByRole("button", { name: "Cancel" })).toBeFocused();
   await del.getByRole("textbox").fill(SLUG);
-  await del.getByRole("button", { name: `Delete ${PROJECT}` }).click();
+  await del.getByRole("button", { name: "Delete project" }).click();
   await at(page, `/org/${ORG_SLUG}/general`);
   await expect(page.getByRole("status").filter({ hasText: `Project ${SLUG} was deleted.` })).toBeVisible();
   expect((await page.request.get(`/project/${SLUG}/traffic`)).status()).toBe(404);
@@ -425,8 +429,7 @@ test("an environment's settings change, and the project is deleted and restored 
 test("the Activity tab lists each of those actions", async () => {
   const page = adminPage;
   await page.goto(`/project/${SLUG}/access/activity`);
-  const log = page.getByRole("region", { name: "Activity log", exact: true });
-  const events = log.locator("tbody tr.acl-row").getByRole("button");
+  const events = page.locator("button.acl-row .acl-what");
   for (const sentence of [
     /set the project’s default access to restricted$/,
     /added .+ to the project as Viewer$/,

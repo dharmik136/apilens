@@ -10,6 +10,5 @@
 .cs-soon__card a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 .cs-soon__card a:hover { text-decoration-thickness: 2px; }
 /* In a settings section: the card at the top of the content, not centred in the window. */
-.page.cs-soon.cs-soon--section { display: block; min-height: 0; place-items: normal; }
-.cs-soon--section .cs-soon__card { margin: 8px 0 0; text-align: left; }
+.st-stack > .cs-soon__card { text-align: left; }
 .cs-soon__card h2 { margin: 14px 0 8px; font: var(--font-display-weight) 18px/26px var(--font-display); letter-spacing: var(--font-display-tracking); color: var(--ink); }

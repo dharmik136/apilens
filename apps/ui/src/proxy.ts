@@ -6,6 +6,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { REFRESH_HEADER, decide } from "./lib/auth-gate";
 import { cspExtraHosts, env } from "./lib/env";
 import { PATH_HEADER } from "./lib/project-redirect";
+import { movedSectionHref } from "./lib/project-settings";
 import { legacyRedirect } from "./lib/routes";
 import { NONCE_HEADER, createNonce, securityHeaders } from "./lib/security-headers";
 import { SESSION_COOKIE_NAME, open } from "./lib/session-edge";
@@ -34,8 +35,9 @@ export async function proxy(request: NextRequest) {
 /** What to do with a request that is not for a file; `headers` are the ones a page will see. */
 async function gate(request: NextRequest, headers: Headers): Promise<NextResponse> {
   const { pathname, search } = request.nextUrl;
-  // The old URL scheme (`/<slug>/...`, `/orgs/<slug>/settings/...`) moved for good (lib/routes.ts).
-  const moved = legacyRedirect(pathname, search);
+  // The old URL scheme (`/<slug>/...`, `/orgs/<slug>/settings/...`) moved for good (lib/routes.ts),
+  // and so did the settings sections that are now part of another one (lib/project-settings.ts).
+  const moved = legacyRedirect(pathname, search) ?? movedSectionHref(pathname, search);
   if (moved) return NextResponse.redirect(new URL(moved, request.url), 308);
 
   const cookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;

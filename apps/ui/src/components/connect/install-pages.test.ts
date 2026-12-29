@@ -7,7 +7,7 @@
 import { type ReactNode, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { RevealKey } from "@/components/project-settings/api-keys";
+import { RevealKey } from "@/components/access/api-keys";
 import { SdkSetup } from "@/components/project-settings/sdk-setup";
 import { FRAMEWORKS, connectSnippet } from "@/lib/connect";
 import type { CreatedApiKey } from "@/lib/identity";

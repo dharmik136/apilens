@@ -19,13 +19,13 @@ async function signIn(page: Page) {
   await page.waitForURL((url) => url.pathname === KEYS);
 }
 
-const card = (page: Page) => page.getByRole("region", { name: "API keys" });
-const rows = (page: Page) => card(page).locator("tbody tr.pk-row");
-const keyDialog = (page: Page) => page.getByRole("dialog", { name: "Create API key" });
+const card = (page: Page) => page.locator("main");
+const rows = (page: Page) => card(page).locator("tbody tr");
+const keyDialog = (page: Page) => page.getByRole("dialog", { name: "Create a key" });
 const reauth = (page: Page) => page.getByRole("dialog", { name: "Confirm it’s you" });
 
 async function startCreate(page: Page, name: string) {
-  await card(page).getByRole("button", { name: "Create API key" }).click();
+  await card(page).getByRole("button", { name: "Create key" }).first().click();
   await keyDialog(page).getByRole("textbox", { name: /Name/ }).fill(name);
   await keyDialog(page).getByRole("button", { name: "Create key" }).click();
 }
@@ -76,7 +76,7 @@ test("cancelling the dialog leaves nothing changed", async ({ page }) => {
   await expect(keyDialog(page).getByRole("textbox", { name: /Name/ })).toHaveValue("Never created");
   await expect(keyDialog(page).getByRole("alert")).toHaveCount(0);
   await keyDialog(page).getByRole("button", { name: "Cancel" }).click();
-  await expect(card(page).getByRole("heading", { name: "No API keys yet" })).toBeVisible();
+  await expect(card(page).getByText("No keys yet")).toBeVisible();
 
   // Cancel by button too: still nothing created.
   await startCreate(page, "Never created");
@@ -84,5 +84,5 @@ test("cancelling the dialog leaves nothing changed", async ({ page }) => {
   await expect(reauth(page)).toBeHidden();
   await expect(keyDialog(page).getByRole("button", { name: "Create key" })).toBeFocused();
   await page.reload();
-  await expect(card(page).getByRole("heading", { name: "No API keys yet" })).toBeVisible();
+  await expect(card(page).getByText("No keys yet")).toBeVisible();
 });

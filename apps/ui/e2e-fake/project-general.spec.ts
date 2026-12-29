@@ -40,19 +40,20 @@ test.afterAll(async () => {
 
 test("shows the details and identifiers with copy controls", async ({ page }) => {
   await signIn(page);
-  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "General" })).toBeVisible();
+  await expect(page.locator("header.ph").getByRole("heading", { level: 1, name: "General" })).toBeVisible();
   await expect(page).toHaveTitle(/^General · Project settings/);
   await expect(details(page).getByLabel("Name")).toHaveValue("Shop");
   await expect(details(page).getByLabel("Description")).toHaveValue("Storefront API: catalogue, cart and checkout.");
-  await expect(details(page).getByText("45 / 280")).toBeVisible();
-  await expect(details(page).getByRole("button", { name: "Save" })).toBeDisabled();
+  // Nothing changed yet: no save bar.
+  await expect(details(page).getByRole("button", { name: "Save" })).toHaveCount(0);
 
   const ids = identifiers(page);
-  await expect(ids.getByText("shop", { exact: true })).toBeVisible();
-  await expect(ids.getByText(SHOP_ID)).toBeVisible();
+  await expect(ids.getByRole("textbox", { name: "slug", exact: true })).toHaveValue("shop");
+  await expect(ids.getByRole("textbox", { name: "project ID", exact: true })).toHaveValue(SHOP_ID);
+  for (const name of ["slug", "project ID"]) await expect(ids.getByRole("textbox", { name, exact: true })).not.toBeEditable();
   await expect(ids.getByRole("button", { name: "Copy slug" })).toBeVisible();
   await expect(ids.getByRole("button", { name: "Copy project ID" })).toBeVisible();
-  await expect(ids.locator("dd").last()).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{4} by Olive Owner$/);
+  await expect(ids.locator(".pgen-created")).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{4} by Olive Owner$/);
   await expect(page.getByRole("region", { name: "Ingest is paused" })).toHaveCount(0);
 });
 
@@ -62,7 +63,6 @@ test("edits and saves; the new name shows in the sidebar and header without a re
   const form = details(page);
   await form.getByLabel("Name").fill("  Shop API ");
   await form.getByLabel("Description").fill("Checkout and cart.");
-  await expect(form.getByText("18 / 280")).toBeVisible();
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form.getByRole("status")).toHaveText("Saved.");
   await expect(form.getByLabel("Name")).toHaveValue("Shop API");
@@ -81,22 +81,22 @@ test("shows validation errors next to the fields", async ({ page }) => {
   const form = details(page);
   await form.getByLabel("Name").fill("   ");
   await form.getByLabel("Description").fill("x".repeat(281));
-  await expect(form.getByText("281 / 280")).toBeVisible();
+  await expect(form.getByText("281 / 280 characters. Shorten it to save.")).toBeVisible();
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form.getByLabel("Name")).toHaveAttribute("aria-invalid", "true");
   await expect(form.getByLabel("Name")).toHaveAccessibleDescription("Enter a project name.");
-  await expect(form.getByLabel("Description")).toHaveAccessibleDescription(/281 \/ 280 Use at most 280 characters\./);
+  await expect(form.getByLabel("Description")).toHaveAccessibleDescription("Use at most 280 characters.");
   await expect(form.getByRole("status")).toHaveText("Fix the highlighted fields to save.");
   await expect(form.getByLabel("Name")).toBeFocused();
 
-  await form.getByRole("button", { name: "Cancel" }).click();
+  await form.getByRole("button", { name: "Discard" }).click();
   await expect(form.getByLabel("Name")).toHaveValue("Shop");
   await expect(form.getByLabel("Name")).not.toHaveAttribute("aria-invalid", "true");
 });
 
 test("a viewer sees the settings read-only", async ({ page }) => {
   await signIn(page, VIEWER);
-  await expect(page.getByText("You can see these settings. Only project admins and editors can change them.")).toBeVisible();
+  await expect(page.getByText("You can view these settings. Only project admins and editors can change them.")).toBeVisible();
   const form = details(page);
   await expect(form.getByLabel("Name")).toBeDisabled();
   await expect(form.getByLabel("Description")).toBeDisabled();
@@ -107,13 +107,13 @@ test("a viewer sees the settings read-only", async ({ page }) => {
 test("an empty description reads as such for a viewer", async ({ page }) => {
   await seedProject({ project: { description: "" } });
   await signIn(page, VIEWER);
-  await expect(details(page).getByText("No description yet.")).toBeVisible();
+  await expect(details(page).getByPlaceholder("No description yet.")).toHaveValue("");
 });
 
 test("an unrecorded creator leaves just the date in the Created row", async ({ page }) => {
   await seedProject({ project: { created_by: null } });
   await signIn(page, VIEWER);
-  await expect(identifiers(page).locator("dd").last()).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+  await expect(identifiers(page).locator(".pgen-created")).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
   await expect(identifiers(page)).not.toContainText("Not recorded");
 });
 
@@ -121,7 +121,7 @@ test("a paused project shows a notice and an admin resumes it", async ({ page })
   await seedProject({ project: { paused_at: new Date(Date.now() - 3_600_000).toISOString(), paused_by: OLIVE } });
   await signIn(page);
   const notice = page.getByRole("region", { name: "Ingest is paused" });
-  await expect(notice).toContainText("by Olive Owner, the ingest edge refuses data sent with this project’s keys.");
+  await expect(notice).toContainText("by Olive Owner. New data is refused; the dashboard still works.");
   await notice.getByRole("button", { name: "Resume ingest" }).click();
   await expect(notice).toHaveCount(0);
 });

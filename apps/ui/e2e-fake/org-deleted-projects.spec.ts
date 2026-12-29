@@ -6,7 +6,7 @@ import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
 const SETTINGS = "/org/acme/general";
-const DANGER = "/project/shop/settings/danger";
+const DANGER = "/project/shop/settings";
 
 async function seedProject(body: Record<string, unknown> = {}) {
   await fetch(`${IDENTITY}/__fake/project`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -66,7 +66,7 @@ test("delete a project, restore it, and it is back in the switcher", async ({ pa
   await page.getByRole("button", { name: "Delete project" }).click();
   const d = page.getByRole("dialog", { name: "Delete Shop?" });
   await d.getByRole("textbox").fill("shop");
-  await d.getByRole("button", { name: "Delete Shop" }).click();
+  await d.getByRole("button", { name: "Delete project" }).click();
   await page.waitForURL((url) => url.pathname === SETTINGS);
   expect(await projectsInOrgMenu(page)).toContain("0 projects");
 

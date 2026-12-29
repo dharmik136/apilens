@@ -38,24 +38,34 @@ async function signIn(page: Page, next: string) {
   await page.waitForURL((url) => url.pathname === next.split("?")[0]);
 }
 
-const TABS: readonly { name: string; path: string; ready: (page: Page) => Promise<void>; labels: string }[] = [
+const TABS: readonly { name: string; title: string; path: string; ready: (page: Page) => Promise<void>; labels: string }[] = [
   {
     name: "Members",
+    title: "Members",
     path: "/project/shop/access",
     ready: (page) => expect(page.getByRole("table", { name: "People with access to Shop" }).locator("tbody tr").first()).toBeVisible(),
-    labels: ".am-role",
+    labels: "main .ah-badge",
   },
   {
     name: "API keys",
+    title: "API keys",
+    path: "/project/shop/access/keys",
+    ready: (page) => expect(page.getByRole("table", { name: "Active API keys" }).locator("tbody tr")).toHaveCount(3),
+    labels: "main .ah-badge",
+  },
+  {
+    name: "Revoked API keys",
+    title: "API keys",
     path: "/project/shop/access/keys?inactive=1",
-    ready: (page) => expect(page.getByRole("region", { name: "API keys" }).locator("tbody tr.pk-row")).toHaveCount(5),
-    labels: ".ak-status",
+    ready: (page) => expect(page.getByRole("table", { name: "Revoked and expired API keys" }).locator("tbody tr")).toHaveCount(2),
+    labels: "main .ah-badge",
   },
   {
     name: "Activity",
+    title: "Activity",
     path: "/project/shop/access/activity",
-    ready: (page) => expect(page.getByRole("region", { name: "Activity log", exact: true }).locator("tbody tr.acl-row").first()).toBeVisible(),
-    labels: "",
+    ready: (page) => expect(page.locator("main button.acl-row").first()).toBeVisible(),
+    labels: ".acl-day__h, .acl-time",
   },
 ];
 
@@ -131,7 +141,7 @@ for (const tab of TABS) {
         await page.setViewportSize({ width, height });
         await page.goto(tab.path);
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-        await expect(page.getByRole("heading", { level: 1, name: "Access", exact: true })).toBeVisible();
+        await expect(page.getByRole("heading", { level: 1, name: tab.title, exact: true })).toBeVisible();
         await tab.ready(page);
 
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${at} scrolls sideways`).toBe(true);
@@ -150,7 +160,7 @@ for (const tab of TABS) {
           for (const l of labels) expect.soft(l.ratio, `${at}: ${l.label}`).toBeGreaterThanOrEqual(4.5);
         }
         // Non-text: the borders of the filters, selects and search fields at 3:1.
-        for (const b of await measure(page, ".app-main select.om-select, .app-main .acl-select, .app-main .ak-tools__select, .app-main .ls-in", "border")) {
+        for (const b of await measure(page, ".app-main .st-input, .app-main .ls-in", "border")) {
           expect.soft(b.ratio, `${at}: ${b.label}`).toBeGreaterThanOrEqual(3);
         }
 
@@ -166,20 +176,20 @@ for (const tab of TABS) {
         expect.soft(small, `${at}: targets under 24x24`).toEqual([]);
 
         const shots = process.env.ACCESS_A11Y_SHOTS;
-        if (shots) await page.screenshot({ path: `${shots}/access-${tab.name.toLowerCase().replace(" ", "-")}-${theme}-${width}.png`, fullPage: true });
+        if (shots) await page.screenshot({ path: `${shots}/access-${tab.name.toLowerCase().replaceAll(" ", "-")}-${theme}-${width}.png`, fullPage: true });
       }
     }
   });
 }
 
-test("Members by keyboard: the tabs, Add people opens a dialog that Escape closes back onto its button", async ({ page }) => {
+test("Members by keyboard: the tabs, Invite people opens a dialog that Escape closes back onto its button", async ({ page }) => {
   await signIn(page, "/project/shop/access");
   const nav = page.getByRole("navigation", { name: "Access", exact: true });
   await nav.getByRole("link", { name: "Members" }).focus();
   await page.keyboard.press("Tab");
   await expect(nav.getByRole("link", { name: "API keys" })).toBeFocused();
 
-  const add = page.getByRole("button", { name: "Add people" });
+  const add = page.getByRole("button", { name: "Invite people" });
   await add.focus();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
@@ -196,7 +206,7 @@ test("API keys by keyboard: Revoke opens on Cancel, Escape returns focus to the 
   const actions = page.getByRole("button", { name: "Actions for Staging worker" });
   await actions.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("menuitem", { name: "Edit access" })).toBeFocused();
+  await expect(page.getByRole("menuitem", { name: "Rotate" })).toBeFocused();
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
@@ -210,7 +220,7 @@ test("API keys by keyboard: Revoke opens on Cancel, Escape returns focus to the 
 
 test("Activity by keyboard: an event opens its detail panel and Escape returns focus to the row", async ({ page }) => {
   await signIn(page, "/project/shop/access/activity");
-  const open = page.getByRole("region", { name: "Activity log", exact: true }).locator("tbody tr.acl-row").first().getByRole("button");
+  const open = page.locator("main button.acl-row").first();
   await open.focus();
   await page.keyboard.press("Enter");
   const panel = page.getByRole("dialog");
