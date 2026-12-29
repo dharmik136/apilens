@@ -265,7 +265,7 @@ function SdkCard() {
           <span aria-hidden="true">→</span>
           <span className="prv-flow__n">apiLens</span>
         </p>
-        <pre className="st-code" aria-label="Python example">
+        <pre className="st-code" tabIndex={0} aria-label="Python example">
           <code>
             {"instrument_app(app, client,\n    "}
             <span className="k">redact_query_params</span>

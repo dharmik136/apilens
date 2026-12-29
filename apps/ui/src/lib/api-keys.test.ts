@@ -294,7 +294,7 @@ describe("revealSnippet", () => {
     expect(revealSnippet("apl_live_x", { canCreateApps: true, appIds: null }, slugs, ingest)).toBe(
       `export APILENS_API_KEY=apl_live_x\nexport APILENS_BASE_URL=https://ingest.example.com/v1\nexport APILENS_APP_ID=${APP_NAME_PLACEHOLDER}`,
     );
-    expect(revealAppHint({ canCreateApps: true, appIds: null })).toContain("The app is created automatically");
+    expect(revealAppHint({ canCreateApps: true, appIds: null })).toContain("The app appears in Apps automatically");
   });
 
   it("names an allowed app for a key limited to apps", () => {
