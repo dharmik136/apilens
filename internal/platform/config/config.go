@@ -62,7 +62,7 @@ type Config struct {
 // SectionsConfig releases the sections of the incidents work
 // (docs/specs/incidents.md) one at a time, so each can ship before the
 // whole feature is ready. A section that is off shows "Coming soon".
-// Incidents and NotificationChannels are on by default, the others off.
+// Incidents, Errors and NotificationChannels are on by default, the others off.
 type SectionsConfig struct {
 	// Incidents shows the Incidents pages and the open-incident badge.
 	Incidents bool `koanf:"incidents"`
@@ -604,7 +604,7 @@ func Defaults() map[string]any {
 		"integrations.allow_any_repository_host": false,
 
 		"sections.incidents":             true,
-		"sections.errors":                false,
+		"sections.errors":                true,
 		"sections.notification_channels": true,
 		"sections.detectors":             false,
 		"sections.rum":                   false,

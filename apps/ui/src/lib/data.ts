@@ -42,6 +42,7 @@ export const VIEWS = [
   { slug: "incidents", label: "Incidents", section: "Monitor" },
   { slug: "explore", label: "Explore", section: "Monitor" },
   { slug: "traffic", label: "Traffic", section: "Monitor" },
+  { slug: "errors", label: "Errors", section: "Monitor" },
   { slug: "access", label: "Access", section: "Configure" },
 ] as const;
 /** Where a project opens. */

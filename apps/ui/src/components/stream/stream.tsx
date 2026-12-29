@@ -44,15 +44,15 @@ export function StreamTabs({ label, tabs }: { label: string; tabs: { key: string
 type Option = { key: string; text: string; href: string; current: boolean };
 
 /**
- * One choice of a filter (environment, source, sort) as a compact menu: `Environment: All`, which
+ * One choice of a filter (environment, source, sort) as a compact menu: `Environment All`, which
  * opens the options as links. Server rendered, no script; the choice lives in the URL.
  */
 export function StreamChoice({ label, options }: { label: string; options: Option[] }) {
   const current = options.find((o) => o.current) ?? options[0];
   return (
     <details className="st-menu">
-      <summary aria-label={`${label}: ${current?.text ?? ""}`}>
-        <span className="st-menu__label">{label}</span>
+      <summary>
+        <span className="st-menu__label">{label}</span>{" "}
         <span className="st-menu__value">{current?.text}</span>
         <svg viewBox="0 0 12 12" aria-hidden="true">
           <path d="M3 4.5 6 7.5 9 4.5" />

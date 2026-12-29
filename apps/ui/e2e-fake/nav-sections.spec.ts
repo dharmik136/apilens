@@ -33,7 +33,7 @@ test("the rail lists Incidents with its open count, the pages by area, then Acce
   // Folded to icons until hovered, which shows the pages of the open area.
   await pages.hover();
   await expect(pages.getByRole("button", { name: "API" })).toHaveAttribute("aria-expanded", "true");
-  await expect(pages.getByRole("link")).toHaveText([/Incidents\s*2/, "Explore", "Traffic", "Access", "Project settings"]);
+  await expect(pages.getByRole("link")).toHaveText([/Incidents\s*2/, "Explore", "Traffic", "Errors", "Access", "Project settings"]);
   await expect(pages.locator(".rl-group--settings").getByRole("link")).toHaveText(["Access", "Project settings"]);
   await page.screenshot({ path: test.info().outputPath("rail-sections.png") });
 });

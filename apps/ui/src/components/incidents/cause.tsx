@@ -1,12 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { setIncidentCause } from "@/app/project/[project]/incidents/[ref]/actions";
 import { formatPercent } from "@/lib/format";
 import type { IncidentCause, IncidentIssue } from "@/lib/identity";
+import { DEFAULT_ISSUE_RANGE, issueHref } from "@/lib/issues";
 import { useCan } from "@/lib/permissions";
 import "./incidents.css";
+
+const issueLink = (project: string, issue: IncidentIssue) => issueHref(project, issue.id, { range: DEFAULT_ISSUE_RANGE, env: "" });
 
 /** What kind of Issue it is and how much of the failures it is behind, on one quiet line. */
 function issueMeta(issue: IncidentIssue, share: string): string {
@@ -44,7 +48,11 @@ export function IncidentCauseSection({ project, incidentRef, cause, related }: {
       <h2>Cause</h2>
       {cause ? (
         <div className="inc-cause__card" role="group" aria-label="Cause card">
-          <strong>{cause.title}</strong>
+          <strong>
+            <Link className="inc-link" href={issueLink(project, cause)}>
+              {cause.title}
+            </Link>
+          </strong>
           <span className="inc-actor">{issueMeta(cause, cause.edited ? "chosen by a person" : cause.share === null ? "" : `behind ${formatPercent(cause.share, { digits: 0 })} of the failures`)}</span>
         </div>
       ) : (
@@ -56,7 +64,9 @@ export function IncidentCauseSection({ project, incidentRef, cause, related }: {
           <ul className="inc-cause__related" aria-label="Related issues">
             {relatedIssues.map((issue) => (
               <li key={issue.id}>
-                <span>{issue.title}</span>
+                <Link className="inc-link" href={issueLink(project, issue)}>
+                  {issue.title}
+                </Link>
                 <span className="inc-actor">{issueMeta(issue, issue.share === null ? "" : `${formatPercent(issue.share, { digits: 0 })} of the failures`)}</span>
                 {allowed ? (
                   <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => choose(issue)} disabled={pending} aria-label={`Make ${issue.title} the cause`}>
