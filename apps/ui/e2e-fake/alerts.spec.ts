@@ -47,7 +47,7 @@ test.afterEach(async () => {
 
 test("an admin creates one channel of each kind, tests, edits and deletes", async ({ page }) => {
   await signIn(page);
-  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Notification channels" })).toBeVisible();
+  await expect(page.locator("header.ph").getByRole("heading", { level: 1, name: "Notification channels" })).toBeVisible();
 
   await addChannel(page, "On-call", "Email", { "Email addresses": "oncall@example.com" });
   await addChannel(page, "#ops", "Slack", { "Incoming webhook URL": "https://hooks.slack.com/services/T0/B0/ok" });
@@ -120,6 +120,6 @@ test("with the switch off it says Coming soon", async ({ page }) => {
   await post("/__fake/sections", {});
   await signIn(page);
   await expect(page.getByText("Coming soon")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Notification channels" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Notification channels" })).toBeVisible();
   await expect(page.getByRole("form", { name: "Add a channel" })).toHaveCount(0);
 });

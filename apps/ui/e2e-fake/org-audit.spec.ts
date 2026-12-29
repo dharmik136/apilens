@@ -26,9 +26,9 @@ async function signIn(page: Page, next: string, role: "owner" | "admin" | "membe
 
 /** The settings menu beside the section (General, SSO, Audit log). */
 const tabs = (page: Page) => page.getByRole("navigation", { name: "Organization settings" });
-const log = (page: Page) => page.getByRole("region", { name: "Activity log", exact: true });
-const rows = (page: Page) => log(page).locator("tbody tr.acl-row");
-const projectCells = (page: Page) => rows(page).locator("td[data-label=Project]");
+const log = (page: Page) => page.locator("main");
+const rows = (page: Page) => log(page).locator("button.acl-row");
+const projectCells = (page: Page) => rows(page).locator(".acl-project");
 
 test.beforeEach(async () => {
   await seedAudit();
@@ -52,38 +52,37 @@ test("owners and admins get Audit log in the settings menu; members and viewers 
   await expect(tabs(page).getByRole("link")).toHaveText(["General", "SSO"]);
   const res = await page.goto(PATH);
   expect(res?.status()).toBe(200);
-  await expect(page.getByRole("heading", { name: "You can’t see this organization’s audit log" })).toBeVisible();
-  await expect(log(page)).toHaveCount(0);
+  await expect(page.getByText("Only owners and admins see the audit log")).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
 });
 
-test("lists org-wide and project events with a Project column, and filters by project in the URL", async ({ page }) => {
+test("lists org-wide and project events, each with its project, and filters by project in the URL", async ({ page }) => {
   await signIn(page, `${PATH}?group=access`);
-  await expect(log(page).getByRole("columnheader", { name: "Project" })).toBeVisible();
   // Org-wide invitations, role changes and SSO sit next to shop's access changes.
   await expect(rows(page)).toHaveCount(13);
   await expect(projectCells(page).filter({ hasText: "Organization" })).toHaveCount(5);
-  await expect(rows(page).first().getByRole("button")).toHaveText("Ada Admin changed tom@example.com’s role to Editor");
+  await expect(rows(page).first().locator(".acl-what")).toHaveText("Ada Admin changed tom@example.com’s role to Editor");
   await expect(projectCells(page).first()).toHaveText(/^shop$/i);
 
-  await log(page).getByLabel("Project").selectOption({ label: "shop" });
+  await log(page).getByLabel("Project", { exact: true }).selectOption({ label: "shop" });
   await page.waitForURL((url) => url.searchParams.get("project") === "shop" && url.searchParams.get("group") === "access");
   await expect(rows(page)).toHaveCount(8);
   await expect(projectCells(page)).toHaveText(Array(8).fill(/^shop$/i));
 
   // The detail panel names the project too.
-  await rows(page).first().getByRole("button").click();
+  await rows(page).first().click();
   const panel = page.getByRole("dialog", { name: "Ada Admin changed tom@example.com’s role to Editor" });
   await expect(panel.getByRole("definition").filter({ hasText: /^shop$/i })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
 
-  await log(page).getByLabel("Project").selectOption({ label: "All projects" });
+  await log(page).getByLabel("Project", { exact: true }).selectOption({ label: "All projects" });
   await page.waitForURL((url) => !url.searchParams.has("project"));
   await expect(rows(page)).toHaveCount(13);
 
   // A project the organization does not have is dropped, not an error.
   await page.goto(`${PATH}?project=nope&group=access`);
-  await expect(log(page).getByLabel("Project")).toHaveValue("");
+  await expect(log(page).getByLabel("Project", { exact: true })).toHaveValue("");
   await expect(rows(page)).toHaveCount(13);
 });
 
@@ -103,9 +102,9 @@ test("exports the current filter, across the organization or for one project", a
   const all = await csv("/api/orgs/acme/audit-export");
   expect(all).toHaveLength(40);
 
-  await log(page).getByLabel("Project").selectOption({ label: "shop" });
+  await log(page).getByLabel("Project", { exact: true }).selectOption({ label: "shop" });
   await page.waitForURL((url) => url.searchParams.get("project") === "shop");
-  await log(page).getByLabel("Action").selectOption({ label: "API keys" });
+  await log(page).getByLabel("Kind of change").selectOption({ label: "API keys" });
   await page.waitForURL((url) => url.searchParams.get("group") === "keys");
   const href = await log(page).getByRole("link", { name: "Export CSV" }).getAttribute("href");
   expect(href).toBe("/api/orgs/acme/audit-export?project=shop&group=keys");
@@ -121,11 +120,11 @@ test("exports the current filter, across the organization or for one project", a
 test("empty and error states", async ({ page }) => {
   await seedAudit({ events: [] });
   await signIn(page, PATH);
-  await expect(log(page).getByRole("heading", { name: "No activity yet" })).toBeVisible();
+  await expect(log(page).getByText("No activity yet")).toBeVisible();
 
   await seedAudit({ down: true });
   await page.reload();
-  await expect(page.locator("p[role=alert]")).toHaveText("Couldn’t load the activity log. Reload the page to try again.");
+  await expect(log(page).getByRole("alert")).toHaveText("Couldn’t load the activity log. Reload the page to try again.");
 });
 
 // Visual check (light/dark at 1440 and 390): `ORG_AUDIT_SHOTS=<dir> pnpm test:e2e:fake org-audit`.

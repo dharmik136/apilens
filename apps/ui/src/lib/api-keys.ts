@@ -219,6 +219,21 @@ export function filterKeys<K extends Pick<ApiKey, "revoked_at" | "expires_at" | 
   });
 }
 
+/**
+ * The page's two lists (Figma 08 API keys): `active` (every key that still works) and `revoked`
+ * (expired or revoked). `?inactive=1`, or a state filter of expired or revoked, opens the second.
+ */
+export type KeyView = "active" | "revoked";
+
+export function keyView(filter: KeyFilter): KeyView {
+  return filter.inactive ? "revoked" : "active";
+}
+
+/** The keys of `view`, in the list's order. */
+export function keysInView<K extends Pick<ApiKey, "revoked_at" | "expires_at" | "rotated_to">>(keys: readonly K[], view: KeyView, now = Date.now()): K[] {
+  return keys.filter((k) => isInactive(keyState(k, now)) === (view === "revoked"));
+}
+
 /** How many keys "Show inactive" would add. */
 export function inactiveCount(keys: readonly Pick<ApiKey, "revoked_at" | "expires_at" | "rotated_to">[], now = Date.now()): number {
   return keys.filter((k) => isInactive(keyState(k, now))).length;
@@ -443,7 +458,7 @@ export function revealSnippet(raw: string, access: KeyAccess, slugs: ReadonlyMap
 export function revealAppHint(access: KeyAccess): string {
   if (access.appIds !== null) return "Use the name of an app this key is limited to; data with any other app name is rejected.";
   if (!access.canCreateApps) return "Use the name of an app the project already has: this key doesn’t create apps. Without a name, data goes to the project’s default app.";
-  return "Name your service with APILENS_APP_ID (or app_id in the SDK config). The app appears in Apps automatically when its first data arrives; without a name, data goes to the project’s default app.";
+  return "Name your service with APILENS_APP_ID (or app_id in the SDK config). The app is created automatically when its first data arrives; without a name, data goes to the project’s default app.";
 }
 
 /** The keys list's page sizes. */

@@ -13,12 +13,10 @@ import {
   setDetectorSensitivity,
 } from "@/app/project/[project]/settings/detector-actions";
 import { DETECTORS_LOAD_FAILED, DETECTORS_READ_ONLY } from "@/lib/alerts";
-import { PROJECT_SETTINGS } from "@/lib/data";
 import type { DetectorExclusion, DetectorList, DetectorSetting, LearningApp, Mute, Sensitivity } from "@/lib/identity";
 import { useCan } from "@/lib/permissions";
 import { projectHref } from "@/lib/routes";
-import { PageHeader } from "../page-header";
-import { Notice } from "../notice";
+import { ReadOnlyNote, SettingsCard, SettingsPage } from "../settings/settings";
 import { ErrorState } from "../states";
 import "../org-settings/members.css";
 import "../org-settings/org-settings.css";
@@ -71,34 +69,24 @@ export function DetectorsSettings({
 }) {
   const manage = useCan("alerts.manage").allowed;
   return (
-    <div className="page page--measure os al-form">
-      <PageHeader title={PROJECT_SETTINGS.label} lead={PROJECT_SETTINGS.lead} section="Detectors" className="os-head">
-        <p className="al-lead">Built-in checks that watch your traffic and open an Incident when something breaks. Each one notifies all of the project’s notification channels.</p>
-      </PageHeader>
-
-      {manage ? null : (
-        <Notice icon="lock" role="note">
-          {DETECTORS_READ_ONLY}
-        </Notice>
-      )}
+    <SettingsPage title="Detectors" lead="Built-in checks that watch your traffic and open an Incident when something breaks.">
+      {manage ? null : <ReadOnlyNote>{DETECTORS_READ_ONLY}</ReadOnlyNote>}
 
       {detectors === null ? (
         <ErrorState text={DETECTORS_LOAD_FAILED} href={projectHref(project, "settings", "detectors")} />
       ) : (
-        <section className="os-card" aria-labelledby="al-detectors-h">
-          <div className="os-card__head">
-            <h2 id="al-detectors-h">Detectors</h2>
-            <p>
-              {detectors.filter((d) => d.enabled).length} of {detectors.length === 1 ? "1 Detector" : `${detectors.length} Detectors`} on.
-            </p>
-          </div>
+        <SettingsCard
+          id="al-detectors"
+          title="Built-in checks"
+          description={`${detectors.filter((d) => d.enabled).length} of ${detectors.length === 1 ? "1 Detector" : `${detectors.length} Detectors`} on.`}
+        >
           <ul className="al-channels" aria-label="Detectors">
             {detectors.map((d) => (
               <DetectorRow key={d.key} project={project} detector={d} manage={manage} apps={apps} />
             ))}
           </ul>
           {learning.length > 0 ? (
-            <ul className="al-meta" aria-label="Learning period">
+            <ul className="al-meta al-learning" aria-label="Learning period">
               {learning.map((l) => (
                 <li key={`${l.app}/${l.environment}`}>
                   {l.app} · {l.environment}: learning until {learningUntil(l.until)}
@@ -106,7 +94,7 @@ export function DetectorsSettings({
               ))}
             </ul>
           ) : null}
-        </section>
+        </SettingsCard>
       )}
       {detectors === null ? null : (
         <>
@@ -114,7 +102,7 @@ export function DetectorsSettings({
           <MutesCard project={project} detectors={detectors} apps={apps} rules={rules} mutes={mutes} manage={manage} />
         </>
       )}
-    </div>
+    </SettingsPage>
   );
 }
 
@@ -166,11 +154,7 @@ function ExclusionsCard({ project, detectors, apps, exclusions, manage }: { proj
   const endpointKinds = statusKinds || detector === "latency_regression";
   const nameOf = (key: string) => detectors.find((d) => d.key === key)?.name ?? key;
   return (
-    <section className="os-card" aria-labelledby="al-exclusions-h">
-      <div className="os-card__head">
-        <h2 id="al-exclusions-h">Exclusions</h2>
-        <p>An excluded app, endpoint or status code never counts toward that Detector, including the app-level view.</p>
-      </div>
+    <SettingsCard id="al-exclusions" title="Exclusions" description="An excluded app, endpoint or status code never counts toward that Detector, including the app-level view.">
       <ul className="al-channels" aria-label="Exclusions">
         {exclusions.length === 0 ? <li className="al-meta">No Exclusions.</li> : null}
         {exclusions.map((e) => (
@@ -241,7 +225,7 @@ function ExclusionsCard({ project, detectors, apps, exclusions, manage }: { proj
           <Note note={note} />
         </form>
       ) : null}
-    </section>
+    </SettingsCard>
   );
 }
 
@@ -258,11 +242,11 @@ function MutesCard({ project, detectors, apps, rules, mutes, manage }: { project
   const isDetector = target.startsWith("detector:");
   const targetName = (m: Mute) => (m.detector ? (detectors.find((d) => d.key === m.detector)?.name ?? m.detector) : `Rule ${rules.find((r) => r.id === m.rule_id)?.name ?? "deleted"}`);
   return (
-    <section className="os-card" aria-labelledby="al-mutes-h">
-      <div className="os-card__head">
-        <h2 id="al-mutes-h">Mutes</h2>
-        <p>A Mute silences a Detector or an Alert rule for a while. An Incident that opens meanwhile is still recorded, labelled muted, and sends no notification.</p>
-      </div>
+    <SettingsCard
+      id="al-mutes"
+      title="Mutes"
+      description="A Mute silences a Detector or an Alert rule for a while. An Incident that opens meanwhile is still recorded, labelled muted, and sends no notification."
+    >
       <ul className="al-channels" aria-label="Mutes">
         {mutes.length === 0 ? <li className="al-meta">No Mutes.</li> : null}
         {mutes.map((m) => (
@@ -356,7 +340,7 @@ function MutesCard({ project, detectors, apps, rules, mutes, manage }: { project
           <Note note={note} />
         </form>
       ) : null}
-    </section>
+    </SettingsCard>
   );
 }
 

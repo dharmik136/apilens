@@ -1,11 +1,11 @@
-// Project settings → Ingest health (#602) against the fake identity (e2e-fake/fake-identity.ts),
+// Project settings → Stats, one app's ingest health (#602), against the fake identity (e2e-fake/fake-identity.ts),
 // which serves shop's apps (`GET /project`), their ingest-edge counters per UTC day
 // (`GET /apps/{id}/ingest-stats`, 503 when seeded off) and their SDK counters (`sdk_stats` of
 // `GET /apps/{id}/status`). No email is sent by any test here.
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
-const INGEST = "/project/shop/settings/ingest";
+const INGEST = "/project/shop/settings/stats";
 const SHOP = "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
 const WORKER = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
 
@@ -48,14 +48,12 @@ test.beforeEach(async () => {
 test("shows the edge counters, the SDK drops by reason and links to the runbook", async ({ page }) => {
   await seedApps([{ id: SHOP, slug: "shop", name: "Shop", ingest: INGEST_DAYS, sdk_stats: SDK_STATS }]);
   await signIn(page);
-  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Ingest health" })).toBeVisible();
   const runbook = page.getByRole("link", { name: "What to do when a counter moves" });
   await expect(runbook).toHaveAttribute("href", /\/ingest\/ingest-health$/);
   await expect(runbook).toHaveAttribute("target", "_blank");
 
   // Totals over the last 7 days, with shares.
-  const tiles = edge(page).getByRole("definition");
-  await expect(tiles).toHaveText(["1,900Records stored", "1005.0% of received", "90.5% of accepted", "1005.3% of accepted"]);
+  await expect(edge(page).locator(".st-tile")).toHaveText(["Accepted1,900Records stored", "Rejected1005.0% of received", "Truncated90.5% of accepted", "Masked1005.3% of accepted"]);
   // No SDK drops reported: nothing extra (#927).
   await expect(edge(page).getByRole("table", { name: "Dropped by the SDK, by reason" })).toHaveCount(0);
   await expect(edge(page)).toContainText("Records Shop sent in the last 7 days (UTC)");
@@ -105,9 +103,9 @@ test("shows what the SDKs dropped before sending next to the server-side rejects
   await seedApps([{ id: SHOP, slug: "shop", name: "Shop", ingest: days }]);
   await signIn(page);
 
-  const tiles = edge(page).getByRole("definition");
-  await expect(edge(page).getByRole("term")).toHaveText(["Accepted", "Rejected", "Dropped by the SDK", "Truncated", "Masked"]);
-  await expect(tiles.nth(2)).toHaveText("19Lost before reaching the edge");
+  const tiles = edge(page).locator(".st-tile");
+  await expect(tiles.locator(".st-tile__l")).toHaveText(["Accepted", "Rejected", "Dropped by the SDK", "Truncated", "Masked"]);
+  await expect(tiles.nth(2)).toHaveText("Dropped by the SDK19Lost before reaching the edge");
 
   const reasons = edge(page).getByRole("table", { name: "Dropped by the SDK, by reason" });
   await expect(reasons.getByRole("rowheader")).toHaveText(["Still failing after retriesretries_exhausted", "Queue full (record limit)queue_full"]);
@@ -125,15 +123,15 @@ test("says so when nothing was counted or the install keeps no counters", async 
     { id: WORKER, slug: "worker", name: "Worker", ingest: "off", sdk_stats: { instances: 1, sent_records: 40 } },
   ]);
   await signIn(page);
-  await expect(edge(page).getByRole("definition").first()).toHaveText("0Records stored");
+  await expect(edge(page).locator(".st-tile").first()).toHaveText("Accepted0Records stored");
   await expect(sdks(page)).toContainText("No SDK instance sent a heartbeat in the last hour");
   await expect(sdks(page).getByRole("table")).toHaveCount(0);
 
-  const picker = page.getByRole("combobox", { name: /App/ });
+  const picker = edge(page).getByRole("combobox", { name: "App" });
   await expect(picker).toHaveValue("shop");
   await picker.selectOption("worker");
   await page.waitForURL((url) => url.searchParams.get("app") === "worker");
-  await expect(edge(page)).toContainText("This APILens install keeps no ingest counters");
+  await expect(edge(page)).toContainText("This apiLens install keeps no ingest counters");
   await expect(edge(page).getByRole("table")).toHaveCount(0);
   await expect(sdks(page)).toContainText("Nothing dropped by the 1 instance seen in the last hour.");
   await expect(sdks(page)).toContainText("Sent40 records");
@@ -146,7 +144,7 @@ test("an unknown app in the URL falls back to the project's first app", async ({
   ]);
   await signIn(page);
   await page.goto(`${INGEST}?app=nope`);
-  await expect(page.getByRole("combobox", { name: /App/ })).toHaveValue("shop");
+  await expect(edge(page).getByRole("combobox", { name: "App" })).toHaveValue("shop");
   await expect(sdks(page)).toContainText("1 batch failed");
 });
 

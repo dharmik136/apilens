@@ -25,23 +25,23 @@ test("opens on Members with every tab for an admin", async ({ page }) => {
   await expect(tabs(page).getByRole("link")).toHaveText(["Members", "API keys", "Activity"]);
   await expect(tabs(page).getByRole("link", { name: "Members" })).toHaveAttribute("aria-current", "page");
   await expect(tabs(page).locator("[aria-current]")).toHaveCount(1);
-  await expect(page.getByRole("heading", { level: 1, name: "Access" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Members" })).toBeVisible();
   await expect(page).toHaveTitle(/^Access · shop/);
 });
 
 test("deep links open each tab and the tabs link to each other", async ({ page }) => {
   await signIn(page, "/project/shop/access/keys");
   await expect(tabs(page).getByRole("link", { name: "API keys" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("region", { name: "API keys" }).locator("tbody tr.pk-row")).toHaveCount(1);
+  await expect(page.getByRole("table", { name: "Active API keys" }).locator("tbody tr")).toHaveCount(1);
   await expect(page).toHaveTitle(/^Access · shop/);
 
   await page.goto("/project/shop/access/activity");
-  await expect(page.getByRole("heading", { level: 1, name: "Access" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Activity" })).toBeVisible();
   await expect(tabs(page).getByRole("link", { name: "Activity" })).toHaveAttribute("aria-current", "page");
 
   await tabs(page).getByRole("link", { name: "Members" }).click();
   await page.waitForURL((url) => url.pathname === "/project/shop/access");
-  await expect(page.getByRole("heading", { level: 1, name: "Access" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Members" })).toBeVisible();
 });
 
 test("the old /settings/keys redirects permanently to Access › API keys, keeping the query", async ({ page }) => {
@@ -60,9 +60,9 @@ test("a viewer sees Members and API keys read-only and no Activity tab", async (
   await tabs(page).getByRole("link", { name: "API keys" }).click();
   await page.waitForURL((url) => url.pathname === "/project/shop/access/keys");
   await expect(page.getByText("You can see this project’s keys but not change them.", { exact: false })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Revoke" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Actions for|Create key)/ })).toHaveCount(0);
   await page.goto("/project/shop/access/activity");
-  await expect(page.getByRole("heading", { name: "You can’t see this project’s activity log" })).toBeVisible();
+  await expect(page.getByText("Only admins see activity")).toBeVisible();
 });
 
 test("unknown and nested tabs are 404, and so is a project the user cannot see", async ({ page }) => {

@@ -58,6 +58,25 @@ export interface SnippetInput {
   ingestUrl: string;
   /** The SDK's capture profile; undefined renders {@link DEFAULT_POSTURE}. */
   posture?: Posture;
+  /**
+   * Only what it takes to send data (Project settings › SDK setup): the code without the capture
+   * profile, the starter masking and the comments; onboarding keeps the documented rollout.
+   */
+  minimal?: boolean;
+}
+
+/** A code snippet's lines that only tune what is sent (profile, masking) or explain; `minimal` drops them. */
+const TUNING = /capture[_-]?profile|captureProfile|redact|Redact|^\s*(#|\/\/) /;
+
+/** `snippet` without its tuning lines and trailing comments (see {@link SnippetInput.minimal}). */
+function minimalSnippet(snippet: Snippet): Snippet {
+  if (snippet.id !== "code") return snippet;
+  const code = snippet.code
+    .split("\n")
+    .filter((l) => !TUNING.test(l))
+    .map((l) => l.replace(/\s+(#|\/\/) .*$/, ""))
+    .join("\n");
+  return { ...snippet, code };
 }
 
 /**
@@ -106,7 +125,7 @@ export const APP_NAME_COMMENT = "or set APILENS_APP_ID; the app appears in APILe
  * name creates the app; data with no name goes to the project's default app.
  */
 export function appNameNote(appId: string): string {
-  return `The app name (${appId} here) picks the app. It appears in Apps automatically when its first data arrives; name each service differently. Without a name, data goes to the project’s default app.`;
+  return `The app name (${appId} here) picks the app. It is created automatically when its first data arrives; name each service differently. Without a name, data goes to the project’s default app.`;
 }
 
 const MASK_COMMENT = "Masked on top of the built-ins (passwords, tokens, card numbers).";
@@ -197,8 +216,9 @@ function sdkSnippets(language: string, key: string, appId: string, ingestUrl: st
 }
 
 /** The SDK snippets for `language`, in the order to follow them; empty for a language without one. */
-export function snippetsFor({ language, apiKey, appId, ingestUrl, posture = DEFAULT_POSTURE }: SnippetInput): Snippet[] {
+export function snippetsFor({ language, apiKey, appId, ingestUrl, posture = DEFAULT_POSTURE, minimal = false }: SnippetInput): Snippet[] {
   const lang = languageOf(language);
   if (!lang) return [];
-  return sdkSnippets(lang.id, apiKey || KEY_PLACEHOLDER, appId, ingestUrl, posture);
+  const all = sdkSnippets(lang.id, apiKey || KEY_PLACEHOLDER, appId, ingestUrl, posture);
+  return minimal ? all.filter((s) => s.id !== "posture-env").map(minimalSnippet) : all;
 }

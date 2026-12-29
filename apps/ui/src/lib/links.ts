@@ -19,7 +19,7 @@ export const LINKS: PublicLinks = {
   privacy: set(process.env.APILENS_LINKS_PRIVACY),
   help: set(process.env.APILENS_LINKS_HELP),
   contact: set(process.env.APILENS_LINKS_CONTACT),
-  docs: set(process.env.APILENS_LINKS_DOCS) ?? "https://apilens.ai/docs",
+  docs: set(process.env.APILENS_LINKS_DOCS) ?? "https://docs.apilens.ai",
 };
 
 export interface NamedLink {

@@ -30,6 +30,8 @@ import {
   filterKeys,
   formatDayMonth,
   inactiveCount,
+  keyView,
+  keysInView,
   keyState,
   keyStateLabel,
   limitsText,
@@ -292,7 +294,7 @@ describe("revealSnippet", () => {
     expect(revealSnippet("apl_live_x", { canCreateApps: true, appIds: null }, slugs, ingest)).toBe(
       `export APILENS_API_KEY=apl_live_x\nexport APILENS_BASE_URL=https://ingest.example.com/v1\nexport APILENS_APP_ID=${APP_NAME_PLACEHOLDER}`,
     );
-    expect(revealAppHint({ canCreateApps: true, appIds: null })).toContain("The app appears in Apps automatically");
+    expect(revealAppHint({ canCreateApps: true, appIds: null })).toContain("The app is created automatically");
   });
 
   it("names an allowed app for a key limited to apps", () => {
@@ -361,6 +363,21 @@ describe("key state (#810)", () => {
     expect(parseKeyFilter(new URLSearchParams("state=bogus&inactive=yes"))).toEqual({ state: "all", inactive: false });
     expect(inactiveCount(list, now)).toBe(2);
     expect(STATE_LABEL.expiring).toBe("Expiring soon");
+  });
+
+  it("splits the keys into the Active and Revoked lists", () => {
+    const list = [
+      key({ id: "a" }),
+      key({ id: "r", expires_at: at(20), rotated_to: "a" }),
+      key({ id: "x", expires_at: at(-5) }),
+      key({ id: "v", revoked_at: at(-5) }),
+    ];
+    expect(keyView(parseKeyFilter({}))).toBe("active");
+    expect(keyView(parseKeyFilter({ inactive: "1" }))).toBe("revoked");
+    expect(keyView(parseKeyFilter({ state: "revoked" }))).toBe("revoked");
+    expect(keyView(parseKeyFilter({ state: "expiring" }))).toBe("active");
+    expect(keysInView(list, "active", now).map((k) => k.id)).toEqual(["a", "r"]);
+    expect(keysInView(list, "revoked", now).map((k) => k.id)).toEqual(["x", "v"]);
   });
 });
 

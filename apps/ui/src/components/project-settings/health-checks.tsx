@@ -11,12 +11,8 @@ import type { HealthCheck, HealthCheckEvent, HealthCheckProbe, NamedApp } from "
 import { useCan } from "@/lib/permissions";
 import { formatExact } from "@/lib/passkey-settings";
 import { useTimeZone } from "@/lib/time-zone-context";
-import { PROJECT_SETTINGS } from "@/lib/data";
-import { Notice } from "../notice";
-import { PageHeader } from "../page-header";
-import "../org-settings/org-settings.css";
+import { ReadOnlyNote, SettingsCard, SettingsEmpty, SettingsNote, SettingsPage, StatusLine } from "../settings/settings";
 import "../security/security.css";
-import "./capture.css";
 import "./health-checks.css";
 
 /** What the page loaded: each part is null when the API could not answer. */
@@ -44,58 +40,43 @@ export function HealthChecks({ project, projectName, load, search = {} }: { proj
   useCanonicalPage(pathname, search, checks ? window : null, CHECKS_PAGE);
   const appName = (id: string) => apps?.find((a) => a.id === id)?.name ?? "Unknown app";
   return (
-    <div className="page page--measure os cps hc">
-      <PageHeader title={PROJECT_SETTINGS.label} lead={PROJECT_SETTINGS.lead} section="Health checks" className="os-head">
-        <p className="hc-lede">{PROBE_POLICY} A failing check notifies every notification channel of the project.</p>
-      </PageHeader>
+    <SettingsPage title="Health checks" lead="Scheduled checks against your endpoints, from outside your apps.">
+      {manage ? null : <ReadOnlyNote>{CHECKS_READ_ONLY}</ReadOnlyNote>}
+      <SettingsNote>{PROBE_POLICY} A failing check notifies every notification channel of the project.</SettingsNote>
 
-      {manage ? null : (
-        <Notice icon="lock" role="note">
-          {CHECKS_READ_ONLY}
-        </Notice>
-      )}
-
-      <section className="os-card" aria-labelledby="hc-list">
-        <div className="os-card__head">
-          <h2 id="hc-list">Checks</h2>
-          <p>Each check’s latest probe and its last {EVENTS_SHOWN} failures, with the failed request.</p>
-        </div>
-        <div className="os-card__body">
-          {checks === null ? (
+      <SettingsCard id="hc-list" title="Checks" description={`Each check’s latest probe and its last ${EVENTS_SHOWN} failures, with the failed request.`}>
+        {checks === null ? (
+          <div className="st-card__body">
             <p className="pk-load-err" role="alert">
               Couldn’t load this project’s health checks. Reload the page to try again.
             </p>
-          ) : checks.length === 0 ? (
-            <p className="cps-empty">No health checks yet. {manage ? "Add the health endpoint of an app below and APILens starts probing it within a minute." : "A project admin can add one."}</p>
-          ) : (
-            <>
-              <ul className="hc-checks">
-                {rows.map((c) => (
-                  <CheckItem key={c.id} project={project} check={c} app={appName(c.app_id)} events={load.events[c.id] ?? null} manage={manage} />
-                ))}
-              </ul>
-              <Pagination pathname={pathname} params={search} total={window.total} {...CHECKS_PAGE} label="Health checks pages" scroll className="hc-pages" />
-            </>
-          )}
-        </div>
-      </section>
+          </div>
+        ) : checks.length === 0 ? (
+          <SettingsEmpty title="No health checks yet.">
+            {manage ? "Add the health endpoint of an app below and APILens starts probing it within a minute." : "A project admin can add one."}
+          </SettingsEmpty>
+        ) : (
+          <>
+            <ul className="hc-checks">
+              {rows.map((c) => (
+                <CheckItem key={c.id} project={project} check={c} app={appName(c.app_id)} events={load.events[c.id] ?? null} manage={manage} />
+              ))}
+            </ul>
+            <Pagination pathname={pathname} params={search} total={window.total} {...CHECKS_PAGE} label="Health checks pages" scroll />
+          </>
+        )}
+      </SettingsCard>
 
       {!manage ? null : apps === null ? (
         <p className="pk-load-err" role="alert">
           Couldn’t load this project’s apps. Reload the page to try again.
         </p>
       ) : apps.length === 0 ? (
-        <section className="os-card" aria-labelledby="hc-none">
-          <div className="os-card__head">
-            <h2 id="hc-none">No apps yet</h2>
-            <p>A health check belongs to an app. Register an app on {projectName} to add one.</p>
-          </div>
-          <div className="os-card__body" />
-        </section>
+        <SettingsCard id="hc-none" title="No apps yet" description={`A health check belongs to an app. Register an app on ${projectName} to add one.`} />
       ) : (
         <AddCheck project={project} apps={apps} environments={load.environments} />
       )}
-    </div>
+    </SettingsPage>
   );
 }
 
@@ -138,7 +119,7 @@ function CheckItem({ project, check: c, app, events, manage }: { project: string
             <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => setConfirming(false)} disabled={pending}>
               Cancel
             </button>
-            <button type="button" className={`ah-btn ah-btn--sm os-btn-danger${pending ? " is-loading" : ""}`} onClick={remove} disabled={pending}>
+            <button type="button" className={`ah-btn ah-btn--sm ah-btn--danger${pending ? " is-loading" : ""}`} onClick={remove} disabled={pending}>
               Delete check
             </button>
           </span>
@@ -274,74 +255,70 @@ function AddCheck({ project, apps, environments }: { project: string; apps: Name
 
   const bad = (f: HealthCheckField) => (error?.field === f ? " bad" : "");
   return (
-    <form className="os-card" onSubmit={submit} aria-labelledby="hc-add" noValidate>
-      <div className="os-card__head">
-        <h2 id="hc-add">Add a check</h2>
-        <p>Use an endpoint that answers fast and touches what the app needs, such as a database ping. Redirects are not followed.</p>
-      </div>
-      <div className="os-card__body hc-form">
-        <div className="ob-f">
-          <label className="ob-l" htmlFor="hc-app">
-            App
-          </label>
-          <div className={`ob-in${bad("app_id")}`}>
-            <select id="hc-app" value={appId} onChange={(e) => change(setAppId)(e.target.value)}>
-              {apps.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name === a.slug ? a.slug : `${a.name} (${a.slug})`}
-                </option>
-              ))}
-            </select>
+    <form onSubmit={submit} aria-labelledby="hc-add-title" noValidate>
+      <SettingsCard id="hc-add" title="Add a check" description="Use an endpoint that answers fast and touches what the app needs, such as a database ping. Redirects are not followed.">
+        <div className="st-card__body hc-form">
+          <div className="ob-f">
+            <label className="ob-l" htmlFor="hc-app">
+              App
+            </label>
+            <div className={`ob-in${bad("app_id")}`}>
+              <select id="hc-app" value={appId} onChange={(e) => change(setAppId)(e.target.value)}>
+                {apps.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name === a.slug ? a.slug : `${a.name} (${a.slug})`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="ob-f">
+            <label className="ob-l" htmlFor="hc-env">
+              Environment
+            </label>
+            <div className={`ob-in${bad("environment")}`}>
+              <input id="hc-env" value={environment} list="hc-envs" maxLength={64} autoComplete="off" spellCheck={false} onChange={(e) => change(setEnvironment)(e.target.value)} />
+              <datalist id="hc-envs">
+                {environments.map((env) => (
+                  <option key={env} value={env} />
+                ))}
+              </datalist>
+            </div>
+          </div>
+          <div className="ob-f">
+            <label className="ob-l" htmlFor="hc-url">
+              URL<small>GET, http or https, a public address</small>
+            </label>
+            <div className={`ob-in${bad("url")}`}>
+              <input
+                id="hc-url"
+                type="url"
+                value={url}
+                placeholder="https://api.example.com/healthz"
+                maxLength={2048}
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={error?.field === "url"}
+                onChange={(e) => change(setUrl)(e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="ob-f hc-expected">
+            <label className="ob-l" htmlFor="hc-expected">
+              Expected status
+            </label>
+            <div className={`ob-in${bad("expected_status")}`}>
+              <input id="hc-expected" inputMode="numeric" value={expected} maxLength={3} onChange={(e) => change(setExpected)(e.target.value.replace(/\D/g, ""))} />
+            </div>
           </div>
         </div>
-        <div className="ob-f">
-          <label className="ob-l" htmlFor="hc-env">
-            Environment
-          </label>
-          <div className={`ob-in${bad("environment")}`}>
-            <input id="hc-env" value={environment} list="hc-envs" maxLength={64} autoComplete="off" spellCheck={false} onChange={(e) => change(setEnvironment)(e.target.value)} />
-            <datalist id="hc-envs">
-              {environments.map((env) => (
-                <option key={env} value={env} />
-              ))}
-            </datalist>
-          </div>
+        <div className="st-card__foot">
+          <StatusLine status={error ? { tone: "err", text: error.text } : added ? { tone: "ok", text: added } : null} />
+          <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending || url.trim() === ""}>
+            Add check
+          </button>
         </div>
-        <div className="ob-f">
-          <label className="ob-l" htmlFor="hc-url">
-            URL<small>GET, http or https, a public address</small>
-          </label>
-          <div className={`ob-in${bad("url")}`}>
-            <input
-              id="hc-url"
-              type="url"
-              value={url}
-              placeholder="https://api.example.com/healthz"
-              maxLength={2048}
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={error?.field === "url"}
-              onChange={(e) => change(setUrl)(e.target.value)}
-            />
-          </div>
-        </div>
-        <div className="ob-f hc-expected">
-          <label className="ob-l" htmlFor="hc-expected">
-            Expected status
-          </label>
-          <div className={`ob-in${bad("expected_status")}`}>
-            <input id="hc-expected" inputMode="numeric" value={expected} maxLength={3} onChange={(e) => change(setExpected)(e.target.value.replace(/\D/g, ""))} />
-          </div>
-        </div>
-      </div>
-      <div className="os-card__foot">
-        <span className={`os-status${error ? " err" : added ? " ok" : ""}`} role="status" aria-live="polite">
-          {error?.text ?? added ?? ""}
-        </span>
-        <button type="submit" className={`ah-btn ah-btn--primary ah-btn--sm${pending ? " is-loading" : ""}`} disabled={pending || url.trim() === ""}>
-          Add check
-        </button>
-      </div>
+      </SettingsCard>
     </form>
   );
 }

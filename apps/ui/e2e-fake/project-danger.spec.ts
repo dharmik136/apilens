@@ -1,11 +1,11 @@
-// Project settings → Danger zone (#821) against the fake identity (e2e-fake/fake-identity.ts),
+// Project settings → General → Danger zone (#821) against the fake identity (e2e-fake/fake-identity.ts),
 // which serves pause/resume, rename and delete for the seeded project shop (`/__fake/project`
 // resets it) and lists shop in the context under its current slug, or not at all once deleted.
 // The re-authentication code is the fake's fixed 123456: no email is sent by any test here.
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
-const DANGER = "/project/shop/settings/danger";
+const GENERAL = "/project/shop/settings";
 const ADMIN = ["project.read", "project.update", "project.delete"];
 const EDITOR = ["project.read", "project.update"];
 
@@ -17,14 +17,14 @@ async function signIn(page: Page, capabilities: string[] = ADMIN, stale = false)
   const res = await fetch(`${IDENTITY}/__fake/handoff`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ next: DANGER, capabilities, stale }),
+    body: JSON.stringify({ next: GENERAL, capabilities, stale }),
   });
   const { code } = (await res.json()) as { code: string };
   await page.goto(`/auth/callback?code=${code}`);
-  await page.waitForURL((url) => url.pathname === DANGER);
+  await page.waitForURL((url) => url.pathname === GENERAL);
 }
 
-const card = (page: Page) => page.getByRole("region", { name: "Pause, rename or delete" });
+const card = (page: Page) => page.getByRole("region", { name: "Danger zone" });
 const dialog = (page: Page, name: string | RegExp) => page.getByRole("dialog", { name });
 const reauth = (page: Page) => page.getByRole("dialog", { name: "Confirm it’s you" });
 
@@ -38,20 +38,20 @@ test.afterAll(async () => {
 
 test("shows the three actions with what each one does", async ({ page }) => {
   await signIn(page);
-  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Danger zone" })).toBeVisible();
-  await expect(page).toHaveTitle(/^Danger zone · Project settings/);
   const c = card(page);
   await expect(c).toContainText("Pause data collection");
-  await expect(c).toContainText("Links to /project/shop redirect to the new slug");
-  await expect(c).toContainText("Its data is removed after 7 days; until then an organization admin can restore it.");
-  await expect(c.getByRole("button", { name: "Pause data collection" })).toBeEnabled();
+  await expect(c).toContainText("Old links redirect for 30 days.");
+  await expect(c).toContainText("Restorable for 7 days by an org admin.");
+  await expect(c).toContainText("Ingest refuses new data until you resume.");
+  await expect(c.getByRole("button", { name: "Pause" })).toBeEnabled();
+  await expect(c.getByRole("button", { name: "Change slug" })).toBeEnabled();
   await expect(c.getByRole("button", { name: "Delete project" })).toBeEnabled();
 });
 
 test("pauses with the typed project name and resumes without a confirmation", async ({ page }) => {
   await signIn(page);
   const c = card(page);
-  await c.getByRole("button", { name: "Pause data collection" }).click();
+  await c.getByRole("button", { name: "Pause" }).click();
   const d = dialog(page, "Pause data collection for Shop?");
   await expect(d).toBeVisible();
   await expect(d.getByRole("button", { name: "Cancel" })).toBeFocused();
@@ -62,41 +62,45 @@ test("pauses with the typed project name and resumes without a confirmation", as
   await field.fill("Shop");
   await confirm.click();
   await expect(d).toBeHidden();
-  await expect(c.getByRole("status")).toHaveText("Data collection paused. The ingest edge now refuses this project’s data.");
-  await expect(c).toContainText("Data collection is paused");
+  await expect(c.getByRole("status")).toHaveText("Data collection paused. Resume it from the notice at the top of the page.");
+  await expect(c.getByRole("button", { name: "Pause" })).toHaveCount(0);
 
-  await c.getByRole("button", { name: "Resume data collection" }).click();
+  const notice = page.getByRole("region", { name: "Ingest is paused" });
+  await notice.getByRole("button", { name: "Resume ingest" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(c.getByRole("status")).toHaveText("Data collection resumed.");
-  await expect(c.getByRole("button", { name: "Pause data collection" })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await expect(c.getByRole("button", { name: "Pause" })).toBeVisible();
 });
 
 test("renames the slug after the availability check; the old URL redirects", async ({ page }) => {
   await signIn(page);
   const c = card(page);
-  const field = c.getByRole("textbox", { name: "New slug" });
+  await c.getByRole("button", { name: "Change slug" }).click();
+  const d = page.getByRole("dialog");
+  await expect(d).toHaveAccessibleName("Change the project slug");
+  const field = d.getByRole("textbox", { name: "New slug" });
   await field.fill("storefront");
   // The first check compiles the availability route under `next dev`: allow for it.
-  await expect(c.getByText("Taken", { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(d.getByText("Taken", { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(field).toHaveAttribute("aria-invalid", "true");
 
   await field.fill("shop-api");
-  await expect(c.getByText("Available")).toBeVisible();
-  await c.getByRole("button", { name: "Change slug" }).click();
-  const d = dialog(page, "Change the slug to shop-api?");
-  await expect(d).toContainText("Links to /project/shop redirect there");
+  await expect(d.getByText("Available")).toBeVisible();
+  await expect(d).toHaveAccessibleName("Change the slug to shop-api?");
+  await expect(d).toContainText("The project moves to /project/shop-api. Old links redirect, and shop stays reserved for 30 days.");
   await d.getByRole("button", { name: "Change slug" }).click();
 
-  await page.waitForURL((url) => url.pathname === "/project/shop-api/settings/danger");
+  await page.waitForURL((url) => url.pathname === "/project/shop-api/settings");
   await expect(card(page).getByRole("status")).toHaveText("Slug changed. Links to /project/shop now redirect here.");
 
   // Permanent, although the settings layout answers 404 for a slug the user's projects do not have.
-  const old = await page.request.get("/project/shop/settings/danger", { maxRedirects: 0 });
+  const old = await page.request.get("/project/shop/settings/privacy", { maxRedirects: 0 });
   expect(old.status()).toBe(308);
-  expect(old.headers().location).toBe("/project/shop-api/settings/danger");
+  expect(old.headers().location).toBe("/project/shop-api/settings/privacy");
   await page.goto("/project/shop/settings/danger");
-  await page.waitForURL((url) => url.pathname === "/project/shop-api/settings/danger");
-  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Danger zone" })).toBeVisible();
+  // The section's old path under the old slug lands on the card too.
+  await page.waitForURL((url) => url.pathname === "/project/shop-api/settings");
+  await expect(card(page)).toBeVisible();
 });
 
 test("delete needs the exact slug; then the project is gone from the switcher without a reload", async ({ page }) => {
@@ -104,9 +108,9 @@ test("delete needs the exact slug; then the project is gone from the switcher wi
   await page.evaluate(() => ((window as unknown as { marker: number }).marker = 821));
   await card(page).getByRole("button", { name: "Delete project" }).click();
   const d = dialog(page, "Delete Shop?");
-  await expect(d).toContainText("Its data is removed after 7 days");
+  await expect(d).toContainText("An org admin can restore it for 7 days, then its data is removed.");
   await expect(d.getByRole("button", { name: "Cancel" })).toBeFocused();
-  const confirm = d.getByRole("button", { name: "Delete Shop" });
+  const confirm = d.getByRole("button", { name: "Delete project" });
   const field = d.getByRole("textbox");
   await field.fill("Shop");
   await expect(confirm).toBeDisabled();
@@ -122,7 +126,7 @@ test("delete needs the exact slug; then the project is gone from the switcher wi
   await expect(page.getByRole("menuitemradio", { name: /Acme/ })).toContainText("0 projects");
   expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(821);
 
-  const gone = await page.goto(DANGER);
+  const gone = await page.goto(GENERAL);
   expect(gone?.status()).toBe(404);
 });
 
@@ -131,7 +135,7 @@ test("a stale sign-in confirms who it is before the delete goes through", async 
   await card(page).getByRole("button", { name: "Delete project" }).click();
   const d = dialog(page, "Delete Shop?");
   await d.getByRole("textbox").fill("shop");
-  await d.getByRole("button", { name: "Delete Shop" }).click();
+  await d.getByRole("button", { name: "Delete project" }).click();
 
   const r = reauth(page);
   await expect(r).toBeVisible();
@@ -141,14 +145,9 @@ test("a stale sign-in confirms who it is before the delete goes through", async 
   await page.waitForURL((url) => url.pathname === "/org/acme/general");
 });
 
-test("without project.delete the actions are disabled with the reason", async ({ page }) => {
+test("without project.delete there is no danger zone", async ({ page }) => {
   await signIn(page, EDITOR);
-  await expect(page.getByText("Only project admins can pause, rename or delete this project. Ask a project admin.")).toBeVisible();
-  const c = card(page);
-  for (const name of ["Pause data collection", "Change slug", "Delete project"]) {
-    const button = c.getByRole("button", { name });
-    await expect(button).toBeDisabled();
-    await expect(button).toHaveAccessibleDescription("Only project admins can pause, rename or delete this project. Ask a project admin.");
-  }
-  await expect(c.getByRole("textbox", { name: "New slug" })).toBeDisabled();
+  await expect(page.getByRole("region", { name: "Identifiers" })).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+  for (const name of ["Pause", "Change slug", "Delete project"]) await expect(page.getByRole("button", { name })).toHaveCount(0);
 });

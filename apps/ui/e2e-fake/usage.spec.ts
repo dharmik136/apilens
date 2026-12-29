@@ -1,10 +1,10 @@
-// Project settings → Usage (#819) against the fake identity (e2e-fake/fake-identity.ts), which
+// Project settings → Stats (#819), its project totals, against the fake identity (e2e-fake/fake-identity.ts), which
 // serves `GET /projects/shop/usage` from the same seeded edge counters as Ingest health
 // (`/__fake/apps` {apps: [{ingest}], quota, usage}). No email is sent by any test here.
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
-const USAGE = "/project/shop/settings/usage";
+const USAGE = "/project/shop/settings/stats";
 const SHOP = "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
 const WORKER = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
 
@@ -23,7 +23,9 @@ async function signIn(page: Page, next = USAGE) {
   await page.waitForURL((url) => url.pathname === next);
 }
 
-const card = (page: Page, name: string) => page.getByRole("region", { name });
+const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+/** One of the page's three totals (the first tiles; the app's own come later). */
+const tile = (page: Page, label: string) => page.locator(".st-stack > .st-tiles .st-tile").filter({ has: page.getByText(label, { exact: true }) });
 
 /** Shop: yesterday quiet, today with rejections by reason; worker: a little today. */
 const TRAFFIC = {
@@ -49,12 +51,18 @@ test.beforeEach(async () => {
 test("shows records per day, by app and environment, rejections by reason and the quota", async ({ page }) => {
   await seed(TRAFFIC);
   await signIn(page);
-  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Usage" })).toBeVisible();
-  await expect(page).toHaveTitle(/^Usage · Project settings/);
-  await expect(card(page, "Accepted records")).toContainText("1,950 records stored and 5.1 MB received in the last 30 days.");
+  await expect(page.locator("header.ph").getByRole("heading", { level: 1, name: "Stats" })).toBeVisible();
+  await expect(page).toHaveTitle(/^Stats · Project settings/);
+  await expect(page.getByRole("radio", { name: "30 days" })).toBeChecked();
+  await expect(tile(page, "Accepted").getByTitle("1,950")).toBeVisible();
+  await expect(tile(page, "Accepted")).toContainText("65 a day on average");
+  await expect(tile(page, "Rejected")).toContainText("100");
+  await expect(tile(page, "Rejected")).toContainText("4.9% of received");
+  await expect(tile(page, "Received")).toContainText("5.1 MB");
+  await expect(tile(page, "Received")).toContainText("Today 3.1 MB of 10 MB");
 
   // The chart: its label is the text alternative; arrowing through the days reads each one.
-  const chart = card(page, "Accepted records").getByRole("group", {
+  const chart = card(page, "Records per day").getByRole("group", {
     name: /^Records accepted per day, last 30 days \(UTC\)\. 1,950 records accepted in the 30 days, 65 a day on average\. Busiest day .*: 1,000\./,
   });
   await chart.focus();
@@ -63,12 +71,13 @@ test("shows records per day, by app and environment, rejections by reason and th
   await chart.press("ArrowLeft");
   await expect(tip.locator("dd")).toHaveText(["1,000", "0", "2.0 MB"]);
 
-  const apps = card(page, "By app").getByRole("table");
+  const apps = card(page, "Per app").getByRole("table", { name: "Apps, last 30 days" });
   await expect(apps.getByRole("rowheader")).toHaveText(["shop", "worker"]);
-  await expect(apps.getByRole("cell")).toHaveText(["1,900", "100", "50", "0"]);
-  const envs = card(page, "By environment").getByRole("table");
-  await expect(envs.getByRole("rowheader")).toHaveText(["production", "staging"]);
-  await expect(envs.getByRole("cell")).toHaveText(["1,700", "200"]);
+  await expect(apps.getByRole("row").nth(1).getByRole("cell").nth(0)).toHaveText("1,900");
+  await expect(apps.getByRole("row").nth(1).getByRole("cell").nth(1)).toHaveText("100");
+  await expect(apps.getByRole("row").nth(2).getByRole("cell").nth(0)).toHaveText("50");
+  await expect(apps.getByRole("row").nth(2).getByRole("cell").nth(1)).toHaveText("0");
+  await expect(apps.getByRole("link", { name: "worker" })).toHaveAttribute("href", "/project/shop/settings/stats?app=worker#apps");
 
   const rejected = card(page, "Rejected records");
   const reasons = rejected.getByRole("table", { name: "Rejected records by reason" });
@@ -78,47 +87,62 @@ test("shows records per day, by app and environment, rejections by reason and th
     "Reason not recordedunspecified",
   ]);
   await expect(reasons.getByRole("cell")).toHaveText(["60", "30", "10"]);
-  await expect(rejected.getByRole("link", { name: "Open Ingest health" })).toHaveAttribute("href", "/project/shop/settings/ingest");
 
-  const quota = card(page, "Quota");
-  const meter = quota.getByRole("meter", { name: "Bytes today" });
-  await expect(meter).toHaveAttribute("aria-valuenow", "31");
-  await expect(meter).toHaveAttribute("aria-valuetext", "3.1 MB of 10 MB today (31.0%)");
-  await expect(quota.getByRole("definition")).toHaveText(["1,000 records a minute", "10 MB", "60"]);
+  // Far from the quota: the Received tile carries it, no card of its own.
+  await expect(card(page, "Quota")).toHaveCount(0);
 });
 
-test("numbers match Ingest health for the same days", async ({ page }) => {
+test("the 7-day window is in the URL", async ({ page }) => {
   await seed(TRAFFIC);
-  await signIn(page, "/project/shop/settings/ingest");
-  const fromHealth: Record<string, string[]> = {};
-  for (const app of ["shop", "worker"]) {
-    await page.goto(`/project/shop/settings/ingest?app=${app}`);
-    const tiles = page.getByRole("region", { name: "At the ingest edge" }).locator(".ih-tile__value");
+  await signIn(page);
+  await page.getByRole("radio", { name: "7 days" }).click();
+  await page.waitForURL((url) => url.searchParams.get("days") === "7");
+  await expect(page.getByRole("radio", { name: "7 days" })).toBeChecked();
+  await expect(card(page, "Per app").getByRole("table", { name: "Apps, last 7 days" })).toBeVisible();
+  await expect(card(page, "Records per day").getByRole("group", { name: /^Records accepted per day, last 7 days \(UTC\)\. 1,950 records accepted/ })).toBeVisible();
+});
+
+test("near the bytes quota a card shows today against it", async ({ page }) => {
+  await seed({ ...TRAFFIC, quota: { records_per_minute: 1000, bytes_per_day: 3_200_000 } });
+  await signIn(page);
+  const quota = card(page, "Quota");
+  const meter = quota.getByRole("meter", { name: "Bytes per day" });
+  await expect(meter).toHaveAttribute("aria-valuenow", "96.9");
+  await expect(meter).toHaveAttribute("aria-valuetext", "3.1 MB of 3.2 MB today (96.9%)");
+  await expect(quota).toContainText("1,000 records a minute");
+  await expect(quota.locator(".st-row").filter({ hasText: "Rejected today by a quota" }).locator(".us-v")).toHaveText("60");
+});
+
+test("the per-app totals match the app's own ingest counters for the same days", async ({ page }) => {
+  await seed(TRAFFIC);
+  await signIn(page);
+  for (const [i, app] of ["shop", "worker"].entries()) {
+    await page.goto(`${USAGE}?days=7&app=${app}`);
+    const tiles = page.getByRole("region", { name: "At the ingest edge" }).locator(".st-tile__v");
     await expect(tiles).toHaveCount(4);
-    fromHealth[app] = (await tiles.allTextContents()).slice(0, 2);
+    const [accepted, rejected] = await tiles.allTextContents();
+    const cells = card(page, "Per app").getByRole("row").nth(i + 1).getByRole("cell");
+    await expect(cells.nth(0)).toHaveText(accepted);
+    await expect(cells.nth(1)).toHaveText(rejected);
   }
-  await page.goto(USAGE);
-  const rows = card(page, "By app").getByRole("table").getByRole("row");
-  await expect(rows.nth(1).getByRole("cell")).toHaveText(fromHealth.shop);
-  await expect(rows.nth(2).getByRole("cell")).toHaveText(fromHealth.worker);
 });
 
 test("says so when nothing was sent and bytes are unlimited", async ({ page }) => {
   await seed({ apps: [{ id: SHOP, slug: "shop", name: "Shop" }] });
   await signIn(page);
-  await expect(card(page, "Accepted records")).toContainText("Nothing reached the ingest edge in the last 30 days.");
-  await expect(card(page, "Accepted records").getByRole("group")).toHaveCount(0);
-  await expect(card(page, "By app")).toHaveCount(0);
-  await expect(card(page, "Rejected records")).toContainText("Nothing rejected.");
-  await expect(card(page, "Quota").getByRole("meter")).toHaveCount(0);
-  await expect(card(page, "Quota").getByRole("definition")).toHaveText(["Unlimited", "Unlimited", "0"]);
+  await expect(card(page, "Records per day")).toContainText("Nothing reached the ingest edge in the last 30 days.");
+  await expect(card(page, "Records per day").getByRole("group")).toHaveCount(0);
+  await expect(tile(page, "Rejected")).toContainText("Nothing received");
+  await expect(tile(page, "Received")).toContainText("In the last 30 days");
+  await expect(card(page, "Rejected records")).toHaveCount(0);
+  await expect(card(page, "Quota")).toHaveCount(0);
 });
 
 test("says so when this install keeps no counters", async ({ page }) => {
   await seed({ apps: [{ id: SHOP, slug: "shop", name: "Shop", ingest: "off" }] });
   await signIn(page);
-  await expect(card(page, "No usage counters")).toContainText("This APILens install keeps no ingest counters");
-  await expect(page.getByRole("table")).toHaveCount(0);
+  await expect(page.locator(".st-card").filter({ hasText: "No usage counters" })).toContainText("This apiLens install keeps no ingest counters");
+  await expect(card(page, "Records per day")).toHaveCount(0);
 });
 
 test("says so when the usage could not be loaded", async ({ page }) => {
@@ -138,7 +162,7 @@ test("screenshots", async ({ page }) => {
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
       await page.reload();
-      await expect(card(page, "Quota")).toBeVisible();
+      await expect(card(page, "Records per day")).toBeVisible();
       await page.screenshot({ path: `${dir}/usage-${theme}-${width}.png`, fullPage: true });
     }
   }

@@ -19,10 +19,8 @@ import {
 import type { ChannelType, NotificationChannel } from "@/lib/identity";
 import { type SearchParams, parsePage, slicePage } from "@/lib/pagination";
 import { useCan } from "@/lib/permissions";
-import { PROJECT_SETTINGS } from "@/lib/data";
-import { PageHeader } from "../page-header";
 import { Pagination } from "../pagination/pagination";
-import { Notice } from "../notice";
+import { ReadOnlyNote, SettingsCard, SettingsPage, StatusLine } from "../settings/settings";
 import { ErrorState } from "../states";
 import "../org-settings/members.css";
 import "../org-settings/org-settings.css";
@@ -42,26 +40,18 @@ export function ChannelsSettings({ project, channels, search = {} }: { project: 
   const manage = useCan("alerts.manage").allowed;
   const { rows: shown, window } = slicePage(channels ?? [], parsePage(search));
   return (
-    <div className="page page--measure os al-form">
-      <PageHeader title={PROJECT_SETTINGS.label} lead={PROJECT_SETTINGS.lead} section="Notification channels" className="os-head">
-        <p className="al-lead">Where alert rules send notifications when an incident opens and when it resolves.</p>
-      </PageHeader>
-
-      {manage ? null : (
-        <Notice icon="lock" role="note">
-          {READ_ONLY}
-        </Notice>
-      )}
+    <SettingsPage title="Notification channels" lead="Where alert rules send notifications when an incident opens and when it resolves.">
+      {manage ? null : <ReadOnlyNote>{READ_ONLY}</ReadOnlyNote>}
 
       {channels === null ? (
         <ErrorState text={CHANNELS_LOAD_FAILED} href={channelsHref(project)} />
       ) : (
         <>
-          <section className="os-card" aria-labelledby="al-channels-h">
-            <div className="os-card__head">
-              <h2 id="al-channels-h">Channels</h2>
-              <p>{channels.length === 0 ? "No channels yet." : `${channels.length} ${channels.length === 1 ? "channel" : "channels"}, by name.`}</p>
-            </div>
+          <SettingsCard
+            id="al-channels"
+            title="Channels"
+            description={channels.length === 0 ? "No channels yet." : `${channels.length} ${channels.length === 1 ? "channel" : "channels"}, by name.`}
+          >
             {channels.length > 0 ? (
               <>
                 <ul className="al-channels" aria-label="Notification channels">
@@ -72,15 +62,15 @@ export function ChannelsSettings({ project, channels, search = {} }: { project: 
                 <Pagination pathname={channelsHref(project)} params={search} total={window.total} label="Notification channel pages" />
               </>
             ) : (
-              <div className="os-card__body">
-                <p className="al-hint">{manage ? "Add one below, then pick it on each alert rule that should notify it." : "A project admin can add one."}</p>
+              <div className="st-card__body">
+                <p className="st-note">{manage ? "Add one below, then pick it on each alert rule that should notify it." : "A project admin can add one."}</p>
               </div>
             )}
-          </section>
+          </SettingsCard>
           {manage ? <CreateChannel project={project} /> : null}
         </>
       )}
-    </div>
+    </SettingsPage>
   );
 }
 
@@ -130,7 +120,7 @@ function ChannelRow({ project, channel: c, manage }: { project: string; channel:
       {mode === "delete" ? (
         <div className="al-channel__actions">
           <span className="al-muted">Delete {c.name}? Rules stop notifying it.</span>
-          <button type="button" className={`ah-btn ah-btn--sm os-btn-danger${pending ? " is-loading" : ""}`} onClick={remove} disabled={pending}>
+          <button type="button" className={`ah-btn ah-btn--sm ah-btn--danger${pending ? " is-loading" : ""}`} onClick={remove} disabled={pending}>
             Delete channel
           </button>
           <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => setMode("view")} disabled={pending}>
@@ -159,15 +149,11 @@ function ChannelRow({ project, channel: c, manage }: { project: string; channel:
 
 function CreateChannel({ project }: { project: string }) {
   return (
-    <section className="os-card" aria-labelledby="al-new-channel-h">
-      <div className="os-card__head">
-        <h2 id="al-new-channel-h">Add a channel</h2>
-        <p>Configs are stored encrypted and never shown again.</p>
-      </div>
-      <div className="os-card__body">
+    <SettingsCard id="al-new-channel" title="Add a channel" description="Configs are stored encrypted and never shown again.">
+      <div className="st-card__body">
         <ChannelForm project={project} channel={null} />
       </div>
-    </section>
+    </SettingsCard>
   );
 }
 
@@ -240,7 +226,7 @@ function ChannelForm({ project, channel, onDone }: { project: string; channel: N
   );
 
   return (
-    <form onSubmit={submit} noValidate aria-label={editing ? `Edit ${channel.name}` : "Add a channel"}>
+    <form className="al-form" onSubmit={submit} noValidate aria-label={editing ? `Edit ${channel.name}` : "Add a channel"}>
       <div className="al-grid">
         <div className="ob-f">
           <label className="ob-l" htmlFor={`${id}-type`}>
@@ -268,9 +254,7 @@ function ChannelForm({ project, channel, onDone }: { project: string; channel: N
         </div>
       ) : null}
       <div className="al-foot">
-        <p className={`os-status${note ? ` ${note.tone}` : ""}`} role="status" aria-live="polite">
-          {note?.text ?? ""}
-        </p>
+        <StatusLine status={note} />
         {editing ? (
           <button type="button" className="ah-btn ah-btn--ghost ah-btn--sm" onClick={() => onDone?.()} disabled={pending}>
             Cancel

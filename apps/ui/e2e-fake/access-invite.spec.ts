@@ -1,6 +1,6 @@
 // Inviting someone new from Access › Members (#809) against the fake identity
 // (e2e-fake/fake-identity.ts): an address that matches no org member offers "Invite to Acme and
-// this project", the invitation shows up as pending under the members table and revoking removes
+// this project", the invitation shows up as pending at the end of the members table and revoking removes
 // it; refused addresses keep their chip with the reason next to them; without `members.invite`
 // the option is disabled with the reason. Then the invitee's side: `inv_checkout` names Globex's
 // Checkout project (as a Viewer) on the landing and accepting lands in Checkout. The fake's measured
@@ -28,15 +28,15 @@ async function signIn(page: Page, next: string, capabilities?: string[]) {
   await page.waitForURL((url) => url.pathname === next);
 }
 
-const status = (page: Page) => page.locator(".am-status");
-const pending = (page: Page) => page.getByRole("table", { name: "Pending invitations to shop" });
-const pendingRow = (page: Page, email: string) => pending(page).locator("tbody tr").filter({ has: page.getByRole("rowheader", { name: email }) });
+const status = (page: Page) => page.locator(".st-stack > .st-status");
+const pending = (page: Page) => page.getByRole("table", { name: "People with access to shop" }).locator("tbody tr").filter({ has: page.getByText("Pending", { exact: true }) });
+const pendingRow = (page: Page, email: string) => pending(page).filter({ has: page.getByRole("rowheader", { name: email }) });
 
-/** Opens "Add people", types `email` in the search and picks the invite option. */
+/** Opens "Invite people", types `email` in the search and picks the invite option. */
 async function startInvite(page: Page, email: string) {
-  await page.getByRole("button", { name: "Add people" }).click();
-  const d = page.getByRole("dialog", { name: "Add people to shop" });
-  await d.getByRole("searchbox", { name: "Search organization members" }).fill(email);
+  await page.getByRole("button", { name: "Invite people" }).click();
+  const d = page.getByRole("dialog", { name: "Invite to shop" });
+  await d.getByRole("searchbox", { name: "People in Acme" }).fill(email);
   await expect(d.getByText(`Nobody in Acme matches “${email}”.`)).toBeVisible();
   await d.getByRole("button", { name: `Invite ${email} to Acme and this project` }).click();
   return page.getByRole("dialog", { name: "Invite to Acme and shop" });
@@ -51,27 +51,26 @@ test.afterAll(async () => {
 
 test("invites someone new: the pending row appears, revoking removes it", async ({ page }) => {
   await signIn(page, "/project/shop/access", INVITER);
-  await expect(pendingRow(page, "new.dev@example.com")).toContainText("Editor");
-  await expect(pendingRow(page, "new.dev@example.com").locator('td[data-label="Invited by"]')).toHaveText("Ada Admin");
+  await expect(pendingRow(page, "new.dev@example.com")).toContainText("Invited as Editor by Ada Admin");
 
   const d = await startInvite(page, "new.person@example.com");
   await expect(d.getByRole("list", { name: "Addresses to invite" })).toContainText("new.person@example.com");
   // One choice: the role on this project. No role per address and no organization role -- they join
   // the organization as a Viewer, which never edits through a project's default access, so the role
   // picked here is the role they get.
-  await expect(d.getByRole("combobox", { name: /^Role for / })).toHaveCount(0);
-  await expect(d.getByRole("combobox", { name: /Organization role/ })).toHaveCount(0);
-  await expect(d.getByRole("status").filter({ hasText: "They become a Viewer on shop and join Acme as a Viewer." })).toBeVisible();
-  await d.getByRole("radio", { name: /Editor/ }).check();
-  await expect(d.getByRole("status").filter({ hasText: "They become an Editor on shop and join Acme as a Viewer." })).toBeVisible();
+  await expect(d.getByRole("combobox")).toHaveCount(1);
+  await expect(d.getByText("New people also join Acme, as a Viewer.")).toBeVisible();
+  const role = d.getByRole("combobox", { name: "Role on shop" });
+  await expect(role).toHaveValue("viewer");
+  await expect(role).toHaveAccessibleDescription("Sees data, settings, members and key names.");
+  await role.selectOption("editor");
+  await expect(role).toHaveAccessibleDescription("Edits settings and environments, and manages API keys.");
   await d.getByRole("button", { name: "Send invitation" }).click();
   await expect(d).toBeHidden();
   await expect(status(page)).toHaveText("Invited new.person@example.com to Acme. They become an Editor on shop once they accept.");
 
   const row = pendingRow(page, "new.person@example.com");
-  await expect(row.locator('td[data-label="Role on shop"]')).toHaveText("Editor");
-  await expect(row.locator('td[data-label="Organization role"]')).toHaveText("Viewer");
-  await expect(row.locator('td[data-label="Invited by"]')).toHaveText("Fake User");
+  await expect(row).toContainText(/Invited as Editor by Fake User · expires in \d+ days/);
   // Just sent: resending waits out the 5-minute cooldown.
   await expect(row.getByRole("button", { name: /Resend invitation to new.person@example.com in 4:5\d/ })).toBeDisabled();
 
@@ -82,7 +81,7 @@ test("invites someone new: the pending row appears, revoking removes it", async 
   await expect(confirm).toBeHidden();
   await expect(status(page)).toHaveText("Invitation to new.person@example.com revoked.");
   await expect(pendingRow(page, "new.person@example.com")).toHaveCount(0);
-  await expect(pending(page).locator("tbody tr")).toHaveCount(2);
+  await expect(pending(page)).toHaveCount(2);
 });
 
 test("resends a pending invitation from the list", async ({ page }) => {
@@ -96,7 +95,7 @@ test("resends a pending invitation from the list", async ({ page }) => {
 test("shows each refused address's reason next to it and sends the rest", async ({ page }) => {
   await signIn(page, "/project/shop/access", INVITER);
   const d = await startInvite(page, "fresh@example.com");
-  const emails = d.getByRole("textbox", { name: /Email addresses/ });
+  const emails = d.getByRole("textbox", { name: "Emails" });
   await emails.fill("ada@example.com");
   await emails.press("Enter");
   await d.getByRole("button", { name: "Send 2 invitations" }).click();
@@ -107,20 +106,20 @@ test("shows each refused address's reason next to it and sends the rest", async 
   await expect(chips).toHaveCount(1);
   await expect(chips.getByText("ada@example.com")).toHaveAccessibleDescription("already in Acme, add them from the list");
   await expect(status(page)).toHaveText("Invited fresh@example.com to Acme. They become a Viewer on shop once they accept.");
-  await expect(pendingRow(page, "fresh@example.com").locator('td[data-label="Organization role"]')).toHaveText("Viewer");
+  await expect(pendingRow(page, "fresh@example.com")).toContainText("Invited as Viewer");
 
   // Removing the refused chip leaves nothing to send.
   await chips.getByRole("button", { name: "Remove ada@example.com" }).click();
   await expect(d.getByRole("button", { name: "Send invitation" })).toBeDisabled();
   await d.getByRole("button", { name: "Back" }).click();
-  await expect(page.getByRole("dialog", { name: "Add people to shop" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Invite to shop" })).toBeVisible();
 });
 
 test("without members.invite the option is disabled with the reason", async ({ page }) => {
   await signIn(page, "/project/shop/access", ADMIN);
-  await page.getByRole("button", { name: "Add people" }).click();
-  const d = page.getByRole("dialog", { name: "Add people to shop" });
-  await d.getByRole("searchbox", { name: "Search organization members" }).fill("new.person@example.com");
+  await page.getByRole("button", { name: "Invite people" }).click();
+  const d = page.getByRole("dialog", { name: "Invite to shop" });
+  await d.getByRole("searchbox", { name: "People in Acme" }).fill("new.person@example.com");
   const invite = d.getByRole("button", { name: "Invite new.person@example.com to Acme and this project" });
   await expect(invite).toBeDisabled();
   await expect(invite).toHaveAccessibleDescription("Only organization owners and admins can invite new people to Acme.");
@@ -135,7 +134,7 @@ test("without members.invite the option is disabled with the reason", async ({ p
 test("an editor doesn't see pending invitations", async ({ page }) => {
   await signIn(page, "/project/shop/access", EDITOR);
   await expect(page.getByRole("table", { name: "People with access to shop" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Pending invitations" })).toHaveCount(0);
+  await expect(pending(page)).toHaveCount(0);
 });
 
 test("the invitation names the project, and accepting lands there as a Viewer", async ({ page }) => {
@@ -154,5 +153,5 @@ test("the invitation names the project, and accepting lands there as a Viewer", 
 
   // Not an admin of Checkout: its activity log is not theirs.
   await page.goto("/project/checkout/access/activity");
-  await expect(page.getByRole("heading", { name: "You can’t see this project’s activity log" })).toBeVisible();
+  await expect(page.getByText("Only admins see activity")).toBeVisible();
 });

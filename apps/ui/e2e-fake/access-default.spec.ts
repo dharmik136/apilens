@@ -1,6 +1,6 @@
 // Access › Members › Default access (#808) against the fake identity (e2e-fake/fake-identity.ts):
-// the one line under the table with Change (#999), every transition between the three defaults, the dry run's count and names in the confirmation,
-// cancel leaving the setting unchanged, the "Restricted" label, a stale sign-in, and a viewer
+// the one row above the people, every transition between the three defaults, the dry run's count and names in the confirmation,
+// cancel leaving the setting unchanged, a stale sign-in, and a viewer
 // seeing the setting read-only. The fake's measured seed is nine acme people under `org_role`:
 // three of them (Max, Vera, Sam) have access only through the default. No email is sent.
 import { type Page, expect, test } from "@playwright/test";
@@ -25,31 +25,15 @@ async function signIn(page: Page, capabilities: string[] = ADMIN, stale = false)
   await page.waitForURL((url) => url.pathname === "/project/shop/access");
 }
 
-const card = (page: Page) => page.getByRole("region", { name: "Default access" });
-const choice = (page: Page, name: RegExp) => card(page).getByRole("radio", { name });
-const FOLLOW = /^Follow organization role/;
-const VIEW = /^Everyone in Acme can view/;
-const RESTRICTED = /^Restricted: only people added here/;
-const save = (page: Page) => card(page).getByRole("button", { name: "Save default access" });
+const select = (page: Page) => page.getByRole("combobox", { name: "Everyone in Acme" });
+/** The row's card: the select and, inside it, the result of the last change. */
+const card = (page: Page) => page.locator(".st-card").filter({ has: select(page) });
 const status = (page: Page) => card(page).getByRole("status");
-const label = (page: Page) => page.locator(".os-head .da-restricted");
-const summary = (page: Page) => card(page).locator(".da-line__text");
-const change = (page: Page) => card(page).getByRole("button", { name: "Change default access" });
-
-/** Opens the choices with Change unless they are already open. */
-async function open(page: Page) {
-  const radios = card(page).getByRole("radio");
-  // The card can still be streaming in after a load: wait for it before asking which of the two it shows.
-  await expect(change(page).or(radios.first())).toBeVisible();
-  if (await change(page).isVisible()) await change(page).click();
-  await expect(radios).toHaveCount(3);
-}
-
-async function pick(page: Page, name: RegExp) {
-  await open(page);
-  await choice(page, name).check();
-  await save(page).click();
-}
+const FOLLOW = "org_role";
+const VIEW = "viewer";
+const RESTRICTED = "none";
+const pick = (page: Page, value: string) => select(page).selectOption(value);
+const people = (page: Page) => page.getByRole("table", { name: /^People with access to / }).getByRole("row").filter({ hasNotText: "Pending" }).locator("th[scope=row]");
 
 test.beforeEach(async () => {
   await seed();
@@ -58,31 +42,20 @@ test.afterAll(async () => {
   await seed();
 });
 
-test("sits under the people table as one line; Change lists the three choices with the current one checked", async ({ page }) => {
+test("is one row above the people: a select with the three choices and the current one picked", async ({ page }) => {
   await signIn(page);
-  await expect(summary(page)).toHaveText("Default access: organization members can edit and organization viewers can view.");
-  await expect(card(page).getByRole("radio")).toHaveCount(0);
-  const tableBottom = await page.getByRole("table", { name: /^People with access to / }).evaluate((el) => el.getBoundingClientRect().bottom);
-  const cardTop = await card(page).evaluate((el) => el.getBoundingClientRect().top);
-  expect(cardTop).toBeGreaterThan(tableBottom);
-
-  await change(page).click();
-  await expect(card(page).getByRole("radio")).toHaveCount(3);
-  await expect(choice(page, FOLLOW)).toBeFocused();
-  await expect(choice(page, FOLLOW)).toBeChecked();
-  await expect(card(page).getByText(/^Everyone in .+ can view/)).toBeVisible();
-  await expect(choice(page, FOLLOW)).toHaveAccessibleDescription("Organization members can edit and organization viewers can view.");
-  await expect(save(page)).toBeDisabled();
-  await expect(label(page)).toHaveCount(0);
-
-  // Cancel closes the choices and puts focus back on Change.
-  await card(page).getByRole("button", { name: "Cancel" }).click();
-  await expect(card(page).getByRole("radio")).toHaveCount(0);
-  await expect(change(page)).toBeFocused();
+  await expect(select(page)).toHaveValue(FOLLOW);
+  await expect(select(page).locator("option")).toHaveText(["Org role", "Viewer", "No access"]);
+  await expect(select(page)).toHaveAttribute("title", "Organization members can edit and organization viewers can view.");
+  await expect(card(page)).toContainText("Default access for org members who are not listed below.");
+  const table = await page.getByRole("table", { name: /^People with access to / }).boundingBox();
+  const row = await card(page).boundingBox();
+  expect(row!.y + row!.height).toBeLessThan(table!.y);
 });
 
-test("org role → restricted: the dry run's count and names, then Restricted", async ({ page }) => {
+test("org role → restricted: the dry run's count and names, then No access", async ({ page }) => {
   await signIn(page);
+  await expect(people(page)).toHaveCount(9);
   await pick(page, RESTRICTED);
   const d = page.getByRole("dialog", { name: "Restrict shop?" });
   await expect(d).toBeVisible();
@@ -93,14 +66,11 @@ test("org role → restricted: the dry run's count and names, then Restricted", 
   await d.getByRole("button", { name: "Restrict project" }).click();
   await expect(d).toBeHidden();
   await expect(status(page)).toHaveText("This project is now restricted.");
-  await expect(label(page)).toHaveText("Restricted");
-  await expect(summary(page)).toHaveText("Default access: only organization owners and admins, and people added directly.");
-  await expect(page.getByText(/^6 people have access/)).toBeVisible();
+  await expect(select(page)).toHaveValue(RESTRICTED);
+  await expect(people(page)).toHaveCount(6);
 
   await page.reload();
-  await open(page);
-  await expect(choice(page, RESTRICTED)).toBeChecked();
-  await expect(label(page)).toHaveText("Restricted");
+  await expect(select(page)).toHaveValue(RESTRICTED);
 });
 
 test("org role → view only drops editors without taking access", async ({ page }) => {
@@ -111,52 +81,51 @@ test("org role → view only drops editors without taking access", async ({ page
   await expect(d.locator('[data-impact="drop"]')).toHaveText("2 people drop to Viewer: Lena Kovač and Max Member.");
   await d.getByRole("button", { name: "Change default access" }).click();
   await expect(status(page)).toHaveText("Everyone in the organization can now view this project.");
-  await expect(summary(page)).toHaveText("Default access: everyone in the organization can view.");
-  await expect(label(page)).toHaveCount(0);
+  await expect(select(page)).toHaveValue(VIEW);
+  await expect(people(page)).toHaveCount(9);
 });
 
-test("view only → restricted confirms; view only → org role saves at once", async ({ page }) => {
+test("view only → restricted confirms; restricted → org role saves at once", async ({ page }) => {
   await seed({ default_access: "viewer" });
   await signIn(page);
-  await open(page);
-  await expect(choice(page, VIEW)).toBeChecked();
+  await expect(select(page)).toHaveValue(VIEW);
 
   await pick(page, RESTRICTED);
   const d = page.getByRole("dialog", { name: "Restrict shop?" });
   await expect(d.locator('[data-impact="lose"]')).toContainText("3 people lose access to shop");
   await d.getByRole("button", { name: "Restrict project" }).click();
-  await expect(label(page)).toHaveText("Restricted");
+  await expect(d).toBeHidden();
+  await expect(select(page)).toHaveValue(RESTRICTED);
 
   // Widening asks nothing.
   await pick(page, FOLLOW);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(status(page)).toHaveText("Default access now follows the organization role.");
-  await expect(label(page)).toHaveCount(0);
-  await expect(summary(page)).toHaveText("Default access: organization members can edit and organization viewers can view.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(select(page)).toHaveValue(FOLLOW);
 });
 
 test("restricted → view only and view only → org role widen without a dialog", async ({ page }) => {
   await seed({ default_access: "none" });
   await signIn(page);
-  await expect(label(page)).toHaveText("Restricted");
+  await expect(select(page)).toHaveValue(RESTRICTED);
   await pick(page, VIEW);
   await expect(status(page)).toHaveText("Everyone in the organization can now view this project.");
-  await expect(label(page)).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.reload();
-  await open(page);
-  await expect(choice(page, VIEW)).toBeChecked();
-  await pick(page, FOLLOW);
-  await expect(summary(page)).toHaveText("Default access: organization members can edit and organization viewers can view.");
-});
-
-test("restricted → org role widens without a dialog", async ({ page }) => {
-  await seed({ default_access: "none" });
-  await signIn(page);
+  await expect(select(page)).toHaveValue(VIEW);
   await pick(page, FOLLOW);
   await expect(status(page)).toHaveText("Default access now follows the organization role.");
-  await expect(page.getByText("9 people have access: 4 Admins, 3 Editors, 2 Viewers.")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("restricted → org role widens without a dialog and brings everyone back", async ({ page }) => {
+  await seed({ default_access: "none" });
+  await signIn(page);
+  await expect(people(page)).toHaveCount(6);
+  await pick(page, FOLLOW);
+  await expect(status(page)).toHaveText("Default access now follows the organization role.");
+  await expect(people(page)).toHaveCount(9);
 });
 
 test("cancel (button or Escape) leaves the setting unchanged", async ({ page }) => {
@@ -165,19 +134,18 @@ test("cancel (button or Escape) leaves the setting unchanged", async ({ page }) 
   const d = page.getByRole("dialog", { name: "Restrict shop?" });
   await d.getByRole("button", { name: "Cancel" }).click();
   await expect(d).toBeHidden();
-  await expect(choice(page, FOLLOW)).toBeChecked();
+  await expect(select(page)).toHaveValue(FOLLOW);
   await expect(status(page)).toHaveText("Cancelled. The default access is unchanged.");
 
   await pick(page, VIEW);
   await expect(page.getByRole("dialog", { name: "Change the default access of shop?" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(choice(page, FOLLOW)).toBeChecked();
+  await expect(select(page)).toHaveValue(FOLLOW);
 
   await page.reload();
-  await expect(summary(page)).toHaveText("Default access: organization members can edit and organization viewers can view.");
-  await expect(label(page)).toHaveCount(0);
-  await expect(page.getByText("9 people have access: 4 Admins, 3 Editors, 2 Viewers.")).toBeVisible();
+  await expect(select(page)).toHaveValue(FOLLOW);
+  await expect(people(page)).toHaveCount(9);
 });
 
 test("names five people and counts the rest", async ({ page }) => {
@@ -209,16 +177,16 @@ test("a stale sign-in confirms who you are before the dry run", async ({ page })
   const d = page.getByRole("dialog", { name: "Restrict shop?" });
   await expect(d.locator('[data-impact="lose"]')).toContainText("3 people lose access");
   await d.getByRole("button", { name: "Restrict project" }).click();
-  await expect(label(page)).toHaveText("Restricted");
+  await expect(status(page)).toHaveText("This project is now restricted.");
+  await expect(select(page)).toHaveValue(RESTRICTED);
 });
 
 test("a viewer sees the current setting read-only", async ({ page }) => {
   await seed({ default_access: "viewer" });
   await signIn(page, VIEWER);
-  await expect(summary(page)).toHaveText("Default access: everyone in the organization can view.");
+  await expect(select(page)).toHaveValue(VIEW);
+  await expect(select(page)).toBeDisabled();
   await expect(card(page).getByText("Only project admins can change the default access.")).toBeVisible();
-  await expect(card(page).getByRole("button")).toHaveCount(0);
-  await expect(card(page).getByRole("radio")).toHaveCount(0);
 });
 
 // Visual check (light/dark at 1440 and 390): `ACCESS_SHOTS=<dir> pnpm test:e2e:fake access-default`.

@@ -55,20 +55,20 @@ async function openKeysOfNewProject(page: Page) {
   const keys = new URL("access/keys", page.url()).pathname;
   await expect(async () => {
     await page.goto(keys);
-    await expect(page.getByRole("button", { name: "Create API key" })).toBeVisible({ timeout: 3_000 });
+    await expect(page.locator("main").getByRole("button", { name: "Create key" }).first()).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 30_000 });
 }
 
 /** Creates a key with one scope and returns it; the dialog stays open on the new key. */
 async function createKey(page: Page, name: string, scope: "Ingest" | "Read"): Promise<string> {
-  await page.getByRole("button", { name: "Create API key" }).click();
+  await page.locator("main").getByRole("button", { name: "Create key" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox", { name: /Name/ }).fill(name);
   await dialog.getByRole("checkbox", { name: /Ingest/ }).setChecked(scope === "Ingest");
   await dialog.getByRole("checkbox", { name: /Read/ }).setChecked(scope === "Read");
   await dialog.getByRole("button", { name: "Create key" }).click();
   await expect(dialog.getByRole("heading", { name: "Copy your new key" })).toBeVisible();
-  return dialog.getByRole("textbox", { name: "API key" }).inputValue();
+  return dialog.getByRole("textbox", { name }).inputValue();
 }
 
 interface Frame {

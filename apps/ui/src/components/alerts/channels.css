@@ -1,23 +1,24 @@
 /* Notification channels (project settings). Tokens from tokens.css only. */
-.al-lead { margin: var(--space-2) 0 0; font: 400 14px/22px var(--font-sans); color: var(--ink-muted); max-width: 680px; }
 .al-name { display: block; font: 500 14px/20px var(--font-sans); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 .al-meta { display: block; margin-top: 2px; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); overflow-wrap: anywhere; }
 .al-muted { color: var(--ink-muted); }
-.al-form .os-card + .os-card { margin-top: var(--card-gap); }
 .al-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-4); }
 .al-form .ob-f { margin-top: var(--space-4); min-width: 0; }
-.al-form .ob-in { height: 40px; font-size: 14px; }
+.al-form .ob-f:first-child, .al-grid:first-child .ob-f { margin-top: 0; }
+.al-form .ob-in { height: 40px; padding: 0 var(--space-3); font-size: 14px; }
 .al-hint { margin: 6px 0 0; font: 400 12px/18px var(--font-sans); color: var(--ink-muted); }
 .al-form .ob-err { margin-top: 6px; }
 .al-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-6); }
-.al-foot .os-status { margin-right: auto; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
-.al-foot .os-status.err { color: var(--error); }
-.al-foot .os-status.ok { color: var(--ok); }
+.al-foot { justify-content: flex-end; }
+.al-foot .st-status { flex: 1; min-width: 0; }
 .al-channels { margin: 0; padding: 0; list-style: none; }
 /* An empty list says so where its first row would be. */
 .al-channels > .al-meta { margin: 0; padding: var(--space-2) var(--space-6) var(--space-4); }
 .al-channel { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3); padding: var(--space-4) var(--space-6); border-top: 1px solid var(--border); }
-.al-channel:first-child { border-top: 0; }
+/* The apps in their Learning period, under the Detectors, on the card's edge. */
+.al-learning { margin: 0; padding: var(--space-3) var(--space-6); border-top: 1px solid var(--border); list-style: none; }
+.al-channel .om-select { width: 100%; }
+.al-channel .ob-in { min-width: 0; height: 40px; padding: 0 var(--space-3); font-size: 14px; }
 .al-channel__who { flex: 1 1 220px; min-width: 0; }
 .al-channel__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .al-channel .al-edit { flex: 1 1 100%; }
@@ -33,7 +34,5 @@
 
 @media (max-width: 760px) {
   .al-grid { grid-template-columns: minmax(0, 1fr); }
-  .al-channel { padding: var(--space-4); }
-  .al-channels > .al-meta { padding-left: var(--space-4); padding-right: var(--space-4); }
   .al-override-form > .al-meta { flex-basis: 100%; max-width: none; }
 }

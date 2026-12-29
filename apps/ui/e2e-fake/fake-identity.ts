@@ -5645,6 +5645,7 @@ interface FakeEnvironment {
   is_production: boolean;
   color: string | null;
   hidden_at: string | null;
+  incident_notifications: boolean;
   source: "sdk" | "dashboard";
   first_seen_at: string | null;
   last_seen_at: string | null;
@@ -5657,7 +5658,7 @@ interface FakeEnvironment {
 /** An environment someone just added: no data, nothing refers to it. */
 function newEnvironment(name: string, fields: Partial<FakeEnvironment> = {}): FakeEnvironment {
   return {
-    name, is_production: false, color: null, hidden_at: null, source: "dashboard", first_seen_at: null, last_seen_at: null,
+    name, is_production: false, color: null, hidden_at: null, incident_notifications: false, source: "dashboard", first_seen_at: null, last_seen_at: null,
     created_at: new Date().toISOString(), has_data: false, api_keys: 0, health_checks: 0, ...fields,
   };
 }
@@ -5918,11 +5919,13 @@ async function projectSettings(req: IncomingMessage, res: ServerResponse, path: 
     const bad =
       (b.is_production !== undefined && typeof b.is_production !== "boolean") ||
       (b.hidden !== undefined && typeof b.hidden !== "boolean") ||
+      (b.incident_notifications !== undefined && typeof b.incident_notifications !== "boolean") ||
       (b.color !== undefined && b.color !== "none" && !ENV_COLORS.has(String(b.color))) ||
       (b.position !== undefined && !(Number.isInteger(b.position) && (b.position as number) >= 0));
     if (bad) return problem(res, 422, "invalid_request"), true;
     const env = envs[at];
     if (typeof b.is_production === "boolean") env.is_production = b.is_production;
+    if (typeof b.incident_notifications === "boolean") env.incident_notifications = b.incident_notifications;
     if (b.color !== undefined) env.color = b.color === "none" ? null : String(b.color);
     if (typeof b.hidden === "boolean" && b.hidden !== (env.hidden_at !== null)) env.hidden_at = b.hidden ? new Date().toISOString() : null;
     if (typeof b.position === "number") {

@@ -1,6 +1,6 @@
 // Project settings section nav (#800) against the fake identity (e2e-fake/fake-identity.ts): the
 // sections in order, keyboard movement, `aria-current`, the page title, the menu drawer on narrow
-// screens and the 404 for unknown sections. No email is sent.
+// screens, the old paths that moved and the 404 for unknown sections. No email is sent.
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = "http://localhost:18080";
@@ -20,18 +20,19 @@ async function signIn(page: Page, next: string, capabilities: string[] = ADMIN) 
 
 const sectionNav = (page: Page) => page.getByRole("navigation", { name: "Project settings" });
 
-const ALL = ["General", "Environments", "SDK setup", "Capture", "Privacy", "Retention", "Ingest health", "Usage", "Notification channels", "Detectors", "Health checks", "Integrations", "Danger zone"];
+const ALL = ["General", "Apps", "Environments", "SDK setup", "Stats", "Integrations", "Capture", "Security & Privacy", "Notification channels", "Detectors", "Health checks"];
 
 test("lists the sections in order, grouped, with the current one marked", async ({ page }) => {
   await signIn(page, "/project/shop/settings/privacy");
   const nav = sectionNav(page);
   await expect(nav.getByRole("link")).toHaveText(ALL);
-  for (const group of ["Project", "Data", "Alerting", "More"]) await expect(nav.getByRole("list", { name: group })).toBeVisible();
+  for (const group of ["Project", "Processing", "Alerting"]) await expect(nav.getByRole("list", { name: group })).toBeVisible();
   await expect(nav.getByRole("list", { name: "Alerting" }).getByRole("link")).toHaveText(["Notification channels", "Detectors", "Health checks"]);
-  await expect(nav.getByRole("link", { name: "Privacy" })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("list", { name: "Processing" }).getByRole("link")).toHaveText(["Capture", "Security & Privacy"]);
+  await expect(nav.getByRole("link", { name: "Security & Privacy" })).toHaveAttribute("aria-current", "page");
   await expect(nav.locator("[aria-current]")).toHaveCount(1);
   await expect(nav.getByRole("link", { name: "API keys" })).toHaveCount(0);
-  await expect(page).toHaveTitle(/^Privacy · Project settings/);
+  await expect(page).toHaveTitle(/^Security & Privacy · Project settings/);
 });
 
 test("moves through the sections with the keyboard", async ({ page }) => {
@@ -39,58 +40,72 @@ test("moves through the sections with the keyboard", async ({ page }) => {
   const nav = sectionNav(page);
   await nav.getByRole("link", { name: "Capture" }).focus();
   await page.keyboard.press("ArrowDown");
-  await expect(nav.getByRole("link", { name: "Privacy" })).toBeFocused();
+  await expect(nav.getByRole("link", { name: "Security & Privacy" })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
-  await expect(nav.getByRole("link", { name: "SDK setup" })).toBeFocused();
+  await expect(nav.getByRole("link", { name: "Integrations" })).toBeFocused();
   await page.keyboard.press("End");
-  await expect(nav.getByRole("link", { name: "Danger zone" })).toBeFocused();
+  await expect(nav.getByRole("link", { name: "Health checks" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(nav.getByRole("link", { name: "General" })).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  await expect(nav.getByRole("link", { name: "Danger zone" })).toBeFocused();
+  await expect(nav.getByRole("link", { name: "Health checks" })).toBeFocused();
   await page.keyboard.press("Home");
   await expect(nav.getByRole("link", { name: "General" })).toBeFocused();
 
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await page.waitForURL((url) => url.pathname === "/project/shop/settings/environments");
-  await expect(nav.getByRole("link", { name: "Environments" })).toHaveAttribute("aria-current", "page");
+  await page.waitForURL((url) => url.pathname === "/project/shop/settings/apps");
+  await expect(nav.getByRole("link", { name: "Apps" })).toHaveAttribute("aria-current", "page");
 });
 
-// Every listed section has content now (Retention was the last placeholder, #1040), so the
-// "Nothing here yet" fallback is no longer reachable from the nav; the frame still names the section.
 test("a section names itself in the header, the nav and the tab title", async ({ page }) => {
-  await signIn(page, "/project/shop/settings/retention");
-  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Retention" })).toBeVisible();
-  await expect(page.getByText("Nothing here yet.")).toHaveCount(0);
-  await expect(sectionNav(page).getByRole("link", { name: "Retention" })).toHaveAttribute("aria-current", "page");
-  await expect(page).toHaveTitle(/^Retention · Project settings/);
+  await signIn(page, "/project/shop/settings/stats");
+  await expect(page.locator("header.ph").getByRole("heading", { level: 1, name: "Stats" })).toBeVisible();
+  await expect(sectionNav(page).getByRole("link", { name: "Stats" })).toHaveAttribute("aria-current", "page");
+  await expect(page).toHaveTitle(/^Stats · Project settings/);
 });
 
-test("the danger zone is listed only with project.delete", async ({ page }) => {
-  await signIn(page, "/project/shop/settings/usage", VIEWER);
-  await expect(sectionNav(page).getByRole("link")).toHaveText(ALL.filter((s) => s !== "Danger zone"));
+// The danger zone is a card on General: everyone sees the same sections.
+test("a viewer sees every section", async ({ page }) => {
+  await signIn(page, "/project/shop/settings/stats", VIEWER);
+  await expect(sectionNav(page).getByRole("link")).toHaveText(ALL);
+});
+
+test("the paths of sections that moved redirect for good, with their query", async ({ page }) => {
+  await signIn(page, "/project/shop/settings");
+  for (const [old, now] of [
+    ["/project/shop/settings/danger", "/project/shop/settings#danger"],
+    ["/project/shop/settings/ingest?app=worker", "/project/shop/settings/stats?app=worker#apps"],
+    ["/project/shop/settings/retention", "/project/shop/settings/stats#retention"],
+    ["/project/shop/settings/usage", "/project/shop/settings/stats"],
+  ]) {
+    const res = await page.request.get(old, { maxRedirects: 0 });
+    expect(res.status(), old).toBe(308);
+    expect(new URL(res.headers().location, "http://localhost").href.replace("http://localhost", ""), old).toBe(now);
+  }
+  await page.goto("/project/shop/settings/danger");
+  await expect(page.getByRole("region", { name: "Danger zone" })).toBeVisible();
 });
 
 test("on a narrow screen the sections are in the menu drawer", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await signIn(page, "/project/shop/settings/retention");
+  await signIn(page, "/project/shop/settings/stats");
   const nav = sectionNav(page);
   await expect(nav).toBeHidden();
   await page.getByRole("button", { name: "Open navigation" }).click();
-  await expect(nav.getByRole("link", { name: "Retention" })).toBeInViewport();
-  await expect(nav.getByRole("link", { name: "Retention" })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Stats" })).toBeInViewport();
+  await expect(nav.getByRole("link", { name: "Stats" })).toHaveAttribute("aria-current", "page");
   // Picking a section opens it and closes the drawer.
   await nav.getByRole("link", { name: "Integrations" }).click();
   await page.waitForURL((url) => url.pathname === "/project/shop/settings/integrations");
-  await expect(page.locator("header.ph").getByRole("heading", { level: 2, name: "Integrations" })).toBeVisible();
+  await expect(page.locator("header.ph").getByRole("heading", { level: 1, name: "Integrations" })).toBeVisible();
   await expect(nav).toBeHidden();
 });
 
 test("unknown and nested sections are 404, and so is a project the user cannot see", async ({ page }) => {
   await signIn(page, "/project/shop/settings");
-  for (const path of ["/project/shop/settings/general", "/project/shop/settings/privacy/x", "/project/nope/settings"]) {
+  for (const path of ["/project/shop/settings/general", "/project/shop/settings/privacy/x", "/project/shop/settings/danger/x", "/project/nope/settings"]) {
     const res = await page.goto(path);
     expect(res?.status(), path).toBe(404);
     await expect(page.getByRole("heading", { level: 1, name: "That page doesn’t exist." })).toBeVisible();

@@ -405,7 +405,7 @@ A `PUT` that leaves out `keep_slow_traces` and `slow_trace_ms` keeps the stored 
 
 ## Server-side privacy policy
 
-The second line of defence. Each project, and each app within it, has a **deny list** applied by the ingest edge to every request and log record before it is stored, whatever SDK (or client) sent it. Set it under **Settings → Privacy** in the project, where a live tester shows what a sample value becomes, or with `PUT /api/v1/projects/{slug}/privacy-policy` (signed-in session; owners, admins and members):
+The second line of defence. Each project, and each app within it, has a **deny list** applied by the ingest edge to every request and log record before it is stored, whatever SDK (or client) sent it. Set it for the whole project under **Settings → Security & Privacy**, or with `PUT /api/v1/projects/{slug}/privacy-policy` (signed-in session; owners, admins and members):
 
 ```json
 {
