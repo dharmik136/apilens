@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { windowAround } from "@/lib/explore-detail";
 import { exploreUrl, makeCond } from "@/lib/explore-query";
 import { formatAgo } from "@/lib/first-data";
@@ -26,6 +26,15 @@ export function IssueEvents({ project, samples, app, now, tz }: { project: strin
   const [at, setAt] = useState(0);
   const [drawer, setDrawer] = useState<string | null>(null);
   const sample = samples[Math.min(at, samples.length - 1)] ?? null;
+  // Escape closes the drawer, as on Explore, unless a menu inside it is open and takes the key.
+  useEffect(() => {
+    if (!drawer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.querySelector(".org-pop, .ext-pop")) setDrawer(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [drawer]);
   const live = useLiveDetail(project, sample?.request_id || null);
   if (!sample) return <p className="inc-note">No events in this range.</p>;
   const detail = live.kind === "detail" ? live.data : null;

@@ -367,8 +367,10 @@ func TestResponseIssues(t *testing.T) {
 }
 
 // TestTwoRequestsWithOneFingerprintAreOneIssue sends two failing requests that
-// raise the same exception with different messages: the Errors page lists one
-// row with two occurrences, and the Issue links both requests.
+// raise the same exception with different messages: the Errors page lists the
+// exception as one row with two occurrences, their 500 responses as one more
+// (each source is grouped by its own fingerprint), and the exception's Issue
+// links both requests.
 func TestTwoRequestsWithOneFingerprintAreOneIssue(t *testing.T) {
 	ctx := context.Background()
 	logger := testutil.Logger(t)
@@ -398,6 +400,7 @@ func TestTwoRequestsWithOneFingerprintAreOneIssue(t *testing.T) {
 		requests = append(requests, pipeline.RequestRow{
 			ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at, Method: "GET", Path: "/orders/{id}",
 			RawPath: fmt.Sprintf("/orders/%d", i+1), StatusCode: 500, TraceID: traceID, SpanID: span, Sampled: true,
+			Fingerprint: fingerprint.Response(500, ""), FingerprintVersion: fingerprint.Version,
 		})
 		logs = append(logs, pipeline.LogRow{
 			ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at.Add(time.Second), Level: "ERROR", Message: message,
@@ -443,9 +446,12 @@ func TestTwoRequestsWithOneFingerprintAreOneIssue(t *testing.T) {
 	}
 
 	var list issueList
-	get("/api/v1/issues?range=24h", &list)
-	if len(list.Issues) != 1 || list.Issues[0].Occurrences != 2 {
-		t.Fatalf("issues = %+v, want one row with two occurrences", list.Issues)
+	for _, source := range []string{"response", "exception"} {
+		list = issueList{}
+		get("/api/v1/issues?range=24h&source="+source, &list)
+		if len(list.Issues) != 1 || list.Issues[0].Source != source || list.Issues[0].Occurrences != 2 {
+			t.Fatalf("%s issues = %+v, want one row with two occurrences", source, list.Issues)
+		}
 	}
 	var detail struct {
 		Samples []struct {

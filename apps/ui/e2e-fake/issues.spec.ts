@@ -115,6 +115,7 @@ test("an event opens its request in place and in Explore", async ({ page }) => {
   await event.getByRole("button", { name: "Open request" }).click();
   await expect(page.getByRole("dialog", { name: "Request details" })).toContainText("/orders/7");
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Request details" })).toHaveCount(0);
 
   // Explore reads 7 days: an older event links nothing there.
   await page.getByRole("button", { name: "Oldest" }).click();
@@ -219,6 +220,7 @@ test("both pages pass axe and fit, light and dark, on a desktop and a phone, wit
   const at = await seedRequest();
   await post("/__fake/issues", { samples: [{ timestamp: at, request_id: "req-order-7" }] });
   await signIn(page, LIST);
+  const found: string[] = [];
   for (const theme of ["light", "dark"] as const) {
     await page.evaluate((t) => localStorage.setItem("theme", t), theme);
     await page.emulateMedia({ colorScheme: theme });
@@ -233,7 +235,7 @@ test("both pages pass axe and fit, light and dark, on a desktop and a phone, wit
         const where = `${name}, ${theme}, ${width} px`;
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), where).toBe(true);
         const { violations } = await new AxeBuilder({ page }).include("main").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-        expect(violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target.join(" ")) })), where).toEqual([]);
+        for (const v of violations) found.push(`${where}: ${v.id} on ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
         // The page scrolls inside main, so the window grows to show all of it.
         await page.setViewportSize({ width, height: Math.max(900, 48 + (await main.evaluate((el) => el.scrollHeight))) });
         // Hiding the caret would write a style before React hydrates, which it reports as a mismatch.
@@ -241,4 +243,5 @@ test("both pages pass axe and fit, light and dark, on a desktop and a phone, wit
       }
     }
   }
+  expect(found).toEqual([]);
 });

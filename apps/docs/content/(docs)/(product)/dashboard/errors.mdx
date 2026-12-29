@@ -23,6 +23,8 @@ Every filter is in the URL, so a filtered list is a link you can share. The list
 | **Error responses** | Error responses with the same status and message, once ids and numbers in the message are set aside. |
 | **Performance** | The same costly pattern in stored traces: an N+1 query, a slow query or a repeated outbound call. |
 
+An exception that ends in a 500 response counts in both of the first two: once as the exception, and once under its error response. Pick **Exceptions** in **Source** to see each bug in your code once.
+
 ## One issue
 
 Open a row to see the issue's events over time and, for an exception, its latest events one at a time. **Latest**, **Oldest** and the arrows step through them. Each event shows its stack trace and the request that raised it, with its masked headers and bodies, trace and logs while that request is kept.

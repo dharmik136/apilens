@@ -23,7 +23,7 @@ const ISSUE = "412 Insufficient disk space";
 
 test("the source filter lists error responses with their status and badge", async ({ page }) => {
   await signIn(page, "/project/shop/errors");
-  await page.locator('summary[aria-label^="Source"]').click();
+  await page.locator("summary", { hasText: "Source" }).click();
   await page.getByRole("navigation", { name: "Source" }).getByRole("link", { name: "Error responses" }).click();
   const rows = page.getByRole("table", { name: "Issues" }).getByRole("row");
   await expect(rows).toHaveCount(2);
