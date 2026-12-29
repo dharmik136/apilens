@@ -33,6 +33,8 @@ import {
 import { type SearchParams, hrefWithoutPage, parsePage, slicePage } from "@/lib/pagination";
 import { Pagination } from "../pagination/pagination";
 import { TrafficTimeline } from "./timeline";
+import { TrafficTotals } from "./totals";
+import { trafficChanges } from "@/lib/traffic-compare";
 import { meetsMetrics, metricText } from "@/lib/traffic-metrics";
 import { TrafficToolbar } from "./toolbar";
 import { FieldMenu } from "../explore/field-menu";
@@ -52,10 +54,9 @@ const spentText = (ms: number) => (ms >= 60_000 ? formatSpan(ms / 1000) : format
 
 /**
  * `/project/<project>/traffic` (#592): how the API is doing, summary first. One header row (the
- * title, range, environment, app and Live), the KPI strip (requests, throughput, error rate, p95,
- * Apdex, each against the previous period), one chart (requests by status or response time,
- * `?chart=`), the top endpoints, consumers and status codes (each row opens its requests in
- * Explore), then the endpoints table. Spacing follows three gaps only: 32px between sections,
+ * title, range, environment, app and Live), one chart (requests by status) with the totals over it
+ * (requests, error share and p95, each against the previous period, and consumers), then the
+ * endpoints table. Spacing follows three gaps only: 32px between sections,
  * 12px under a section's header, 16px between items. The scope is in the URL, so every view is a
  * link, and the page reads itself again while live. Each read is null when the API could not
  * answer it.
@@ -125,6 +126,7 @@ export function TrafficView({
   // The App column (#976): which app serves each row, when the rows can be of several apps.
   const appColumn = apps && apps.length > 1 && !q.app ? apps : null;
   const total = summary?.requests ?? 0;
+  const changes = summary && trafficChanges(summary, q);
   // A window picked on the chart filters this page (the default) or opens Explore: link templates
   // with the window's ends to fill in, keeping every other filter.
   const select = {
@@ -178,7 +180,8 @@ export function TrafficView({
             <div className="tr-over">
               {/* Under the header, edge to edge, as in Explore: the chart doesn't move between pages, and
                   the totals sit over the bars where Explore's do. */}
-              <TrafficTimeline points={points} page={select.page} summary={trafficTotals(summary, audience?.consumers ?? null)} />
+              <TrafficTotals parts={trafficTotals(summary, audience?.consumers ?? null, changes)} vs={changes?.vs} />
+              <TrafficTimeline points={points} page={select.page} />
             </div>
           )}
 

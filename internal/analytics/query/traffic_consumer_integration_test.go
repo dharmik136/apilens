@@ -138,6 +138,52 @@ func TestTrafficByConsumer(t *testing.T) {
 	if code := get("/api/v1/traffic/summary?range=1h&status=4xxx", nil); code != http.StatusUnprocessableEntity {
 		t.Fatalf("bad status: %d, want 422", code)
 	}
+	// The totals of the hour before are read under the same filters as the hour itself, from the
+	// rollups (environment, app, method, path) and from the raw requests (consumer, status).
+	staging := row(90*time.Minute, "GET", "/orders", 200, 40, "")
+	staging.Environment = "staging"
+	if err := pipeline.ClickHouseInserters(conn).Requests(ctx, []pipeline.RequestRow{
+		row(90*time.Minute, "GET", "/orders", 200, 100, "acme"),
+		row(90*time.Minute, "POST", "/charge", 500, 700, "acme"),
+		row(90*time.Minute, "GET", "/orders", 404, 20, "beta"),
+		staging,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		query string
+		want  *[3]uint64
+	}{
+		{"", &[3]uint64{4, 1, 1}},
+		{"&env=production", &[3]uint64{3, 1, 1}},
+		{"&app=" + mine.AppID.String(), &[3]uint64{4, 1, 1}},
+		{"&method=POST", &[3]uint64{1, 0, 1}},
+		{"&method=GET&path=/orders&env=production", &[3]uint64{2, 1, 0}},
+		{"&path=/search", nil},
+		{"&consumer=acme", &[3]uint64{2, 0, 1}},
+		{"&consumer=beta", &[3]uint64{1, 1, 0}},
+		{"&status=5xx", &[3]uint64{1, 0, 1}},
+		{"&status=2xx&env=production", &[3]uint64{1, 0, 0}},
+	} {
+		var got struct {
+			Previous *totals `json:"previous"`
+		}
+		if code := get("/api/v1/traffic/summary?range=1h"+c.query, &got); code != http.StatusOK {
+			t.Fatalf("summary %q: %d", c.query, code)
+		}
+		if c.want == nil {
+			if got.Previous != nil {
+				t.Fatalf("previous %q = %+v, want none", c.query, *got.Previous)
+			}
+			continue
+		}
+		if got.Previous == nil {
+			t.Fatalf("previous %q is missing, want %v", c.query, *c.want)
+		}
+		if g := [3]uint64{got.Previous.Requests, got.Previous.ClientErrors, got.Previous.ServerErrors}; g != *c.want {
+			t.Fatalf("previous %q = %v, want %v", c.query, g, *c.want)
+		}
+	}
 	var none totals
 	if code := get("/api/v1/traffic/summary?range=1h&consumer=nobody", &none); code != http.StatusOK || none.Requests != 0 {
 		t.Fatalf("unknown consumer: %d %+v", code, none)
