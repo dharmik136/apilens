@@ -43,7 +43,7 @@ test("org pages show only org links and no project crumb; opening a project brin
   await expect(projectSwitcher(page)).toBeVisible();
   // Folded to icons until hovered, which shows the pages of the open area.
   await rail(page).hover();
-  await expect(rail(page).getByRole("link")).toHaveText(["Incidents", "Explore", "Traffic"]);
+  await expect(rail(page).getByRole("link")).toHaveText(["Incidents", "Explore", "Traffic", "Access", "Project settings"]);
 
   // "All projects" goes back to the organization's projects.
   await projectSwitcher(page).click();

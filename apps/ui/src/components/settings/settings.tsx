@@ -196,7 +196,7 @@ export function Chip({ children, locked, onRemove, removeLabel }: { children: Re
     <span className={`st-chip${locked ? " st-chip--locked" : ""}`}>
       <span className="st-chip__v">{children}</span>
       {locked ? (
-        <span className="st-chip__lock" aria-label="Built in">
+        <span className="st-chip__lock" role="img" aria-label="Built in">
           <LockGlyph />
         </span>
       ) : onRemove ? (
@@ -330,10 +330,10 @@ export function Person({ initials, seed, name, sub, muted }: { initials: string;
   );
 }
 
-/** A plain table inside a card: header row tinted, rows split by hairlines. */
+/** A plain table inside a card: header row tinted, rows split by hairlines. On a phone it scrolls sideways, by keyboard too. */
 export function SettingsTable({ label, head, id, children }: { label: string; head: ReactNode; id?: string; children: ReactNode }) {
   return (
-    <div className="st-table-wrap">
+    <div className="st-table-wrap" tabIndex={0}>
       <table id={id} className="st-table" aria-label={label}>
         <thead>{head}</thead>
         <tbody>{children}</tbody>

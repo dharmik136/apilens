@@ -68,7 +68,7 @@ export function AppsSettings({ project, initial, now }: { project: string; initi
         </SettingsCard>
       ) : (
         <>
-          <SettingsCard>
+          <SettingsCard title="Connected apps">
             <SettingsTable
               label="Apps"
               head={

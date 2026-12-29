@@ -458,7 +458,7 @@ export function revealSnippet(raw: string, access: KeyAccess, slugs: ReadonlyMap
 export function revealAppHint(access: KeyAccess): string {
   if (access.appIds !== null) return "Use the name of an app this key is limited to; data with any other app name is rejected.";
   if (!access.canCreateApps) return "Use the name of an app the project already has: this key doesn’t create apps. Without a name, data goes to the project’s default app.";
-  return "Name your service with APILENS_APP_ID (or app_id in the SDK config). The app is created automatically when its first data arrives; without a name, data goes to the project’s default app.";
+  return "Name your service with APILENS_APP_ID (or app_id in the SDK config). The app appears in Apps automatically when its first data arrives; without a name, data goes to the project’s default app.";
 }
 
 /** The keys list's page sizes. */

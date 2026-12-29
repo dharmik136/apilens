@@ -47,7 +47,7 @@
 .st-row--top .st-row__control { flex-wrap: wrap; justify-content: flex-start; width: 400px; }
 
 /* Inputs and selects */
-.st-input { display: flex; align-items: center; height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--surface-1); color: var(--ink); font: 400 13px/20px var(--font-sans); }
+.st-input { display: flex; align-items: center; height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface-1); color: var(--ink); font: 400 13px/20px var(--font-sans); }
 .st-input:focus-within { border-color: var(--accent-ink); box-shadow: 0 0 0 3px var(--ring); }
 .st-input input, .st-input select, .st-input textarea { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; }
 .st-input--mono, .st-input--mono input { font-family: var(--font-mono); }
@@ -108,7 +108,9 @@
 .st-table { width: 100%; border-collapse: collapse; font: 400 13px/20px var(--font-sans); color: var(--ink); }
 .st-table thead th { padding: var(--space-2) var(--st-x); background: var(--surface-2); border-top: 1px solid var(--border); font: 500 12px/18px var(--font-sans); color: var(--ink-muted); text-align: left; white-space: nowrap; }
 .st-table td, .st-table tbody th { padding: var(--st-y) var(--st-x); border-top: 1px solid var(--border); vertical-align: middle; text-align: left; font-weight: 400; }
-.st-table tbody th { font-weight: 500; }
+/* A name keeps a readable width: past it the table scrolls sideways. */
+.st-table tbody th { min-width: 180px; font-weight: 500; }
+.st-table time { white-space: nowrap; }
 .st-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .st-table .mono { font-family: var(--font-mono); }
 .st-table .act { width: 1%; text-align: right; white-space: nowrap; }
@@ -140,6 +142,8 @@
 
 /* Avatar and person */
 .st-av { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font: 600 11px/1 var(--font-sans); }
+/* The state colours are light in the dark theme: the page background reads on them in both. */
+.st-av--warn, .st-av--ok, .st-av--info, .st-av--muted { color: var(--bg); }
 .st-av--warn { background: var(--warn); }
 .st-av--ok { background: var(--ok); }
 .st-av--info { background: var(--info); }
@@ -172,12 +176,21 @@
 /* A dot (environment colour, live status) and a filled badge next to a card title. */
 .st-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-soft); }
 .st-dot--ok { background: var(--ok); }
-.st-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-2); border-radius: var(--radius-label); background: var(--accent); color: var(--on-accent); font: 500 12px/18px var(--font-sans); }
+.st-badge { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-2); border-radius: var(--radius-label); background: var(--accent); color: var(--on-accent); font: 500 12px/18px var(--font-sans); }
 
 @media (max-width: 720px) {
+  .st { --st-x: var(--space-4); }
+  .st-head .ph-lead { white-space: normal; }
+  .st-card__head { flex-wrap: wrap; }
+  .st-card__text { flex-basis: 200px; }
+  .st-card__head h2 { flex-wrap: wrap; }
+  .st-seg { flex-wrap: wrap; height: auto; }
+  .st-seg button { height: calc(var(--control-h) - 4px); white-space: nowrap; }
   .st-row { flex-direction: column; align-items: stretch; gap: var(--space-2); }
   .st-row__control { max-width: none; justify-content: flex-start; }
   .st-row__control .st-input, .st-row--top .st-row__control, .st-row__control .st-field { width: 100%; }
+  .st-row:has(> .st-row__lead) { flex-direction: row; align-items: flex-start; }
+  .st-row__lead { margin: var(--space-2) 0 0; }
   .st-tiles { grid-auto-flow: row; grid-template-columns: 1fr; }
 }
 

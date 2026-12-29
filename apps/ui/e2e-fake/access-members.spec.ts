@@ -163,6 +163,8 @@ test("at 390 px the page keeps its width and each person's name and role are in 
   const tom = row(page, "Tom Becker");
   await tom.scrollIntoViewIfNeeded();
   await expect(tom.getByText("Tom Becker")).toBeInViewport({ ratio: 1 });
+  // On one line, not squeezed to a letter a line.
+  expect((await tom.getByText("Tom Becker").boundingBox())!.height).toBeLessThan(30);
   await expect(roleOf(page, "Tom Becker")).toBeInViewport({ ratio: 1 });
   const scrolls = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(scrolls).toBe(false);

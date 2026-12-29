@@ -29,7 +29,8 @@ async function signIn(page: Page, capabilities: string[] = ADMIN, stale = false)
 }
 
 const table = (page: Page) => page.getByRole("table", { name: "People with access to shop" });
-const row = (page: Page, name: string) => table(page).locator("tbody tr").filter({ has: page.getByRole("rowheader", { name: new RegExp(name) }) });
+/** A person's row; pending invitations are rows of the same table and name who sent them. */
+const row = (page: Page, name: string) => table(page).locator("tbody tr").filter({ hasNotText: "Pending" }).filter({ has: page.getByRole("rowheader", { name: new RegExp(name) }) });
 const status = (page: Page) => page.locator(".st-stack > .st-status");
 const roleOf = (page: Page, name: string) => page.getByRole("combobox", { name: `Role of ${name}` });
 const addDialog = (page: Page) => page.getByRole("dialog", { name: "Invite to shop" });
