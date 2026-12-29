@@ -16,7 +16,8 @@ const WORDS = {
   env: { one: "environment", many: "environments", all: "All environments", icon: "layers", title: "Environments" },
 } as const;
 
-type Value = { value: string; label: string; count: number };
+/** `count` is left out where the page has no requests to count. */
+type Value = { value: string; label: string; count?: number };
 
 /**
  * Traffic's App and Environment selects in the title row, Explore's (ScopeSelect) in look: a button
@@ -26,20 +27,24 @@ type Value = { value: string; label: string; count: number };
  * clears it. They replace the sidebar's Environment section (Figma 5.10, 2026-12-27).
  */
 export function TrafficScopeSelect({ project, query: q, field, values, apps }: { project: string; query: TrafficState; field: "app" | "env"; values: Value[] | null; apps: NamedApp[] | null }) {
+  const picked = field === "app" ? q.app : q.env === "all" ? "" : q.env;
+  return <ScopeLinkSelect field={field} picked={picked} values={values} apps={apps} href={(v) => trafficHref(project, { ...q, [field]: v })} />;
+}
+
+/** The select itself, for any page whose scope is in its URL (Traffic, Errors): `href` is the page with a value picked, "" for all. */
+export function ScopeLinkSelect({ field, picked, values, apps, href }: { field: "app" | "env"; picked: string; values: Value[] | null; apps: NamedApp[] | null; href: (value: string) => string }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [find, setFind] = useState("");
   const words = WORDS[field];
-  const picked = field === "app" ? q.app : q.env === "all" ? "" : q.env;
   const label = (v: string) => (field === "app" ? (apps ? appName(apps, v) : v) : v);
   const shown = picked ? label(picked) : words.all;
   // The picked value leads and stays listed (at 0 when the counts no longer hold it).
   const all = values ?? [];
-  const list0 = picked ? [all.find((v) => v.value === picked) ?? { value: picked, label: "", count: 0 }, ...all.filter((v) => v.value !== picked)] : all;
+  const list0 = picked ? [all.find((v) => v.value === picked) ?? { value: picked, label: "", count: all.some((v) => v.count === undefined) ? undefined : 0 }, ...all.filter((v) => v.value !== picked)] : all;
   const needle = find.trim().toLowerCase();
   const list = needle ? list0.filter((v) => `${v.value} ${label(v.value)}`.toLowerCase().includes(needle)) : list0;
-  const href = (v: string) => trafficHref(project, { ...q, [field]: v });
   return (
     <>
       <button
@@ -81,9 +86,11 @@ export function TrafficScopeSelect({ project, query: q, field, values, apps }: {
                     <span className="exs-name" title={name}>
                       {name}
                     </span>
-                    <span className="exs-count" title={`${v.count.toLocaleString("en-US")} requests`}>
-                      {compactCount(v.count)}
-                    </span>
+                    {v.count === undefined ? null : (
+                      <span className="exs-count" title={`${v.count.toLocaleString("en-US")} requests`}>
+                        {compactCount(v.count)}
+                      </span>
+                    )}
                   </Link>
                 </li>
               );

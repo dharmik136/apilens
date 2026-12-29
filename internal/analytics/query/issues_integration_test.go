@@ -365,3 +365,99 @@ func TestResponseIssues(t *testing.T) {
 		t.Errorf("500 issue = %+v", got[1])
 	}
 }
+
+// TestTwoRequestsWithOneFingerprintAreOneIssue sends two failing requests that
+// raise the same exception with different messages: the Errors page lists one
+// row with two occurrences, and the Issue links both requests.
+func TestTwoRequestsWithOneFingerprintAreOneIssue(t *testing.T) {
+	ctx := context.Background()
+	logger := testutil.Logger(t)
+	pool := testutil.MigratedPostgres(t)
+	chCfg := testutil.ClickHouse(t)
+	if err := migrations.UpClickHouse(ctx, chCfg, logger); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := ch.Connect(ctx, chCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	mine, err := bootstrap.Seed(ctx, pool, bootstrap.Options{OrgSlug: "acme", ProjectSlug: "shop", AppSlug: "storefront", Environment: "production"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const stack = "Traceback (most recent call last):\n  File \"/app/orders.py\", line 42, in load\n    raise KeyError(order_id)\nKeyError: 'x'"
+	now := time.Now().UTC().Truncate(time.Minute)
+	var requests []pipeline.RequestRow
+	var logs []pipeline.LogRow
+	for i, traceID := range []string{"4bf92f3577b34da6a3ce929d0e0e4736", "0af7651916cd43dd8448eb211c80319c"} {
+		at := now.Add(-time.Duration(20-10*i) * time.Minute)
+		span := fmt.Sprintf("00f067aa0ba902b%d", i)
+		message := fmt.Sprintf("KeyError: order %d not found", i+1)
+		requests = append(requests, pipeline.RequestRow{
+			ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at, Method: "GET", Path: "/orders/{id}",
+			RawPath: fmt.Sprintf("/orders/%d", i+1), StatusCode: 500, TraceID: traceID, SpanID: span, Sampled: true,
+		})
+		logs = append(logs, pipeline.LogRow{
+			ProjectID: mine.ProjectID, AppID: mine.AppID, Environment: "production", Timestamp: at.Add(time.Second), Level: "ERROR", Message: message,
+			LoggerName: "apilens.exception", EndpointMethod: "GET", EndpointPath: "/orders/{id}", StatusCode: 500, TraceID: traceID, SpanID: span, Payload: stack,
+			Fingerprint: fingerprint.OfLog(message, stack, ""), FingerprintVersion: fingerprint.Version,
+		})
+	}
+	if logs[0].Fingerprint == "" || logs[0].Fingerprint != logs[1].Fingerprint {
+		t.Fatalf("fingerprints = %q, %q, want one", logs[0].Fingerprint, logs[1].Fingerprint)
+	}
+	if err := pipeline.ClickHouseInserters(conn).Requests(ctx, requests); err != nil {
+		t.Fatal(err)
+	}
+	if err := pipeline.ClickHouseInserters(conn).Logs(ctx, logs); err != nil {
+		t.Fatal(err)
+	}
+	if err := issues.New(pool, conn, logger, issues.Options{Settle: time.Minute}).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := server.New(config.ServerConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
+	q := db.New(pool)
+	verifier := apikeys.NewVerifier(q, apikeys.Options{Size: 100, TTL: time.Minute, NegativeTTL: time.Minute}, logger, nil)
+	srv.API().UseMiddleware(query.AuthMiddleware(srv.API(), verifier, nil))
+	query.Register(srv.API(), query.NewService(conn, q).WithIssues(pool), nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	get := func(path string, out any) {
+		t.Helper()
+		r, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+path, nil)
+		r.Header.Set("Authorization", "Bearer "+mine.ReadKey)
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status %d", path, res.StatusCode)
+		}
+		if err := json.NewDecoder(res.Body).Decode(out); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var list issueList
+	get("/api/v1/issues?range=24h", &list)
+	if len(list.Issues) != 1 || list.Issues[0].Occurrences != 2 {
+		t.Fatalf("issues = %+v, want one row with two occurrences", list.Issues)
+	}
+	var detail struct {
+		Samples []struct {
+			Message   string `json:"message"`
+			RequestID string `json:"request_id"`
+		} `json:"samples"`
+	}
+	get("/api/v1/issues/"+list.Issues[0].ID+"?range=24h", &detail)
+	if len(detail.Samples) != 2 {
+		t.Fatalf("samples = %+v, want both events", detail.Samples)
+	}
+	if a, b := detail.Samples[0].RequestID, detail.Samples[1].RequestID; a == "" || b == "" || a == b {
+		t.Errorf("request ids = %q, %q, want each event's own request", a, b)
+	}
+}

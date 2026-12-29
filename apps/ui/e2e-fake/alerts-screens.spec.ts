@@ -170,7 +170,7 @@ test("every link on the Alerts pages opens a page", async ({ page }) => {
   }
   expect([...links.keys()]).toEqual(expect.arrayContaining([expect.stringMatching(/\/explore\?/), "/project/shop/incidents/1", "/project/shop/settings/alerts"]));
   // The check itself: pages this build does not have, with and without a loading state.
-  expect(await deadLink(page, "/project/shop/errors")).not.toBeNull();
+  expect(await deadLink(page, "/project/shop/releases")).not.toBeNull();
   expect(await deadLink(page, "/project/shop/access/members")).not.toBeNull();
   const dead: string[] = [];
   for (const [href, from] of links) {

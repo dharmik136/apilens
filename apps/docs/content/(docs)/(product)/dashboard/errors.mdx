@@ -1,0 +1,49 @@
+---
+title: "Errors"
+description: "Failures grouped into issues, so one bug is one row however often it happens."
+---
+
+One bug can fail hundreds of requests. **Errors** groups those failures into one **issue**, with a count, so you read a list of bugs instead of a list of requests. Open it from **API → Errors** in the sidebar, or at `/project/<project>/errors`.
+
+An issue belongs to one app, across its environments. A new failure shows up a minute or two after it happens.
+
+## The list
+
+Each row is one issue: its type and message, where it was raised, its app and environments, how often it happened over the range, how many consumers it hit, and when it was last and first seen.
+
+- **App**, **Environment** and the range (1 hour to 30 days, 7 days to start with) are in the title row.
+- The tabs pick the status. **Not archived**, the first one, shows unresolved and resolved issues.
+- **Source** picks the kind of issue, and **Sort** orders by last seen or by events.
+
+Every filter is in the URL, so a filtered list is a link you can share. The list shows up to 100 issues.
+
+| Source | What makes one issue |
+|---|---|
+| **Exceptions** | Exceptions with the same type raised from the same place in your code. The SDKs send the stack trace. |
+| **Error responses** | Error responses with the same status and message, once ids and numbers in the message are set aside. |
+| **Performance** | The same costly pattern in stored traces: an N+1 query, a slow query or a repeated outbound call. |
+
+## One issue
+
+Open a row to see the issue's events over time and, for an exception, its latest events one at a time. **Latest**, **Oldest** and the arrows step through them. Each event shows its stack trace and the request that raised it, with its masked headers and bodies, trace and logs while that request is kept.
+
+- **Open request** opens the request beside the page.
+- **Open in Explore** opens it in [Explore](/dashboard/explore), and **Trace in Explore** finds every request of its trace. Explore reads the last 7 days, so older events do not have these links.
+
+An error response issue keeps no stack trace. It links to its requests in Explore instead.
+
+The side of the page has the first and last release the issue was seen in, its count per environment, the [incidents](/dashboard/incidents) it is part of, and links you add, such as a ticket.
+
+## Resolve and archive
+
+Editors and admins can change where an issue stands. Viewers can read all of it.
+
+| Action | What it does |
+|---|---|
+| **Resolve** | Marks it fixed. If it happens again, it comes back as **Regressed**. An issue resolves by itself after 14 days without an event. |
+| **Archive** | Hides it from the list until you open the **Archived** tab. |
+| **Unresolve**, **Unarchive** | Puts it back among the unresolved ones. |
+
+On the issue's page, **Resolve** is a menu: now, in the next release, in the current release or in a commit. With a release or a commit, only an event in a later release brings the issue back, so servers still running the old code do not.
+
+A 4xx issue that looks like a fault of the server carries **Server-caused (suggested)**. **Confirm server-caused** counts it as a server failure, and **Reject server-caused** files it as an ordinary client error and archives it.
