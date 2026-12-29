@@ -23,6 +23,24 @@ function render(params: Record<string, string> = {}) {
   return { html, table, paths: [...table.matchAll(/<code>([^<]+)<\/code>/g)].map((m) => m[1]) };
 }
 
+describe("the totals line", () => {
+  const line = (s: TrafficSummary) => {
+    const html = renderToStaticMarkup(createElement(TrafficView, { project: "shop", projectName: "Shop", environments: [], query: parseTrafficQuery({}), summary: s, points: [], endpoints: [] }));
+    return html.match(/<p class="tr-totals__line[^>]*>(.*?)<\/p>/)?.[1] ?? "";
+  };
+  const previous = { ...summary, requests: 100, server_errors: 1, p95_ms: 100, apdex: null };
+
+  it("shows each change and says it in words for a screen reader", () => {
+    const html = line({ ...summary, previous });
+    expect(html).toContain('<span class="tr-change tr-change--better" aria-hidden="true">▼ 10.0% better</span><span class="tr-vh">down 10.0%, better</span>');
+    expect(html.replace(/<span class="tr-vh">.*?<\/span>/g, "").replace(/<[^>]+>/g, "")).toBe("200 requests ▲ 100.0% · 0% errors ▼ 1 pt better · 90 ms p95 ▼ 10.0% better · vs previous 24 hours");
+  });
+
+  it("is the totals alone without a previous period", () => {
+    expect(line(summary).replace(/<[^>]+>/g, "").trim()).toBe("200 requests · 0% errors · 90 ms p95");
+  });
+});
+
 describe("the endpoints table's p99 column", () => {
   it("shows each endpoint's p99, linked to its requests at p99 or slower", () => {
     const { table } = render();
