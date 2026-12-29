@@ -213,6 +213,8 @@ test("on a phone a row's facts wrap under its title", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Environment: All environments" })).toBeInViewport({ ratio: 1 });
   const row = table(page).getByRole("row").filter({ hasText: "KeyError" });
   for (const fact of [/^12 events$/, /^3 consumers$/, /^Last seen /, /^First seen /]) await expect(row.getByRole("cell").filter({ hasText: fact })).toBeInViewport({ ratio: 1 });
+  // The buttons have their own line there, so they show without a pointer over the row.
+  await expect(row.locator(".is-actions")).toHaveCSS("opacity", "1");
 });
 
 test("both pages pass axe and fit, light and dark, on a desktop and a phone, with screenshots", async ({ page }) => {

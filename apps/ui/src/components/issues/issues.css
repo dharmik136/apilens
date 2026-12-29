@@ -31,6 +31,6 @@
   .st-table .is-row > .is-big { font: 500 13px/20px var(--font-sans); }
   .st-table .is-row > .is-none, .st-table .is-row > .is-stream__actions:empty { display: none; }
   .st-table .is-row > .is-stream__actions { flex: 0 0 100%; text-align: left !important; }
-  .is-row .is-stream__actions .is-actions { flex-wrap: wrap; }
+  .is-row .is-stream__actions .is-actions { flex-wrap: wrap; opacity: 1; }
   .is-row .is-unit { display: inline; }
 }
