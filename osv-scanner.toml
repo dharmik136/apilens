@@ -18,3 +18,11 @@ request.hostname still does not validate the Host header. koa is only a dev
 dependency (and an optional peer) of packages/sdk-typescript, installed for the
 adapter's tests; it is not shipped, and the adapter never reads ctx.host,
 ctx.hostname, ctx.href or ctx.URL. Upgrade when a release fixes it."""
+
+[[IgnoredVulns]]
+id = "GHSA-fjhj-hvgg-j937"
+ignoreUntil = 2027-01-30
+reason = """Fixed: the exporter with the retry loop, otlptracehttp, is at 1.48.0. The
+advisory gives its parent module otlptrace no fixed version, but only releases
+before 1.3.0 held that code (its last known affected range is < 1.3.0).
+Remove when the advisory's range for otlptrace ends."""
