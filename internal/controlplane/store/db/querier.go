@@ -41,6 +41,8 @@ type Querier interface {
 	// The project's keys that still work: not revoked and not expired
 	// (ingest.max_keys_per_project counts these).
 	CountActiveProjectAPIKeys(ctx context.Context, projectID uuid.UUID) (int32, error)
+	// Exports queued or running since @since, of the user and of the project.
+	CountActiveRequestExports(ctx context.Context, arg CountActiveRequestExportsParams) (CountActiveRequestExportsRow, error)
 	// The restarts of an app in a window, for the restarts alert metric:
 	// restart, oom and suspected_oom events, with the workers of one container
 	// ended by the same heartbeat (same container_id and at) counted once.
@@ -124,7 +126,12 @@ type Querier interface {
 	DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (int64, error)
 	DeleteMute(ctx context.Context, arg DeleteMuteParams) (Mute, error)
 	DeleteNotificationChannel(ctx context.Context, arg DeleteNotificationChannelParams) (int64, error)
+	// Drops the proofs of domains the organization no longer lists.
+	DeleteOrgDomainVerifications(ctx context.Context, arg DeleteOrgDomainVerificationsParams) error
 	DeleteOrgSSOConnection(ctx context.Context, orgID uuid.UUID) (int64, error)
+	// Drops the pending proofs of a domain other organizations started, once
+	// @org_id holds it.
+	DeleteOtherOrgsDomainVerifications(ctx context.Context, arg DeleteOtherOrgsDomainVerificationsParams) error
 	// Drops the grants of the address's pending invitation to the organization
 	// before RevokePendingInvitationByEmail replaces it.
 	DeletePendingInvitationProjectGrantsByEmail(ctx context.Context, arg DeletePendingInvitationProjectGrantsByEmailParams) error
@@ -148,6 +155,9 @@ type Querier interface {
 	// least 90 % of the memory limit, restart otherwise. A later heartbeat of an
 	// ended instance clears the end again (UpsertAppInstance).
 	EndReplacedInstances(ctx context.Context, arg EndReplacedInstancesParams) ([]EndReplacedInstancesRow, error)
+	// Starts a pending proof for a domain the organization lists; an existing
+	// one keeps its token and state.
+	EnsureOrgDomainVerification(ctx context.Context, arg EnsureOrgDomainVerificationParams) error
 	// Creates an environment's monitor on first sight (up, never checked) and
 	// locks it for the transaction that records a check, so two runs cannot
 	// step it at once.
@@ -180,7 +190,8 @@ type Querier interface {
 	// match; a key of a deleted project matches with project_deleted set, and
 	// the verifier refuses it (ingest answers project_deleted). project_paused:
 	// ingest is paused for the project (the edge refuses the key, the query
-	// role does not).
+	// role does not). The project's ingest quotas (NULL: the install default)
+	// ride along so the edge's key cache holds them too.
 	GetActiveAPIKeyByHash(ctx context.Context, keyHash string) (GetActiveAPIKeyByHashRow, error)
 	GetActiveAppBySlug(ctx context.Context, arg GetActiveAppBySlugParams) (GetActiveAppBySlugRow, error)
 	// An active project of an active organization by id; no row when either is
@@ -214,6 +225,8 @@ type Querier interface {
 	// The settings row of one endpoint of an app; no row means the defaults.
 	GetEndpointSettings(ctx context.Context, arg GetEndpointSettingsParams) (EndpointSetting, error)
 	GetHealthCheck(ctx context.Context, arg GetHealthCheckParams) (HealthCheck, error)
+	// The inbound filters of a project; no row means the defaults apply.
+	GetInboundFilters(ctx context.Context, projectID uuid.UUID) (GetInboundFiltersRow, error)
 	// One Incident of a project by its number. Returns pgx.ErrNoRows when the
 	// project has none.
 	GetIncidentByRef(ctx context.Context, arg GetIncidentByRefParams) (Incident, error)
@@ -299,6 +312,10 @@ type Querier interface {
 	// another project.
 	GetProjectApp(ctx context.Context, arg GetProjectAppParams) (GetProjectAppRow, error)
 	GetProjectDefaultAccess(ctx context.Context, id uuid.UUID) (string, error)
+	// Per-project ingest quotas (projects.quota_*). NULL uses the install
+	// default (ingest.quota.*), 0 means unlimited. The ingest edge reads them
+	// with the API key (GetActiveAPIKeyByHash).
+	GetProjectIngestQuotas(ctx context.Context, id uuid.UUID) (GetProjectIngestQuotasRow, error)
 	GetProjectMember(ctx context.Context, arg GetProjectMemberParams) (ProjectMember, error)
 	GetProjectReleaseOrdering(ctx context.Context, id uuid.UUID) (string, error)
 	GetProjectWithOrg(ctx context.Context, id uuid.UUID) (GetProjectWithOrgRow, error)
@@ -361,7 +378,7 @@ type Querier interface {
 	// last evaluated (NULL when never): what the evaluation job considers.
 	ListAlertRulesToEvaluate(ctx context.Context) ([]ListAlertRulesToEvaluateRow, error)
 	// The last heartbeat of an app per environment, and how many of its
-	// instances were seen since @since.
+	// running instances were seen since @since.
 	ListAppEnvironmentsLastSeen(ctx context.Context, arg ListAppEnvironmentsLastSeenParams) ([]ListAppEnvironmentsLastSeenRow, error)
 	// Restarts and OOM kills of an app in a window, newest first.
 	ListAppInstanceEvents(ctx context.Context, arg ListAppInstanceEventsParams) ([]ListAppInstanceEventsRow, error)
@@ -455,6 +472,9 @@ type Querier interface {
 	ListNotificationChannelsByIDs(ctx context.Context, arg ListNotificationChannelsByIDsParams) ([]NotificationChannel, error)
 	// The active projects of the organization among ids.
 	ListOrgActiveProjectsByID(ctx context.Context, arg ListOrgActiveProjectsByIDParams) ([]ListOrgActiveProjectsByIDRow, error)
+	// The ownership proofs of an organization's listed domains (see migration
+	// 00093), by domain.
+	ListOrgDomainVerifications(ctx context.Context, orgID uuid.UUID) ([]OrgDomainVerification, error)
 	ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembersRow, error)
 	// Every membership of an organization, deleted or not (restore re-emits
 	// them all).
@@ -492,9 +512,11 @@ type Querier interface {
 	// unless set to false.
 	ListProjectAdminRecipients(ctx context.Context, projectID uuid.UUID) ([]ListProjectAdminRecipientsRow, error)
 	ListProjectAppAliases(ctx context.Context, projectID uuid.UUID) ([]ListProjectAppAliasesRow, error)
-	// The last heartbeat of every app of a project per environment and SDK
-	// version, for the Apps overview: one read for all the apps.
-	ListProjectAppHeartbeats(ctx context.Context, projectID uuid.UUID) ([]ListProjectAppHeartbeatsRow, error)
+	// The last heartbeat of every app of a project per environment, SDK version
+	// and release, for the Apps overview: one read for all the apps. live_instances
+	// counts the instances still running that sent a heartbeat at or after
+	// live_after.
+	ListProjectAppHeartbeats(ctx context.Context, arg ListProjectAppHeartbeatsParams) ([]ListProjectAppHeartbeatsRow, error)
 	// The active apps of a project with an app-wide Apdex threshold.
 	ListProjectAppLatencyThresholds(ctx context.Context, projectID uuid.UUID) ([]ListProjectAppLatencyThresholdsRow, error)
 	ListProjectApps(ctx context.Context, projectID uuid.UUID) ([]ListProjectAppsRow, error)
@@ -648,6 +670,8 @@ type Querier interface {
 	LockMemberOrganization(ctx context.Context, arg LockMemberOrganizationParams) (LockMemberOrganizationRow, error)
 	// GetMemberProject, row-locking the project for the rest of the transaction.
 	LockMemberProject(ctx context.Context, arg LockMemberProjectParams) (LockMemberProjectRow, error)
+	// One proof of the organization, row-locked for the rest of the transaction.
+	LockOrgDomainVerification(ctx context.Context, arg LockOrgDomainVerificationParams) (OrgDomainVerification, error)
 	// Row-locks an active organization for the rest of the transaction.
 	// Membership writes that could remove the last owner take this lock first,
 	// then check CountOrgOwners (the last-owner rule lives in the service layer).
@@ -676,6 +700,9 @@ type Querier interface {
 	LockProjectSlug(ctx context.Context, slug string) error
 	// The project being purged, row-locked with its purge for the final step.
 	LockPurgingProject(ctx context.Context, id uuid.UUID) (LockPurgingProjectRow, error)
+	// Serializes export creation per key (a user or a project) until the end of
+	// the transaction, so the active-export caps hold under parallel creates.
+	LockRequestExportKey(ctx context.Context, key string) error
 	// Serializes the transactions that save an enforcing connection, so two
 	// organizations cannot both start enforcing one domain.
 	LockSSOEnforcement(ctx context.Context) error
@@ -691,6 +718,9 @@ type Querier interface {
 	MarkAlertEventNotified(ctx context.Context, arg MarkAlertEventNotifiedParams) (int64, error)
 	MarkAppFirstSeen(ctx context.Context, arg MarkAppFirstSeenParams) error
 	MarkIncidentCauseChecked(ctx context.Context, arg MarkIncidentCauseCheckedParams) error
+	// Records that the organization proved control of the domain. Fails on
+	// org_domain_verifications_verified when another organization holds it.
+	MarkOrgDomainVerified(ctx context.Context, arg MarkOrgDomainVerifiedParams) (OrgDomainVerification, error)
 	MarkOutboxProcessed(ctx context.Context, id int64) error
 	// Marks rows processed whose changes the reconciler wrote from Postgres.
 	MarkOutboxSuperseded(ctx context.Context, ids []int64) error
@@ -724,12 +754,13 @@ type Querier interface {
 	// Whether a member of the organization (with an account that is not
 	// deleted) uses the address; citext compares it case-insensitively.
 	OrgMemberEmailExists(ctx context.Context, arg OrgMemberEmailExistsParams) (bool, error)
-	// The active organization other than @org_id that already allows joining
-	// with a domain (lower-case, no "@"). Returns pgx.ErrNoRows when it is free.
-	OrganizationClaimingDomain(ctx context.Context, arg OrganizationClaimingDomainParams) (uuid.UUID, error)
 	// Whether the active organization slug has a member whose verified email is
 	// at @domain (lower-case, no "@"): a colleague of someone at that domain.
 	OrganizationHasMemberAtDomain(ctx context.Context, arg OrganizationHasMemberAtDomainParams) (bool, error)
+	// The active organization other than @org_id that has verified a domain
+	// (lower-case, no "@") by DNS. Another organization merely listing it does
+	// not count. Returns pgx.ErrNoRows when nobody else owns it.
+	OrganizationOwningDomain(ctx context.Context, arg OrganizationOwningDomainParams) (uuid.UUID, error)
 	OrganizationSlugTaken(ctx context.Context, slug string) (bool, error)
 	// How far the relay is behind. lag is the age of the oldest unprocessed row
 	// the relay can still get to, 0 when there is none; rows set aside and the
@@ -769,6 +800,7 @@ type Querier interface {
 	PurgeProjectEndpointSettings(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectEnvironments(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectHealthChecks(ctx context.Context, projectID uuid.UUID) (int64, error)
+	PurgeProjectInboundFilters(ctx context.Context, projectID uuid.UUID) (int64, error)
 	PurgeProjectIncidentRefs(ctx context.Context, projectID uuid.UUID) (int64, error)
 	// The Timeline goes with its Incidents (ON DELETE CASCADE). Run after
 	// PurgeProjectAlertEvents, which holds the Alerts pointing at them.
@@ -798,9 +830,18 @@ type Querier interface {
 	// of that name. It goes last in the project's order; production and prod are
 	// marked as production.
 	RegisterSDKEnvironment(ctx context.Context, arg RegisterSDKEnvironmentParams) (int64, error)
+	// Drops the proofs of a domain held by deleted organizations, so an active
+	// one can verify it.
+	ReleaseDeletedOrgsDomain(ctx context.Context, domain string) error
 	// Drops a deleted channel from every rule of its project that notifies it.
 	// Run in the same transaction as DeleteNotificationChannel.
 	RemoveChannelFromAlertRules(ctx context.Context, arg RemoveChannelFromAlertRulesParams) (int64, error)
+	// Takes a domain the organization @org_id just verified off every other
+	// organization's list; answers the organizations it was taken from.
+	RemoveDomainFromOtherOrgs(ctx context.Context, arg RemoveDomainFromOtherOrgsParams) ([]uuid.UUID, error)
+	// Takes a domain the organization @org_id just verified off every other
+	// organization's SSO connection.
+	RemoveSSODomainFromOtherOrgs(ctx context.Context, arg RemoveSSODomainFromOtherOrgsParams) error
 	RenameApp(ctx context.Context, arg RenameAppParams) error
 	// Reopens a resolved Incident. Returns pgx.ErrNoRows when it is not resolved.
 	ReopenIncident(ctx context.Context, id uuid.UUID) (Incident, error)
@@ -845,8 +886,9 @@ type Querier interface {
 	// a new one can replace it.
 	RevokePendingInvitationByEmail(ctx context.Context, arg RevokePendingInvitationByEmailParams) (int64, error)
 	// The domains among @domains that another active organization's SSO
-	// connection lists, enforcing or not. A connection signs in anyone at its
-	// domains, so a domain belongs to one organization.
+	// connection lists and that organization has verified, enforcing or not. A
+	// connection signs in anyone at its domains, so a domain belongs to one
+	// organization; a listing left unverified signs nobody in and does not count.
 	SSODomainsOfOtherOrgs(ctx context.Context, arg SSODomainsOfOtherOrgsParams) ([]string, error)
 	// Keeps the current token hash of a pending invitation before a resend
 	// rotates it, so the old link can say a newer one was sent.
@@ -882,6 +924,7 @@ type Querier interface {
 	// minutes. clock_timestamp, not now: a pass can outlast the wait.
 	SetOutboxAside(ctx context.Context, arg SetOutboxAsideParams) error
 	SetProjectDefaultAccess(ctx context.Context, arg SetProjectDefaultAccessParams) (string, error)
+	SetProjectIngestQuotas(ctx context.Context, arg SetProjectIngestQuotasParams) error
 	// Records that every step before step is done.
 	SetProjectPurgeStep(ctx context.Context, arg SetProjectPurgeStepParams) error
 	// Renames the project and moves updated_at to now. Fails on
@@ -993,6 +1036,7 @@ type Querier interface {
 	UpsertEmailUnsubscribe(ctx context.Context, arg UpsertEmailUnsubscribeParams) (UpsertEmailUnsubscribeRow, error)
 	UpsertEndpointSettings(ctx context.Context, arg UpsertEndpointSettingsParams) (EndpointSetting, error)
 	UpsertEnvironment(ctx context.Context, arg UpsertEnvironmentParams) (UpsertEnvironmentRow, error)
+	UpsertInboundFilters(ctx context.Context, arg UpsertInboundFiltersParams) (UpsertInboundFiltersRow, error)
 	// Creates or replaces an organization's OIDC connection. created_at and
 	// last_login_at survive a replace.
 	UpsertOrgSSOConnection(ctx context.Context, arg UpsertOrgSSOConnectionParams) (OrgSsoConnection, error)
@@ -1007,6 +1051,8 @@ type Querier interface {
 	// One commit of a release as CI sent it; a commit sent again replaces its
 	// details.
 	UpsertReleaseCommit(ctx context.Context, arg UpsertReleaseCommitParams) error
+	// The domains among @domains that the organization has verified.
+	VerifiedOrgDomains(ctx context.Context, arg VerifiedOrgDomainsParams) ([]string, error)
 }
 
 var _ Querier = (*Queries)(nil)

@@ -30,7 +30,7 @@ var facetColumns = map[string]struct{ value, label, nonEmpty, search string }{
 	"app":            {value: "toString(app_id)"},
 	"env":            {value: "environment"},
 	"path":           {value: "path", search: "path ILIKE ?"},
-	"consumer":       {value: "consumer_id", label: "any(consumer_name)", nonEmpty: "consumer_id != ''", search: "(consumer_id ILIKE ? OR consumer_name ILIKE ?)"},
+	"consumer":       {value: "consumer_id", label: "argMaxIf(consumer_name, timestamp, consumer_name != '')", nonEmpty: "consumer_id != ''", search: "(consumer_id ILIKE ? OR consumer_name ILIKE ?)"},
 	"consumer_group": {value: "consumer_group", nonEmpty: "consumer_group != ''", search: "consumer_group ILIKE ?"},
 	"release":        {value: "release", nonEmpty: "release != ''", search: "release ILIKE ?"},
 	"commit":         {value: "commit", nonEmpty: "commit != ''", search: "commit ILIKE ?"},
@@ -146,7 +146,7 @@ func (s *Service) requestFacets(ctx context.Context, in *requestFacetsInput) (*r
 	if err != nil {
 		return nil, err
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	rows, err := s.ch.Query(qctx, q, args...)
 	if err != nil {

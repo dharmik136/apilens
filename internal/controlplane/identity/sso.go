@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/apilens/apilens/internal/controlplane/identity/audit"
 	idkeys "github.com/apilens/apilens/internal/controlplane/identity/keys"
@@ -26,6 +27,7 @@ import (
 	"github.com/apilens/apilens/internal/controlplane/identity/users"
 	"github.com/apilens/apilens/internal/platform/config"
 	"github.com/apilens/apilens/internal/platform/ratelimit"
+	"github.com/apilens/apilens/internal/platform/safehttp"
 	"github.com/apilens/apilens/internal/platform/server"
 )
 
@@ -76,9 +78,11 @@ type SSOStore interface {
 // sign-in needs about them; *PGSignInUsers satisfies it.
 type SSOUsers interface {
 	// FindOrCreateSSO returns the active user with address email, marking
-	// it verified, or creates one (users.FindOrCreateByVerifiedEmail with
-	// source sso). created reports a new user.
-	FindOrCreateSSO(ctx context.Context, email string) (user db.User, created bool, err error)
+	// it verified, or creates one (users.FindOrCreateForSSO with source
+	// sso). An existing user is only returned when they are a member of org,
+	// the connection's organization: otherwise users.ErrSSONotLinked and the
+	// account is left untouched. created reports a new user.
+	FindOrCreateSSO(ctx context.Context, email string, org uuid.UUID) (user db.User, created bool, err error)
 	TOTPConfirmed(ctx context.Context, user uuid.UUID) (bool, error)
 	TouchLastLogin(ctx context.Context, user uuid.UUID) error
 	// CompleteOnboarding marks the user's onboarding done.
@@ -127,7 +131,19 @@ type SSO struct {
 	now        func() time.Time
 
 	mu        sync.Mutex
-	providers map[string]*oidc.Provider // discovered, by issuer
+	providers map[string]*oidc.Provider  // discovered, by issuer
+	failed    map[string]failedDiscovery // recently failed, by issuer
+	flight    singleflight.Group         // discoveries in progress, by issuer
+}
+
+// ssoDiscoveryRetry is how long a failed discovery is answered from memory
+// before the provider is asked again.
+const ssoDiscoveryRetry = 15 * time.Second
+
+// failedDiscovery is a remembered discovery failure.
+type failedDiscovery struct {
+	err   error
+	until time.Time
 }
 
 // NewSSO returns the SSO endpoints. limiter enforces
@@ -146,9 +162,14 @@ func NewSSO(cfg config.IdentityConfig, states OAuthStateStore, deps SSODeps, lim
 		issuer:     strings.TrimRight(cfg.Issuer, "/"),
 		uiURL:      strings.TrimRight(cfg.PublicUIURL, "/"),
 		preAuthTTL: ttl,
-		client:     &http.Client{Timeout: providerTimeout},
-		now:        time.Now,
-		providers:  map[string]*oidc.Provider{},
+		// An organization owner chooses the issuer, and its discovery
+		// document chooses the JWKS and token endpoints (the token request
+		// carries the client secret): none may reach the server's own
+		// network, except on a developer's machine.
+		client:    safehttp.NewClient(cfg.LocalUI(), providerTimeout),
+		now:       time.Now,
+		providers: map[string]*oidc.Provider{},
+		failed:    map[string]failedDiscovery{},
 	}
 }
 
@@ -169,6 +190,7 @@ type SSOStartInput struct {
 	Next      string `query:"next" maxLength:"2048" doc:"Relative path (starting with a single /) to open after sign-in. Defaults to /."`
 	Remember  bool   `query:"remember" doc:"Keep the session for the long refresh-token lifetime."`
 	LoginHint string `query:"login_hint" maxLength:"254" doc:"Email typed on the sign-in page, passed to the identity provider as login_hint."`
+	Binding   string `query:"binding" maxLength:"64" doc:"Required. The browser binding: SHA-256 (base64url) of a random nonce the UI keeps in an httpOnly cookie on the starting browser. The handoff code is redeemable only with that nonce (login CSRF guard)."`
 	Reauth    bool   `query:"reauth" doc:"Re-authentication of a signed-in user (the sso_url of POST /api/v1/auth/reauth/options): the identity provider is asked to authenticate the user again (prompt=login, max_age=0), and the id_token's auth_time must be recent."`
 }
 
@@ -227,26 +249,53 @@ func (s *SSO) connection(ctx context.Context, slug string) (db.GetOrgSSOConnecti
 	return conn, nil
 }
 
-// discover returns the OIDC metadata of issuer, fetching it once. A failed
-// discovery is not cached, so it is retried on the next request.
+// discover returns the OIDC metadata of issuer, fetching it once. The lock
+// is never held across the fetch: concurrent starts for one issuer share a
+// single fetch, and other issuers are not held up by it. A failed discovery
+// is remembered for ssoDiscoveryRetry, so a provider that hangs costs one
+// fetch per interval rather than one per request.
 func (s *SSO) discover(ctx context.Context, issuer string) (*oidc.Provider, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if op := s.providers[issuer]; op != nil {
+	op := s.providers[issuer]
+	failed, isFailed := s.failed[issuer]
+	s.mu.Unlock()
+	if op != nil {
 		return op, nil
 	}
-	// Discovery outlives a cancelled request: the result is cached for all.
-	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discoveryTimeout)
-	defer cancel()
-	op, err := oidc.NewProvider(oidc.ClientContext(dctx, s.client), issuer)
-	if err != nil {
-		return nil, fmt.Errorf("identity: sso oidc discovery: %w", err)
+	if isFailed && s.now().Before(failed.until) {
+		return nil, failed.err
 	}
-	if len(s.providers) >= maxSSOIssuers {
-		clear(s.providers)
+	ch := s.flight.DoChan(issuer, func() (any, error) {
+		// Discovery outlives a cancelled request: the result is cached for all.
+		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discoveryTimeout)
+		defer cancel()
+		op, err := oidc.NewProvider(oidc.ClientContext(dctx, s.client), issuer)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if err != nil {
+			err = fmt.Errorf("identity: sso oidc discovery: %w", err)
+			if len(s.failed) >= maxSSOIssuers {
+				clear(s.failed)
+			}
+			s.failed[issuer] = failedDiscovery{err: err, until: s.now().Add(ssoDiscoveryRetry)}
+			return nil, err
+		}
+		delete(s.failed, issuer)
+		if len(s.providers) >= maxSSOIssuers {
+			clear(s.providers)
+		}
+		s.providers[issuer] = op
+		return op, nil
+	})
+	select {
+	case r := <-ch:
+		if r.Err != nil {
+			return nil, r.Err
+		}
+		return r.Val.(*oidc.Provider), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	s.providers[issuer] = op
-	return op, nil
 }
 
 func (s *SSO) start(ctx context.Context, in *SSOStartInput) (*OAuthStartOutput, error) {
@@ -255,7 +304,7 @@ func (s *SSO) start(ctx context.Context, in *SSOStartInput) (*OAuthStartOutput, 
 		return nil, err
 	}
 	next, ok := SafeNext(in.Next)
-	if !ok {
+	if !ok || !validBinding(in.Binding) {
 		return nil, Err(CodeInvalidRequest)
 	}
 	op, err := s.discover(ctx, conn.Issuer)
@@ -274,6 +323,7 @@ func (s *SSO) start(ctx context.Context, in *SSOStartInput) (*OAuthStartOutput, 
 		Intent:   OAuthIntentLogin,
 		Remember: in.Remember,
 		Verifier: oauth2.GenerateVerifier(),
+		Binding:  in.Binding,
 		Reauth:   in.Reauth,
 	}
 	if st.Nonce, err = randomToken(); err != nil {
@@ -304,7 +354,7 @@ func (s *SSO) callback(ctx context.Context, in *SSOCallbackInput) (*OAuthCallbac
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.finish(ctx, conn, in)
+	res, binding, err := s.finish(ctx, conn, in)
 	if err != nil {
 		var f *callbackFailure
 		if !errors.As(err, &f) {
@@ -312,7 +362,7 @@ func (s *SSO) callback(ctx context.Context, in *SSOCallbackInput) (*OAuthCallbac
 		}
 		return s.failRedirect(ctx, conn, f), nil
 	}
-	code, err := s.deps.Handoff.Issue(ctx, *res, HandoffTTL)
+	code, err := s.deps.Handoff.Issue(ctx, HandoffEntry{Response: *res, Binding: binding}, HandoffTTL)
 	if err != nil {
 		s.logger.ErrorContext(ctx, "sso callback: issue handoff code", "org", conn.Slug, "error", err)
 		return s.redirect("/sign-in?" + url.Values{"error": {string(CodeInternal)}}.Encode()), nil
@@ -323,9 +373,8 @@ func (s *SSO) callback(ctx context.Context, in *SSOCallbackInput) (*OAuthCallbac
 // ssoClaims are the id_token claims the SSO sign-in reads.
 type ssoClaims struct {
 	Email string `json:"email"`
-	// EmailVerified is optional: many enterprise providers never send it.
-	// The connection's domains vouch for the address; an explicit false is
-	// refused.
+	// EmailVerified must be true: a provider that does not vouch for the
+	// address (false or absent) cannot sign anyone in with it.
 	EmailVerified *bool  `json:"email_verified"`
 	Name          string `json:"name"`
 	// AuthTime is when the provider authenticated the user (seconds since
@@ -333,46 +382,49 @@ type ssoClaims struct {
 	AuthTime *int64 `json:"auth_time"`
 }
 
-// finish runs the callback up to the sign-in answer to hand off.
-func (s *SSO) finish(ctx context.Context, conn db.GetOrgSSOConnectionBySlugRow, in *SSOCallbackInput) (*SignInResponse, error) {
+// finish runs the callback up to the sign-in answer to hand off, and the
+// browser binding the sign-in was started with.
+func (s *SSO) finish(ctx context.Context, conn db.GetOrgSSOConnectionBySlugRow, in *SSOCallbackInput) (*SignInResponse, string, error) {
 	if in.State == "" {
-		return nil, failure(CodeOAuthStateMismatch, "missing_state", nil)
+		return nil, "", failure(CodeOAuthStateMismatch, "missing_state", nil)
 	}
 	// Taking the state burns it whatever happens next.
 	st, err := s.states.Take(ctx, in.State)
 	switch {
 	case errors.Is(err, ErrOAuthStateNotFound):
-		return nil, failure(CodeOAuthStateMismatch, "unknown_state", nil)
+		return nil, "", failure(CodeOAuthStateMismatch, "unknown_state", nil)
 	case err != nil:
-		return nil, failure(CodeInternal, "load_state", err)
+		return nil, "", failure(CodeInternal, "load_state", err)
 	}
 	if st.Provider != SSOProvider || st.OrgID != conn.OrgID.String() {
-		return nil, failure(CodeOAuthStateMismatch, "org_mismatch", nil)
+		return nil, "", failure(CodeOAuthStateMismatch, "org_mismatch", nil)
 	}
 	if in.Error != "" {
 		if in.Error == "access_denied" {
-			return nil, &callbackFailure{code: CodeOAuthDenied, reason: "access_denied"}
+			return nil, "", &callbackFailure{code: CodeOAuthDenied, reason: "access_denied"}
 		}
-		return nil, &callbackFailure{code: CodeOAuthDenied, reason: "provider_error", err: errors.New(in.Error)}
+		return nil, "", &callbackFailure{code: CodeOAuthDenied, reason: "provider_error", err: errors.New(in.Error)}
 	}
 	if in.Code == "" {
-		return nil, failure(CodeInvalidRequest, "missing_code", nil)
+		return nil, "", failure(CodeInvalidRequest, "missing_code", nil)
 	}
 	if st.Intent != OAuthIntentLogin {
-		return nil, failure(CodeInvalidRequest, "unsupported_intent", nil)
+		return nil, "", failure(CodeInvalidRequest, "unsupported_intent", nil)
 	}
 	who, err := s.identify(ctx, conn, st, in.Code)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return s.signInUser(ctx, conn, who, st)
+	res, err := s.signInUser(ctx, conn, who, st)
+	return res, st.Binding, err
 }
 
 // ssoIdentity is who the provider vouched for.
 type ssoIdentity struct{ Email, Name string }
 
 // identify exchanges code, verifies the id_token and returns its email,
-// which must be at one of the connection's domains, and its name claim.
+// which must be verified by the provider and at one of the connection's
+// verified domains, and its name claim.
 func (s *SSO) identify(ctx context.Context, conn db.GetOrgSSOConnectionBySlugRow, st OAuthState, code string) (ssoIdentity, error) {
 	if s.deps.Sealer == nil {
 		return ssoIdentity{}, failure(CodeInternal, "not_configured", errors.New("sso sealer not set"))
@@ -416,7 +468,7 @@ func (s *SSO) identify(ctx context.Context, conn db.GetOrgSSOConnectionBySlugRow
 	if err := idt.Claims(&c); err != nil {
 		return ssoIdentity{}, failure(CodeOAuthStateMismatch, "invalid_id_token", err)
 	}
-	if c.EmailVerified != nil && !*c.EmailVerified {
+	if c.EmailVerified == nil || !*c.EmailVerified {
 		return ssoIdentity{}, failure(CodeOAuthEmailUnverified, "email_unverified", nil)
 	}
 	if st.Reauth && (c.AuthTime == nil || s.now().Sub(time.Unix(*c.AuthTime, 0)) > OAuthStateTTL+reauthClockSkew) {
@@ -427,24 +479,32 @@ func (s *SSO) identify(ctx context.Context, conn db.GetOrgSSOConnectionBySlugRow
 	if !ok {
 		return ssoIdentity{}, failure(CodeOAuthEmailUnverified, "invalid_email", nil)
 	}
-	// The connection may only vouch for addresses at its own domains, never
-	// at a public mailbox provider: otherwise an organization's provider
-	// could sign in as any account.
+	// The connection may only vouch for addresses at its own domains that
+	// the organization proved it controls (DNS TXT), never at a public
+	// mailbox provider: otherwise an organization's provider could sign in as
+	// any account.
 	domain := addr[strings.LastIndexByte(addr, '@')+1:]
-	if IsPublicEmailDomain(domain) || !slices.Contains(conn.Domains, domain) {
+	if IsPublicEmailDomain(domain) || !slices.Contains(conn.VerifiedDomains, domain) {
 		return ssoIdentity{}, failure(CodeForbidden, "email_domain_not_allowed", nil)
 	}
 	return ssoIdentity{Email: addr, Name: c.Name}, nil
 }
 
 // signInUser finds or creates the user, adds them to the organization and
-// answers the session bundle or 2fa_required.
+// answers the session bundle or 2fa_required. An account that already exists
+// is only signed in when it is a member of the connection's organization: an
+// organization's provider vouching for an address does not prove the
+// account's owner, so it cannot take over an account made some other way
+// (#1278 H1).
 func (s *SSO) signInUser(ctx context.Context, conn db.GetOrgSSOConnectionBySlugRow, who ssoIdentity, st OAuthState) (*SignInResponse, error) {
 	d := s.deps
 	if d.Users == nil || d.Memberships == nil || d.Sessions == nil || d.PreAuth == nil || d.Handoff == nil || d.Audit == nil {
 		return nil, failure(CodeInternal, "not_configured", errors.New("sso sign-in collaborators not set"))
 	}
-	user, created, err := d.Users.FindOrCreateSSO(ctx, who.Email)
+	user, created, err := d.Users.FindOrCreateSSO(ctx, who.Email, conn.OrgID)
+	if errors.Is(err, users.ErrSSONotLinked) {
+		return nil, failure(CodeSSOAccountNotLinked, "account_not_linked", nil)
+	}
 	if err != nil {
 		return nil, failure(CodeInternal, "find_or_create_user", err)
 	}
@@ -574,8 +634,8 @@ func (s *PGSignInUsers) SetNameIfEmpty(ctx context.Context, user uuid.UUID, name
 }
 
 // FindOrCreateSSO implements SSOUsers.
-func (s *PGSignInUsers) FindOrCreateSSO(ctx context.Context, email string) (db.User, bool, error) {
-	return s.users.FindOrCreateByVerifiedEmail(ctx, email, users.SourceSSO)
+func (s *PGSignInUsers) FindOrCreateSSO(ctx context.Context, email string, org uuid.UUID) (db.User, bool, error) {
+	return s.users.FindOrCreateForSSO(ctx, email, org)
 }
 
 // SSOEnforcement tells the email and social sign-ins whether an address must
@@ -613,4 +673,15 @@ func (e *SSOEnforcement) Required(ctx context.Context, addr string) (startURL st
 		return "", false, nil
 	}
 	return SSOStartURL(e.issuer, row.Slug), true, nil
+}
+
+// RequiredFor is Required for a sign-in or session of addr that was
+// authenticated with amr, checked again after the sign-in started (a code
+// redeemed, a session refreshed): one that went through SSO is never
+// refused, so enforcement turned on meanwhile ends only the others.
+func (e *SSOEnforcement) RequiredFor(ctx context.Context, addr string, amr []string) (startURL string, required bool, err error) {
+	if slices.Contains(amr, token.AMRSSO) {
+		return "", false, nil
+	}
+	return e.Required(ctx, strings.ToLower(addr))
 }

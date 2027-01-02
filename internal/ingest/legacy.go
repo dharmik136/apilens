@@ -136,12 +136,11 @@ type accepted struct {
 	Errors   []recordError `json:"errors,omitempty"`
 }
 
+// checkCount refuses an empty batch; decodeBatch already refused one over
+// ingest.max_records_per_request.
 func (e *Edge) checkCount(n int) *apiError {
 	if n == 0 {
 		return errValidation("at least one record is required")
-	}
-	if n > e.cfg.MaxRecordsPerRequest {
-		return errValidation("at most %d records per request (got %d)", e.cfg.MaxRecordsPerRequest, n)
 	}
 	return nil
 }
@@ -153,22 +152,19 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	var body struct {
-		Requests []json.RawMessage `json:"requests"`
-	}
-	size, aerr := e.decodeBatch(w, r, &body)
+	raw, size, aerr := e.decodeBatch(w, r, "requests")
 	if aerr == nil {
-		aerr = e.checkCount(len(body.Requests))
+		aerr = e.checkCount(len(raw))
 	}
 	if aerr != nil {
 		e.fail(w, signal, aerr)
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
-	recs := parseRecords(body.Requests, "requests", func(rec requestRecord) string { return rec.AppID }, func(rec requestRecord) string {
+	recs := parseRecords(raw, "requests", func(rec requestRecord) string { return rec.AppID }, func(rec requestRecord) string {
 		if !validTimestamp(rec.Timestamp.Time, now) {
 			return ".timestamp is missing or out of range"
 		}
@@ -178,6 +174,9 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 		return ""
 	}, inv)
 	e.rejectInvalid(r.Context(), p.ProjectID, signal, inv, t)
+	// Inbound filters drop noise before it is charged to the quota, stored
+	// or counted as accepted.
+	recs = e.filterRequests(r.Context(), p.ProjectID, recs, t)
 	if len(recs) == 0 {
 		e.answer(w, signal, 0, nil, inv)
 		return
@@ -203,12 +202,16 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 	}
 	apps := batch.apps
 	e.capRequests(r.Context(), apps, recs, t)
+	// During a traffic spike successful requests are stored as base records
+	// (spike.go): capture is limited, nothing is refused.
+	limited := e.spikeLimited(r.Context(), w, p.ProjectID, len(recs))
 
 	rows := make([]pipeline.RequestRow, 0, len(recs))
 	for _, rec := range recs {
 		method := strings.ToUpper(strings.TrimSpace(rec.Method))
-		path := short(canonicalRoute(rec.Path))
+		path := short(templatePath(canonicalRoute(rec.Path)))
 		appID := apps[strings.TrimSpace(rec.AppID)]
+		attrs := attributesN(rec.Attributes, maxRequestAttributes)
 		deps, folded := normalizeDeps(rec.Deps)
 		if folded {
 			e.truncated.WithLabelValues(FieldDeps).Inc()
@@ -241,13 +244,17 @@ func (e *Edge) handleRequests(w http.ResponseWriter, r *http.Request) {
 			Release:          release(rec.Release),
 			Commit:           commit(rec.Commit),
 			Sampled:          sampled(rec.Sampled),
-			Attributes:       attributesN(rec.Attributes, maxRequestAttributes),
+			Attributes:       attrs,
+			AttrNumber:       attributeNumbers(rec.Attributes, attrs),
 			ValidationErrors: requestValidationErrors(rec.StatusCode, rec.ValidationErrors, rec.ResponsePayload),
 			InstanceID:       truncate(strings.TrimSpace(rec.InstanceID), maxInstanceIDChars),
 			Deps:             deps,
 		})
 	}
 	stampResponseFingerprints(rows)
+	if limited {
+		e.limitRequestRows(rows, t)
+	}
 	if err := e.sink.SubmitRequests(r.Context(), rows); err != nil {
 		e.records.WithLabelValues(signal, "failed").Add(float64(len(rows)))
 		for _, row := range rows {
@@ -282,22 +289,19 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	var body struct {
-		Logs []json.RawMessage `json:"logs"`
-	}
-	size, aerr := e.decodeBatch(w, r, &body)
+	raw, size, aerr := e.decodeBatch(w, r, "logs")
 	if aerr == nil {
-		aerr = e.checkCount(len(body.Logs))
+		aerr = e.checkCount(len(raw))
 	}
 	if aerr != nil {
 		e.fail(w, signal, aerr)
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
-	recs := parseRecords(body.Logs, "logs", func(rec logRecord) string { return rec.AppID }, func(rec logRecord) string {
+	recs := parseRecords(raw, "logs", func(rec logRecord) string { return rec.AppID }, func(rec logRecord) string {
 		if !validTimestamp(rec.Timestamp.Time, now) {
 			return ".timestamp is missing or out of range"
 		}
@@ -345,7 +349,7 @@ func (e *Edge) handleLogs(w http.ResponseWriter, r *http.Request) {
 			Message:        truncate(redactSecrets(rec.Message), maxLogMessageChars),
 			LoggerName:     short(rec.LoggerName),
 			EndpointMethod: truncate(strings.ToUpper(strings.TrimSpace(rec.EndpointMethod)), 16),
-			EndpointPath:   short(canonicalRoute(rec.EndpointPath)),
+			EndpointPath:   short(templatePath(canonicalRoute(rec.EndpointPath))),
 			StatusCode:     clampStatus(rec.StatusCode),
 			ConsumerID:     truncate(strings.TrimSpace(rec.ConsumerID), 256),
 			ConsumerName:   truncate(strings.TrimSpace(rec.ConsumerName), 256),
@@ -393,22 +397,19 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	var body struct {
-		Spans []json.RawMessage `json:"spans"`
-	}
-	size, aerr := e.decodeBatch(w, r, &body)
+	raw, size, aerr := e.decodeBatch(w, r, "spans")
 	if aerr == nil {
-		aerr = e.checkCount(len(body.Spans))
+		aerr = e.checkCount(len(raw))
 	}
 	if aerr != nil {
 		e.fail(w, signal, aerr)
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
-	recs := parseRecords(body.Spans, "spans", func(rec spanRecord) string { return rec.AppID }, func(rec spanRecord) string {
+	recs := parseRecords(raw, "spans", func(rec spanRecord) string { return rec.AppID }, func(rec spanRecord) string {
 		if hexID(rec.TraceID, traceIDHexLen) == "" || hexID(rec.SpanID, spanIDHexLen) == "" {
 			return ": trace_id and span_id must be W3C hex ids"
 		}
@@ -460,6 +461,7 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 		}
 		attrs := attributes(rec.Attributes)
 		dk, ds, dt, dop := spanDependency(kind, attrs, rec.Name)
+		nums := attributeNumbers(rec.Attributes, attrs)
 		rows = append(rows, pipeline.SpanRow{
 			ProjectID:     p.ProjectID,
 			AppID:         appID,
@@ -475,13 +477,14 @@ func (e *Edge) handleSpans(w http.ResponseWriter, r *http.Request) {
 			Status:        status,
 			StatusCode:    clampStatus(rec.StatusCode),
 			Attributes:    attrs,
+			AttrNumber:    nums,
 			Release:       release(rec.Release),
 			Commit:        commit(rec.Commit),
 			StatusMessage: truncate(strings.TrimSpace(rec.StatusMessage), maxSpanStatusMessageChars),
 			Events:        events,
 			Links:         links,
 			RootMethod:    truncate(strings.ToUpper(strings.TrimSpace(rec.RootMethod)), 16),
-			RootPath:      short(canonicalRoute(rec.RootPath)),
+			RootPath:      short(templatePath(canonicalRoute(rec.RootPath))),
 			ConsumerID:    truncate(strings.TrimSpace(rec.ConsumerID), 256),
 			ConsumerGroup: truncate(strings.TrimSpace(rec.ConsumerGroup), 256),
 			Attribution:   spanAttribution(rec.Attribution),
@@ -515,22 +518,19 @@ func (e *Edge) handleDeploys(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, signal, aerr)
 		return
 	}
-	var body struct {
-		Deploys []json.RawMessage `json:"deploys"`
-	}
-	size, aerr := e.decodeBatch(w, r, &body)
+	raw, size, aerr := e.decodeBatch(w, r, "deploys")
 	if aerr == nil {
-		aerr = e.checkCount(len(body.Deploys))
+		aerr = e.checkCount(len(raw))
 	}
 	if aerr != nil {
 		e.fail(w, signal, aerr)
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
-	recs := parseRecords(body.Deploys, "deploys", func(rec deployRecord) string { return rec.AppID }, func(rec deployRecord) string {
+	recs := parseRecords(raw, "deploys", func(rec deployRecord) string { return rec.AppID }, func(rec deployRecord) string {
 		if release(rec.Release) == "" {
 			return ".release is required"
 		}

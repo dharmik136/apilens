@@ -138,7 +138,15 @@ Limits and windows for project access, API keys, project deletion, the audit log
 | `APILENS_ACCESS__MAX_DIRECT_MEMBERS_PER_PROJECT` | `access.max_direct_members_per_project` | `500` | People who can be added to one project directly (`member_limit_reached`). `0` = no limit |
 | `APILENS_INGEST__MAX_KEYS_PER_PROJECT` | `ingest.max_keys_per_project` | `50` | Active API keys per project (`key_limit_reached`). `0` = no limit |
 | `APILENS_INGEST__MAX_PAYLOAD_BYTES_LIMIT` | `ingest.max_payload_bytes_limit` | `1048576` (1 MiB) | Largest body cap an app's capture policy may set; ingest stores at most this much of each request or response body. From `65536` (64 KiB, the default cap) up to `ingest.max_body_bytes` |
+| `APILENS_INGEST__SPIKE__ENABLED` | `ingest.spike.enabled` | `true` | Spike protection: while a project's accepted records in a minute exceed the threshold below, its successful requests are stored as base records (no headers or bodies) and ingest answers `X-APILens-Capture: limited`. Never refuses. Needs Valkey |
+| `APILENS_INGEST__SPIKE__MULTIPLIER` | `ingest.spike.multiplier` | `3` | A minute is a spike above this many times the project's average records per minute over the last 7 days. At least `1` |
+| `APILENS_INGEST__SPIKE__FLOOR_PER_MINUTE` | `ingest.spike.floor_per_minute` | `1000` | A minute under this many records is never a spike. At least `1` |
 | `APILENS_INGEST__RECORD_KEY_IP` | `ingest.record_key_ip` | `true` | Record the client IP of each API key's last ingest request (personal data, for access reviews). `false` stops recording and clears it on next use |
+| `APILENS_INGEST__AUTH_FAILURES_PER_IP__LIMIT`, `__WINDOW` | `ingest.auth_failures_per_ip` | `60` per `1m` | Ingest calls with an invalid API key (401) allowed per client IP, a token bucket in each ingest process. Over it the IP gets `429 too_many_auth_failures` with `Retry-After` before its key is looked up. The client IP follows `identity.rate_limits.trusted_proxies`. `0` = no limit |
+| `APILENS_INGEST__MAX_JSON_OBJECTS` | `ingest.max_json_objects` | `262144` | JSON objects allowed in one decompressed ingest body, counted before it is decoded, so a small compressed body cannot inflate into millions of decoded values (`413 payload_too_large`). Batches are also cut at `ingest.max_records_per_request` while they decode. `0` = no limit |
+| `APILENS_INGEST__MAX_CONCURRENT_BODIES` | `ingest.max_concurrent_bodies` | `256` | Ingest calls with a body one process handles at once; more get `503` with `Retry-After` (SDKs retry). `0` = no limit |
+| `APILENS_INGEST__RUM__EVENTS_PER_IP_PER_MINUTE` | `ingest.rum.events_per_ip_per_minute` | `1200` | Browser events and replay segments one client IP may send per minute (browser keys are public). A token bucket in Valkey shared by replicas; over it `429 quota_exceeded` (`ip_records_per_minute`). The client IP follows `identity.rate_limits.trusted_proxies`. Not enforced without Valkey. `0` = no limit |
+| `APILENS_INGEST__RUM__KEY_EVENTS_PER_MINUTE` | `ingest.rum.key_events_per_minute` | `60000` | Rate limit of a browser key that has no `rate_limit_per_minute` of its own (`429 quota_exceeded`, `key_records_per_minute`). Not enforced without Valkey. `0` = no default |
 | `APILENS_AUDIT__RETENTION` | `audit.retention` | `400` | Days audit events are kept. At least `30`, or `0` to keep them forever |
 | `APILENS_RETENTION__REQUESTS` | `retention.requests` | `90` | Days requests are kept (1 to 3650) |
 | `APILENS_RETENTION__LOGS` | `retention.logs` | `90` | Days logs are kept (1 to 3650) |
@@ -153,6 +161,30 @@ Limits and windows for project access, API keys, project deletion, the audit log
 
 A value out of range stops APILens at start-up with a message naming the key. Retention is per install: every project shares it. `migrate` applies the `retention.*` periods to the ClickHouse table TTLs. Shortening one deletes the older data, so `migrate` refuses until you run it once with `-confirm-retention-change` (`docker compose run --rm migrate migrate -confirm-retention-change`).
 Logs and spans default to 90 days since ClickHouse migration 00005; an install that sets `APILENS_RETENTION__LOGS` or `__SPANS` to the old 30 days explicitly must confirm that once.
+
+### Query and export limits
+
+Every dashboard read carries ClickHouse limits: it is read-only, fails instead of scanning past `max_rows_to_read` / `max_bytes_to_read` (uncompressed), stops after 15 seconds, and names its project in `log_comment`. Each query process also runs at most a fixed number of reads of one project at once; more wait for a slot. Request log exports run with their own, larger limits, one export of a project at a time per process.
+
+| Environment variable | Config key | Default | What it does |
+|---|---|---|---|
+| `APILENS_QUERY__MAX_ROWS_TO_READ` | `query.max_rows_to_read` | `2000000000` | Rows one dashboard read may read |
+| `APILENS_QUERY__MAX_BYTES_TO_READ` | `query.max_bytes_to_read` | `200000000000` (200 GB) | Bytes one dashboard read may read |
+| `APILENS_QUERY__MAX_CONCURRENT_PER_PROJECT` | `query.max_concurrent_per_project` | `16` | Dashboard reads of one project running at once, per query process |
+| `APILENS_EXPORTS__MAX_ACTIVE_PER_USER` | `exports.max_active_per_user` | `3` | Exports one user may have queued or running; more answer 429 |
+| `APILENS_EXPORTS__MAX_ACTIVE_PER_PROJECT` | `exports.max_active_per_project` | `10` | Exports one project may have queued or running; more answer 429 |
+| `APILENS_EXPORTS__MAX_ROWS_TO_READ` | `exports.max_rows_to_read` | `10000000000` | Rows one export query may read |
+| `APILENS_EXPORTS__MAX_BYTES_TO_READ` | `exports.max_bytes_to_read` | `2000000000000` (2 TB) | Bytes one export query may read |
+
+These limits live in each APILens process, so they multiply with replicas. For a limit that holds across every replica, add a ClickHouse quota. Every read APILens makes sends its project id as the quota key, so a quota keyed by `client_key` limits each project on its own. Key it by `client_key, user_name`: ingest inserts, migrations and background jobs send no key and then share one bucket of the user. A quota keyed by `client_key` alone refuses them. Create it as an admin user, because a quota that is too tight also blocks the statements that would change it:
+
+```sql
+CREATE QUOTA apilens_per_project KEYED BY client_key, user_name
+    FOR INTERVAL 1 hour MAX read_rows = 50000000000, execution_time = 3600
+    TO apilens;
+```
+
+Pick numbers well above your busiest project's normal hour (`system.query_log`, grouped by `JSONExtractString(log_comment, 'project_id')`, shows what each uses), because the shared bucket of unkeyed work counts against the same limits. `system.quotas_usage` shows the current use.
 
 ### Session replay scrubbing
 

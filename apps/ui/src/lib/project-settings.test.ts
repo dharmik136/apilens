@@ -11,6 +11,7 @@ describe("PROJECT_SECTIONS", () => {
       "Project: Stats",
       "Project: Integrations",
       "Processing: Capture",
+      "Processing: Inbound filters",
       "Processing: Security & Privacy",
       "Alerting: Notification channels",
       "Alerting: Detectors",

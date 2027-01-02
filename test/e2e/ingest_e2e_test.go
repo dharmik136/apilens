@@ -112,7 +112,7 @@ func (e env) eventually(t *testing.T, what, query string, want int) {
 
 func TestIngestEndToEnd(t *testing.T) {
 	e := loadEnv(t)
-	run := fmt.Sprintf("e2e%d", time.Now().UnixNano())
+	run := fmt.Sprintf("e2e-run-%d", time.Now().UnixNano())
 	now := time.Now().UTC()
 
 	// 1. v1 SDK wire format.
@@ -365,7 +365,7 @@ func (e env) getJSON(t *testing.T, key, path string, out any) {
 // without app_id lands in the project's default app.
 func TestIngestCreatesApps(t *testing.T) {
 	e := loadEnv(t)
-	run := fmt.Sprintf("e2e%d", time.Now().UnixNano())
+	run := fmt.Sprintf("e2e-run-%d", time.Now().UnixNano())
 	ts := time.Now().UTC().Format(time.RFC3339Nano)
 	reqs := []map[string]any{
 		{"app_id": "E2E Service " + run, "timestamp": ts, "environment": "e2e", "method": "GET", "path": "/" + run + "/new", "status_code": 200},

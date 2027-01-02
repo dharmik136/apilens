@@ -21,6 +21,13 @@
   by the other build (ESM or CJS) with `ApiLensClient is already initialized`.
   It is now shared, a `fetch` is traced once however many builds are loaded,
   and connection pools are reported whichever build found them.
+- Idempotent ingest: every request, span and log batch is sent with an
+  `Idempotency-Key` header, a random key made when the batch is created and
+  reused on every retry of that batch, so a batch whose response was lost (a
+  timeout after ingest stored it) is not stored twice. Ingest's `409`
+  `{"error":"idempotency_conflict"}` (the first attempt is still being
+  processed) is retried like a `503`, honouring `Retry-After`; any other
+  `409` is still dropped as `non_retryable`.
 - Fixed: `captureException`, `currentTraceId()` and the other helpers
   imported from `apilens-js-sdk` did nothing next to an adapter imported from
   `apilens-js-sdk/express` (or `/fastify`, `/koa`, ...): every entry point

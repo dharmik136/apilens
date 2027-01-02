@@ -11,16 +11,17 @@ describe("SDK_LANGUAGES", () => {
 });
 
 describe("setupSnippets", () => {
-  it("is onboarding's SDK snippets, minimal, with the key placeholder and the project slug as app name", () => {
+  it("is onboarding's SDK snippets, minimal, with the key and app name placeholders, never the project slug", () => {
     for (const l of SDK_LANGUAGES) {
       const got = setupSnippets(l.id, "shop", INGEST);
-      expect(got).toEqual(snippetsFor({ language: l.id, appId: "shop", ingestUrl: INGEST, posture: "metadata", minimal: true }));
+      expect(got).toEqual(snippetsFor({ language: l.id, appId: "your-app-name", ingestUrl: INGEST, posture: "metadata", minimal: true }));
       // Java's build file needs the dependency as well, once the install commands have built it.
       expect(got.map((s) => s.id)).toEqual(l.id === "java" ? ["install", "dependency", "env", "code"] : ["install", "env", "code"]);
       const all = got.map((s) => s.code).join("\n");
       expect(all).toContain(`export APILENS_API_KEY=${KEY_PLACEHOLDER}`);
       expect(all).toContain(`${INGEST}/v1`);
-      expect(all).toContain("shop");
+      expect(all).toContain("your-app-name");
+      expect(all).not.toContain("shop");
       // Capture tuning lives on the Capture and Privacy pages, not in the setup snippet.
       expect(all).not.toMatch(/capture[_-]?profile|captureProfile|redact/i);
     }

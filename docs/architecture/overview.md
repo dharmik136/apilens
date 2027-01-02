@@ -250,6 +250,7 @@ project's events stay ([`project-lifecycle.md`](project-lifecycle.md)).
 | `org.updated` | an organization's name, allowed domains or domain join change (metadata lists the `fields`) |
 | `org.deleted` | an organization is deleted |
 | `org.restored` | an owner restores an organization they deleted, within the deletion grace |
+| `org.domain_verified` | an organization proves control of an email domain with a DNS TXT record (metadata has `domain` and `released_from`, the organizations that had only claimed it) |
 | `member.added` | an operator adds a user to an organization with `apilens seed` or `apilens user create\|promote` (metadata has `role`) |
 | `member.role_changed` | an organization member's role changes (metadata has `from` and `to`; ownership transfer records one per member) |
 | `member.removed` | a member is removed from an organization, or leaves it (metadata `left`) |
@@ -278,6 +279,7 @@ project's events stay ([`project-lifecycle.md`](project-lifecycle.md)).
 | `environment.updated` | an environment's settings change (changes: the changed fields) |
 | `environment.removed` | an environment is removed from a project |
 | `privacy_policy.updated` | a project's or app's privacy policy is saved (changes: the masked `query_params`, `headers` and `body_fields` patterns) |
+| `inbound_filters.updated` | a project's inbound filters are saved (changes: `health_checks`, `bots`, `localhost`, `paths`, `ips`) |
 | `invitation.revoked` | a pending organization invitation is revoked; its link stops working |
 | `alert_rule.created` | an alert rule is created (changes: its settings) |
 | `alert_rule.updated` | an alert rule is changed (changes: the changed settings) |

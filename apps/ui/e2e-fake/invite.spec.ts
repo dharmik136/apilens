@@ -1,22 +1,14 @@
 // The invitation landing (#337) against the fake identity (e2e-fake/fake-identity.ts):
 // `inv_globex` invites you@example.com (the fake user) to Globex, whose one project is
 // `storefront`; `inv_other` invites another @example.com address; `inv_expired` has expired.
-// Both ways in are covered: a new account (sign up) and a device that remembers an account
-// (sign in). An invited user lands on Welcome, which offers the organization they just joined.
+// Signed out, the invitee signs in on the invitation itself: `inv_new` needs only a name,
+// `inv_older` a name and a code, `inv_globex` (an account) a code, `inv_restore` a code that
+// restores the account, `inv_sso` single sign-on.
 import { type Page, expect, test } from "@playwright/test";
 
 const IDENTITY = process.env.FAKE_IDENTITY_URL ?? "http://localhost:18080";
 const INVITE = "/invite/inv_globex";
 
-/** Signs up through the redirect the page offers: the SSO domain's own button. */
-async function ssoUp(page: Page) {
-  await page.getByLabel("First name").fill("Ada");
-  await page.getByLabel("Work email").fill("ada@acme.example.com");
-  await page.getByRole("button", { name: "Continue with SSO", exact: true }).click();
-  await page.getByRole("link", { name: "Sign in" }).click();
-}
-
-const accept = (page: Page) => page.getByRole("link", { name: "Accept invitation" });
 const acceptButton = (page: Page) => page.getByRole("button", { name: "Accept invitation" });
 
 /** `inv_other` opened by you@example.com: said on load, with nothing to accept with this account. */
@@ -27,7 +19,6 @@ async function expectAddressedToSomeoneElse(page: Page) {
     "It was sent to s***@example.com, but you’re signed in as you@example.com.",
   );
   await expect(acceptButton(page)).toHaveCount(0);
-  await expect(accept(page)).toHaveCount(0);
 }
 
 /** Signs in through the fake handoff, asking to go to `next`. */
@@ -56,31 +47,67 @@ async function finishAsInvited(page: Page) {
   await page.waitForURL((url) => url.pathname === "/organizations");
 }
 
-test("new account: invitation → sign up → accept → the organization's project", async ({ page }) => {
-  await page.goto(INVITE);
+const box = (page: Page) => page.getByRole("textbox", { name: "Verification code" });
+
+test("new person, fresh link: a name and they are in, with no code", async ({ page }) => {
+  await page.goto("/invite/inv_new");
   await expect(page.getByRole("heading", { name: "Join Globex on APILens" })).toBeVisible();
   await expect(page.getByText("Olive Owner invited you to join Globex as a Member.")).toBeVisible();
   await expect(page.getByTestId("invite-email")).toHaveText("y***@example.com");
   await expect(page.getByText("Expires in 7 days")).toBeVisible();
-  await expect(accept(page)).toHaveAttribute("href", `/sign-up?next=${encodeURIComponent(INVITE)}`);
+  await expect(page.getByLabel("Work email")).toHaveCount(0);
 
-  await accept(page).click();
-  await page.waitForURL((url) => url.pathname === "/sign-up" && url.searchParams.get("next") === INVITE);
-  await ssoUp(page);
+  await page.getByRole("button", { name: "Join Globex" }).click();
+  await expect(page.getByText("Enter your first name.")).toBeVisible();
+  await expect(page.getByLabel("First name")).toBeFocused();
 
-  // Signing in joins on the way back: no second stop on the invitation.
+  await page.getByLabel("First name").fill("Neel");
+  await page.getByRole("button", { name: "Join Globex" }).click();
   await finishAsInvited(page);
 });
 
-test("remembered account: invitation → sign in → accept → the organization's project", async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("apilens.remembered-account", JSON.stringify({ email: "you@example.com", at: Date.now() }));
-  });
-  await page.goto(INVITE);
-  await expect(accept(page)).toHaveAttribute("href", `/sign-in?next=${encodeURIComponent(INVITE)}`);
-  await accept(page).click();
-  await page.waitForURL((url) => url.pathname === "/sign-in" && url.searchParams.get("next") === INVITE);
+test("new person, older link: a name, then the code sent to the invited address", async ({ page }) => {
+  await page.goto("/invite/inv_older");
+  await page.getByLabel("First name").fill("Neel");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+  await expect(page.getByTestId("account-chip")).toContainText("y***@example.com");
 
+  await box(page).fill("000000");
+  await expect(page.getByRole("alert").filter({ hasText: "Wrong code." })).toBeVisible();
+  await expect(box(page)).toHaveValue(""); // the boxes shake, then clear
+  await box(page).fill(OTP);
+  await finishAsInvited(page);
+});
+
+test("someone with an account always confirms with a code", async ({ page }) => {
+  await page.goto(INVITE);
+  await expect(page.getByText("You have an account. We’ll email a code to y***@example.com.")).toBeVisible();
+  await expect(page.getByLabel("First name")).toHaveCount(0);
+  await acceptButton(page).click();
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Try another way" })).toHaveAttribute("href", `/sign-in?next=${encodeURIComponent(INVITE)}`);
+  await box(page).fill(OTP);
+  await finishAsInvited(page);
+});
+
+test("an account scheduled for deletion is restored with a code", async ({ page }) => {
+  await page.goto("/invite/inv_restore");
+  await expect(page.getByText("Your account is scheduled for deletion.")).toBeVisible();
+  await page.getByRole("button", { name: "Restore account and join" }).click();
+  await box(page).fill(OTP);
+  await finishAsInvited(page);
+});
+
+test("enforced single sign-on is the only way in", async ({ page }) => {
+  await page.goto("/invite/inv_sso");
+  const sso = page.getByRole("link", { name: "Continue with SSO" });
+  await expect(sso).toHaveAttribute("href", /\/api\/v1\/auth\/sso\/acme\/start\?.*next=%2Finvite%2Finv_sso/);
+  await expect(page.getByRole("button", { name: /Accept|Join|Continue/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Continue with Google" })).toHaveCount(0);
+});
+
+test("signing in elsewhere still joins on the way back", async ({ page }) => {
   await handoff(page, INVITE);
   await finishAsInvited(page);
 });

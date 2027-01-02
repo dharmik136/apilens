@@ -243,7 +243,7 @@ func redactRumError(r *privacy.Redactor, row *pipeline.RumEventRow) bool {
 	row.Message = truncate(row.Message, maxRumMessageChars)
 	row.Stack = truncate(row.Stack, maxRumStackChars)
 	// The attributes had redactSecrets before their cut (attributesMapped).
-	return redactLogAttributes(r, row.Attributes, nil) || masked
+	return redactLogAttributes(r, row.Attributes, row.AttrNumber) || masked
 }
 
 // authenticateRum verifies the browser key of r (?key=). Unlike
@@ -255,11 +255,16 @@ func (e *Edge) authenticateRum(r *http.Request) (apikeys.Principal, *apiError) {
 	if raw == "" {
 		return apikeys.Principal{}, errAuth()
 	}
+	ip, aerr := e.authGate(r)
+	if aerr != nil {
+		return apikeys.Principal{}, aerr
+	}
 	p, err := e.verifier.Verify(apikeys.WithUse(r.Context(), apikeys.Use{SDK: "browser"}), raw)
 	switch {
 	case errors.Is(err, apikeys.ErrProjectDeleted):
 		return apikeys.Principal{}, &apiError{status: http.StatusForbidden, Code: "project_deleted", Detail: "The key's project was deleted"}
 	case errors.Is(err, apikeys.ErrInvalidKey):
+		e.authFailed(ip)
 		return apikeys.Principal{}, errAuth()
 	case err != nil:
 		e.logger.Error("api key verification unavailable", "error", err)
@@ -364,7 +369,7 @@ func (e *Edge) handleRum(w http.ResponseWriter, r *http.Request) {
 	ident := appID.String()
 	e.flushSDKDrops(r.Context(), appID, rumDrops(body.Dropped))
 
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	now := e.now()
 	inv := &invalidRecords{}
@@ -385,7 +390,7 @@ func (e *Edge) handleRum(w http.ResponseWriter, r *http.Request) {
 	for i := range recs {
 		idents[i], envs[i] = ident, env
 	}
-	if aerr := e.admit(r.Context(), p, len(recs), len(raw), t); aerr != nil {
+	if aerr := e.admitRum(r, p, len(recs), len(raw), t); aerr != nil {
 		e.rejectRecords(r.Context(), p.ProjectID, signal, idents, t)
 		e.fail(w, signal, aerr)
 		return
@@ -449,6 +454,7 @@ func (e *Edge) handleRum(w http.ResponseWriter, r *http.Request) {
 			row.Message, row.Stack = strings.TrimSpace(ev.Message), ev.Stack
 			row.Handled = ev.Handled
 			row.Attributes = attributesMapped(ev.Attributes, maxRumAttributes, redactSecrets)
+			row.AttrNumber = attributeNumbers(ev.Attributes, row.Attributes)
 			if redactRumError(red, &row) {
 				e.masked.WithLabelValues(signal).Inc()
 				t.app(appID).Masked++
@@ -565,7 +571,7 @@ func addRumOperation(oapi *huma.OpenAPI, errBody *huma.Schema) {
 			"413": errResp("Body over 256 KiB"),
 			"415": errResp("Content-Type is not text/plain or application/json, or the body is compressed"),
 			"422": errResp("session_id is not a UUID, or more than 200 events"),
-			"429": errResp("Project quota or key rate limit exceeded; retry after Retry-After"),
+			"429": errResp("Project quota, key rate limit or client IP rate limit exceeded, or too many invalid keys from this address; retry after Retry-After"),
 			"503": errResp("Temporarily unavailable; retry after Retry-After"),
 		},
 	})

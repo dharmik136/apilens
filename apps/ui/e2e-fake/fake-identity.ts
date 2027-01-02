@@ -337,7 +337,11 @@
 //                                                  you@example.com), inv_other (another address),
 //                                                  inv_expired (invite_expired), inv_checkout (you@example.com,
 //                                                  carrying a Viewer role on Globex's Checkout, #809); else invalid_token.
-//                                                  With a session, `viewer` says whether it is for that user
+//                                                  With a session, `viewer` says whether it is for that user.
+//                                                  Signed out, `sign_in` says the way in: inv_new (join),
+//                                                  inv_older (code), inv_restore, inv_sso, else existing
+//   POST /api/v1/auth/invitations/{token}/join     a session for inv_new, else "emails" a code
+//   POST /api/v1/auth/invitations/{token}/verify   the same code as email/verify; answers a session
 //   POST /api/v1/auth/invitations/{token}/accept   joins globex (project storefront) as a member, plus
 //                                                  checkout as a viewer for inv_checkout;
 //                                                  invite_email_mismatch for inv_other
@@ -1944,11 +1948,16 @@ const ONBOARDING_ANSWERS: Record<string, RegExp> = {
 };
 
 /** Invitations by token (#337); every address is @example.com. */
-const INVITES: Record<string, { email: string; masked: string; expired?: boolean; project?: boolean }> = {
+const INVITES: Record<string, { email: string; masked: string; expired?: boolean; project?: boolean; signIn?: string }> = {
   inv_globex: { email: "you@example.com", masked: "y***@example.com" },
   inv_other: { email: "someone@example.com", masked: "s***@example.com" },
   inv_expired: { email: "you@example.com", masked: "y***@example.com", expired: true },
   inv_checkout: { email: "you@example.com", masked: "y***@example.com", project: true },
+  // One per way in (`sign_in`); without one the invitee has an account.
+  inv_new: { email: "you@example.com", masked: "y***@example.com", signIn: "join" },
+  inv_older: { email: "you@example.com", masked: "y***@example.com", signIn: "code" },
+  inv_restore: { email: "you@example.com", masked: "y***@example.com", signIn: "restore" },
+  inv_sso: { email: "you@example.com", masked: "y***@example.com", signIn: "sso" },
 };
 /** The organization every fake invitation is to. */
 const GLOBEX = {
@@ -2396,9 +2405,22 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const user = userByAccess.get(req.headers.authorization.slice("Bearer ".length));
     return send(res, 200, context(user ?? randomUUID()));
   }
-  const invite = path.match(/^\/api\/v1\/auth\/invitations\/([^/]+)(\/accept)?$/);
+  const invite = path.match(/^\/api\/v1\/auth\/invitations\/([^/]+)(\/accept|\/join|\/verify)?$/);
   if (invite) {
     const inv = INVITES[decodeURIComponent(invite[1])];
+    if (invite[2] === "/join" && req.method === "POST") {
+      if (!inv) return problem(res, 401, "invalid_token");
+      if (inv.signIn === "join") return send(res, 200, { session: bundle("/onboarding/welcome") });
+      emailCodes.set(inv.email, { next: "", expiresAt: Date.now() + EMAIL_CODE_TTL_MS, attempts: 0, intent: "signin", names: [] });
+      return send(res, 200, { retry_after: 30 });
+    }
+    if (invite[2] === "/verify" && req.method === "POST") {
+      if (!inv) return problem(res, 401, "invalid_token");
+      const { code } = await readBody(req);
+      if (!emailCodes.has(inv.email) || parseEmailCode(String(code)) !== EMAIL_OTP) return problem(res, 400, "invalid_code");
+      emailCodes.delete(inv.email);
+      return send(res, 200, bundle("/onboarding/welcome"));
+    }
     if (invite[2] && req.method === "POST") {
       const user = signedInUser(req);
       if (!user) return problem(res, 401, "unauthenticated");
@@ -2420,6 +2442,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         email_masked: inv.masked,
         role: "member",
         expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+        ...(signedInUser(req) ? { viewer: inv.email === profile.email ? "invitee" : "other" } : { sign_in: inv.signIn ?? "existing", ...(inv.signIn === "sso" ? { sso_start_url: ssoStartUrl("acme") } : {}) }),
         ...(inv.project ? { projects: [{ name: CHECKOUT.name, role: CHECKOUT.role }] } : {}),
       });
     }
@@ -3193,7 +3216,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
           environments: [],
           sdks: [],
           ...(st ? { status: st.status, last_seen_at: st.last_seen_at ?? null, environments: st.environments ?? [], sdks: st.sdks ?? [] } : {}),
+          live_instances: Number(st?.live_instances ?? 0),
+          releases: (st?.releases as unknown[] | undefined) ?? [],
         },
+        // Today's refused and SDK-dropped records, as the status seed's `ingest_today` says them.
+        ...(st?.ingest_today ? { ingest_today: st.ingest_today } : {}),
       };
     });
     return send(res, 200, { range, from: "", to: "", bucket_seconds: 1800, apps });

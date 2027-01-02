@@ -39,6 +39,46 @@ func TestIngestQuota(t *testing.T) {
 	}
 }
 
+func TestIngestAuthFailuresPerIP(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Ingest.AuthFailuresPerIP; got != (RateLimit{Limit: 60, Window: time.Minute}) {
+		t.Fatalf("default = %+v", got)
+	}
+	cfg, err = Load("", []string{kekEnv, "APILENS_INGEST__AUTH_FAILURES_PER_IP__LIMIT=0"}, nil)
+	if err != nil || cfg.Ingest.AuthFailuresPerIP.Limit != 0 {
+		t.Fatalf("0 must disable the limit: %+v %v", cfg.Ingest.AuthFailuresPerIP, err)
+	}
+	for _, env := range []string{"APILENS_INGEST__AUTH_FAILURES_PER_IP__LIMIT=-1", "APILENS_INGEST__AUTH_FAILURES_PER_IP__WINDOW=0s"} {
+		if _, err := Load("", []string{kekEnv, env}, nil); err == nil || !strings.Contains(err.Error(), "ingest.auth_failures_per_ip") {
+			t.Errorf("%s: err = %v", env, err)
+		}
+	}
+}
+
+func TestIngestBodyLimits(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Ingest.RUM; got != (RUMLimitsConfig{EventsPerIPPerMinute: 1200, KeyEventsPerMinute: 60_000}) {
+		t.Fatalf("rum defaults = %+v", got)
+	}
+	if _, err := Load("", []string{kekEnv, "APILENS_INGEST__RUM__KEY_EVENTS_PER_MINUTE=-1"}, nil); err == nil || !strings.Contains(err.Error(), "ingest.rum") {
+		t.Errorf("negative rum limit: err = %v", err)
+	}
+	if cfg.Ingest.MaxJSONObjects != 262_144 || cfg.Ingest.MaxConcurrentBodies != 256 {
+		t.Fatalf("defaults: max_json_objects=%d max_concurrent_bodies=%d", cfg.Ingest.MaxJSONObjects, cfg.Ingest.MaxConcurrentBodies)
+	}
+	for _, env := range []string{"APILENS_INGEST__MAX_JSON_OBJECTS=-1", "APILENS_INGEST__MAX_CONCURRENT_BODIES=-1"} {
+		if _, err := Load("", []string{kekEnv, env}, nil); err == nil || !strings.Contains(err.Error(), "must be >= 0") {
+			t.Errorf("%s: err = %v", env, err)
+		}
+	}
+}
+
 func TestIngestQuotaValidation(t *testing.T) {
 	const valkey = "APILENS_VALKEY__ADDR=localhost:6379"
 	tests := []struct {
@@ -348,30 +388,18 @@ func TestIdentityDevEmailCode(t *testing.T) {
 		}
 	}
 
-	if cfg.Identity.NonProduction {
-		t.Fatal("non_production should default to false")
-	}
-
-	// A shared dev server off localhost: allowed only when the deployment is
-	// explicitly declared non-production.
-	cfg, err = Load("", []string{kekEnv, "APILENS_IDENTITY__PUBLIC_UI_URL=http://172.16.12.186:3300",
-		"APILENS_IDENTITY__DEV_EMAIL_CODE=211226", "APILENS_IDENTITY__NON_PRODUCTION=true"}, nil)
-	if err != nil {
-		t.Fatalf("non-production dev server: %v", err)
-	}
-	if cfg.Identity.DevEmailCode != "211226" || !cfg.Identity.NonProduction {
-		t.Fatalf("dev_email_code = %q, non_production = %v", cfg.Identity.DevEmailCode, cfg.Identity.NonProduction)
-	}
-
 	const prodErr = "only allowed when identity.public_ui_url is on localhost"
 	for _, tc := range []struct {
 		ui, code, nonProd, want string
 	}{
-		// Production (not localhost, not declared non-production) is refused.
+		// Anything not on localhost is refused, even when the deployment
+		// calls itself non-production (the old override is gone).
 		{"https://app.example.com", "211226", "", prodErr},
-		{"https://app.example.com", "211226", "false", prodErr},
+		{"https://app.example.com", "211226", "true", prodErr},
 		{"http://localhost.example.com", "211226", "", prodErr},
 		{"http://172.16.12.186:3300", "211226", "", prodErr},
+		{"http://172.16.12.186:3300", "211226", "true", prodErr},
+		{"http://0.0.0.0:3000", "211226", "", prodErr},
 		// The value must be exactly six digits, wherever it runs.
 		{"http://localhost:3000", "12345", "", "want 6 digits"},
 		{"http://localhost:3000", "1234567", "", "want 6 digits"},
@@ -393,7 +421,7 @@ func TestIdentityDevEmailCode(t *testing.T) {
 		}
 	}
 
-	// non_production alone changes nothing and is accepted.
+	// A leftover non_production setting is ignored, not an error.
 	if _, err := Load("", []string{kekEnv, "APILENS_IDENTITY__PUBLIC_UI_URL=https://app.example.com", "APILENS_IDENTITY__NON_PRODUCTION=true"}, nil); err != nil {
 		t.Fatalf("non_production without a code: %v", err)
 	}
@@ -473,6 +501,7 @@ func TestIdentityRateLimitDefaults(t *testing.T) {
 		{"invitation_lookup_per_ip", rl.InvitationLookupPerIP, RateLimit{60, 15 * time.Minute}},
 		{"passkey_login_per_ip", rl.PasskeyLoginPerIP, RateLimit{60, 15 * time.Minute}},
 		{"slug_check_per_user", rl.SlugCheckPerUser, RateLimit{60, time.Minute}},
+		{"email_change_per_user", rl.EmailChangePerUser, RateLimit{10, 15 * time.Minute}},
 		{"recovery_request_per_email", rl.RecoveryRequestPerEmail, RateLimit{3, time.Hour}},
 		{"recovery_per_ip", rl.RecoveryPerIP, RateLimit{20, 15 * time.Minute}},
 	}
@@ -755,5 +784,49 @@ func TestIdentityGoogle(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 			t.Errorf("%s: err = %v, want %q", tt.env, err, tt.wantErr)
 		}
+	}
+}
+
+func TestQuotaForProject(t *testing.T) {
+	n := func(v int64) *int64 { return &v }
+	d := QuotaConfig{RecordsPerMinute: 6000, BytesPerDay: 1 << 30}
+	for _, c := range []struct {
+		records, bytes *int64
+		want           QuotaConfig
+	}{
+		{nil, nil, d},
+		{n(100000), nil, QuotaConfig{RecordsPerMinute: 100000, BytesPerDay: 1 << 30}},
+		{n(0), n(0), QuotaConfig{}},
+		{nil, n(5 << 30), QuotaConfig{RecordsPerMinute: 6000, BytesPerDay: 5 << 30}},
+	} {
+		if got := d.ForProject(c.records, c.bytes); got != c.want {
+			t.Errorf("ForProject(%v, %v) = %+v, want %+v", c.records, c.bytes, got, c.want)
+		}
+	}
+}
+
+func TestIngestSpike(t *testing.T) {
+	cfg, err := Load("", []string{kekEnv}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := cfg.Ingest.Spike; s != (SpikeConfig{Enabled: true, Multiplier: 3, FloorPerMinute: 1000}) {
+		t.Fatalf("spike defaults = %+v", s)
+	}
+	for _, tt := range []struct {
+		env     []string
+		wantErr string
+	}{
+		{[]string{"APILENS_INGEST__SPIKE__MULTIPLIER=0.5"}, "ingest.spike.multiplier must be >= 1"},
+		{[]string{"APILENS_INGEST__SPIKE__FLOOR_PER_MINUTE=0"}, "ingest.spike.floor_per_minute must be >= 1"},
+	} {
+		_, err := Load("", append([]string{kekEnv}, tt.env...), nil)
+		if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+			t.Errorf("%v: err = %v, want %q", tt.env, err, tt.wantErr)
+		}
+	}
+	// Disabled, the thresholds are not checked.
+	if _, err := Load("", []string{kekEnv, "APILENS_INGEST__SPIKE__ENABLED=false", "APILENS_INGEST__SPIKE__MULTIPLIER=0"}, nil); err != nil {
+		t.Fatalf("disabled spike protection: %v", err)
 	}
 }

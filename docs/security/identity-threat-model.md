@@ -126,10 +126,12 @@ Tests: `apps/ui/e2e/security-headers.spec.ts`, `apps/ui/e2e-fake/browser-policy.
 | Threat | Control |
 |---|---|
 | Brute-forcing a 6-digit code (A1) | 15 min TTL; at most 5 attempts per token, then `too_many_attempts`; 10 verifies per email per 15 min (#249, #239) |
+| Parallel guesses racing the attempt counter | The attempt check runs in the same `UPDATE` as the wrong-guess increment and as the code consume, so concurrent guesses get no more than 5 tries between them (#1278 L2) |
 | Using a code issued for a different email | The code is bound to the email; verification looks up by `(email, code hash)` |
 | Replay | Single use, consumed in the same transaction as session creation; a new token invalidates older unconsumed ones |
 | Biased or predictable codes | `crypto/rand` with rejection sampling (no modulo bias); stored as SHA-256 |
 | Email bombing or using us to spam (A1) | 30 s cooldown; 5 starts per 15 min per email and 20 per IP (#250, #239) |
+| Moving the account to another address from a hijacked session | Starting an email change needs a sign-in in the last 10 min (`reauth_required`); start is limited per user and per new address, confirm per user and per pending address (shared with code verify); the old address gets a `security_change` alert (#274, #1278 M1) |
 | SSO bypass | Domains with SSO enforced get `sso_required` instead of a code (#299) |
 
 ### 4.2 Magic link
@@ -157,14 +159,14 @@ still protect organization SSO — single-use Valkey `state`, PKCE S256, `nonce`
 | Phishing | Origin binding: `rp_id` must be a registrable suffix of every configured origin (#262) |
 | Challenge replay | Challenges live in Valkey for 5 min, single use, keyed by a random challenge id (#262, #264) |
 | Cloned authenticator | Reject when the sign count goes backwards and is above 0; audit it (#264) |
-| Registering a passkey on someone else's account | Registration needs an authenticated session (#263) |
+| Registering a passkey on someone else's account, or adding one from a hijacked session to keep access past TOTP and "sign out everywhere" | Registration needs an authenticated session signed in within `identity.sensitive_action_max_age` (10 min), `reauth_required` otherwise, like enabling TOTP (#263, #1278 H2) |
 | Treating a passkey as the second factor | A passkey counts as multi-factor (`amr` = `passkey`) and skips TOTP. User verification is `preferred`. Review before GA whether to require UV (§10) |
 
 ### 4.5 TOTP and backup codes
 
 | Threat | Control |
 |---|---|
-| Brute-forcing the code | ±1 step skew; pre-auth token allows 5 attempts and is then deleted; 10 per 15 min per user (#269, #239) |
+| Brute-forcing the code | ±1 step skew; pre-auth token allows 5 attempts and is then deleted; 10 per 15 min per user across all of the user's pre-auth tokens, so minting fresh tokens does not reset it (#269, #239, #1278 M2) |
 | Reusing a code inside its window | Remember the last accepted step per user and reject it again (open item, §10) |
 | Secret disclosure from a DB dump (A7) | Secret encrypted under the KEK; backup codes hashed; ten codes shown once (#267) |
 | Enabling 2FA from a hijacked session | Enable needs a sign-in in the last 10 min (or re-verification); audit plus a `security_change` email (#267) |
@@ -185,7 +187,7 @@ still protect organization SSO — single-use Valkey `state`, PKCE S256, `nonce`
 | Forged access tokens | RS256, `kid` header, `iss` and `aud` (`apilens`) checked, 15 min `exp` (#235) |
 | Algorithm confusion (`none`, HS256 signed with the public key) | The verifier accepts only RS256 and only keys from JWKS (#236) |
 | Stolen refresh token (A5) | Rotated on every use; reusing a rotated token revokes the whole family and audits `session.reuse_detected` (#238) |
-| Revocation lag for access tokens | Revoking a session pushes its `sid` to a Valkey denylist for one access-token TTL; verifiers check it (5 s local cache) (#272) |
+| Revocation lag for access tokens | Revoking a session pushes its `sid` to a Valkey denylist for one access-token TTL; verifiers check it (5 s local cache) (#272). Accepted risk: with Valkey down the check fails open, so a revoked access token works until it expires (§7, runbook in §9) |
 | Cookie theft or tampering (A3, A7) | Sealed with AES-256-GCM (authenticated); `httpOnly`; `SameSite=Lax`; `Secure` over https; a tampered cookie decodes to `null` and never throws; the gate verifies the cookie, not just its presence (#303, #306) |
 | Refresh stampede logging users out (the v1 bug) | Token-keyed refresh coalescing in the UI server (#307) |
 | Long-lived sessions | 24 h by default, 30 d with "Keep me signed in"; users can list and revoke sessions; new devices trigger an email alert (#271, #273) |
@@ -197,7 +199,10 @@ still protect organization SSO — single-use Valkey `state`, PKCE S256, `nonce`
 |---|---|
 | Token guessing | Random token, stored hashed, with an expiry (#281) |
 | Accepting an invite meant for someone else | Accept needs a session whose verified email equals the invite email, otherwise `invite_email_mismatch` (#282) |
-| Information leak from the public lookup | Returns only org name and slug, inviter name, a masked email, role and expiry; rate-limited (#282) |
+| A forwarded or leaked link used to sign in | The link alone only creates an account, for the invited address, within 15 minutes of being emailed (as long as an emailed code works); once an account exists it opens only with a code, so the link signs in at most once. Two-factor and enforced SSO still apply. Residual: whoever reads the email first within those 15 minutes can join as that address, as they could with a code |
+| An account made beforehand with the invitee's address | Any existing account, verified or not, needs a code sent to the address |
+| Mail scanners opening the link | Opening it changes nothing; only the button's POST creates an account or sends a code |
+| Information leak from the public lookup | Returns only org name and slug, inviter name, a masked email, role and expiry, and signed out how the invitee signs in (which tells the link's holder whether the address has an account, as sign up does); rate-limited (#282) |
 | Granting roles above the inviter's | Only admins and owners invite; allowed roles are `admin`, `member` and `viewer` (never `owner`); the role check runs through SpiceDB (#281, #293) |
 | Invite spam | 50 emails per call; resend cooldown of 5 min |
 | Domain-join abuse | Join needs `domain_join` on the org and a verified email in an `allowed_domains` entry; public email domains never match (#283) |
@@ -222,17 +227,24 @@ in CI (#301).
 
 ## 5. Enumeration and timing
 
-- `POST /auth/email/start` always returns `200 {sent: true, retry_after}`.
-  The difference is in the email: someone signing in to an email with no
-  account receives an email offering sign-up (#250).
+- `POST /auth/email/start` always returns `200 {sent: true, retry_after}`,
+  for sign in and sign up alike. The difference is in the email: someone
+  signing in to an email with no account receives an email offering sign-up
+  (#250), and signing up for an email with an account receives the usual code,
+  which signs in to it (#1278 L8; it used to answer `409 account_exists`).
 - Code and link verification compare in constant time and do the hashing and
   compare even when no row exists, so the latency does not depend on whether
   an account exists (#249).
 - Error codes are a fixed catalogue (#244). There is no `user_not_found`; an
   unknown email and a wrong code both return `invalid_code`.
 - Recovery requests, invitation lookups and `sso/lookup` reveal nothing
-  about other accounts. `sso/lookup` reveals only that a domain enforces SSO,
-  which is acceptable because that domain's sign-in page reveals it anyway.
+  about other accounts. `sso/lookup` reveals that a domain has SSO, whether it
+  is enforced, and the organization's display name (its `start_url` carries
+  the organization slug too). Accepted (#1278 L8): identifier-first sign-in
+  has to send the browser to that organization's identity provider before any
+  code, so the answer cannot be uniform, and that domain's sign-in page
+  reveals it anyway. It says nothing about accounts and is rate-limited per IP
+  (60 / 15 min).
 - Slug availability endpoints (`orgs/slug-available`,
   `projects/slug-available`) reveal that a slug exists. That is accepted
   because slugs are globally unique and not secret. They are rate-limited
@@ -253,7 +265,8 @@ Shared across replicas in Valkey with a sliding window (#239). They answer
 | Email start | 5 / 15 min per email, 20 / 15 min per IP |
 | Code verify | 10 / 15 min per email |
 | Refresh | 60 / min per IP |
-| Passkey and 2FA verify | 10 / 15 min per user |
+| Passkey and 2FA verify, sign-in 2FA exchange | 10 / 15 min per user |
+| Email change start and confirm | 10 / 15 min per user each; start also 5 / 15 min per new address, confirm 10 / 15 min per pending address (the code verify bucket) |
 | SSO lookup | 60 / 15 min per IP |
 | Slug availability | 60 / min per user |
 | Passkey login options and verify | 60 / 15 min per IP, each |
@@ -298,8 +311,19 @@ every request.
   (#277). Reads after a write use the stored ZedToken (`at_least_as_fresh`),
   so a removed member loses access immediately (the "new enemy" problem).
 - The one deliberate degradation: if Valkey is down, the session denylist
-  check falls back to TTL-only (at most 15 min of lag after a revocation) and
-  logs it. This matches the API-key verifier (#272).
+  check falls back to TTL-only (at most `identity.access_token_ttl` plus 30 s
+  leeway, 15.5 min by default, after a revocation) and logs it. This matches
+  the API-key verifier (#272). It is an accepted risk (#1278 L9), not a bug:
+  a database fallback was considered and not taken. Rotation marks superseded
+  session rows revoked too, so the check would have to resolve the whole
+  family on every cache miss, in every verifying role, as a Postgres read on
+  the request path exactly while load shifts during a Valkey outage; and the
+  shared verifier (`internal/platform/authn`) would have to reach into the
+  identity store. Bounded by: the database revocation is immediate, so a
+  revoked session can never refresh or mint a new access token; the process
+  that revoked refuses the tokens at once (a single-binary install, all roles
+  in one process, is not affected at all); only other replicas and split
+  roles lag. See the runbook in §9.
 - Every ClickHouse query filters on the tenant first, and the project comes
   from the authorized principal, never from the request body (ADR 0004).
   Integration tests prove that two tenants never see each other's data
@@ -361,6 +385,35 @@ KEK (`identity.key_encryption_key`):
 
 OAuth, SSO and SMTP credentials: rotate at the provider, update the secret,
 then restart (or reload) `identity`.
+
+### Revoking a session while Valkey is down (accepted risk, #1278 L9)
+
+Signs: `session denylist unavailable; revoked access tokens stay valid until
+they expire (TTL-only)` from a verifying role, or `denylist ended sessions;
+their access tokens stay valid until they expire` from identity. Alert on
+both. What still holds: the session is ended in Postgres at once, so it cannot
+refresh; its current access token (at most `identity.access_token_ttl`, 15 min,
+plus 30 s leeway) keeps working on replicas other than the one that revoked.
+
+1. **Revoke anyway.** Revoke the session (Security settings, or "Sign out
+   everywhere" for the user). This stops every refresh at once and is the
+   only step most incidents need: the exposure ends within one access-token
+   lifetime.
+2. **Restore Valkey first if the account is high value.** A revocation made
+   during the outage is not written to the denylist later, and revoking an
+   ended session again does nothing, so the lag cannot be closed
+   retroactively. Watch the audit log (`session.revoked` for the family, then
+   no further activity from its `sid` after `exp`).
+3. **Contain it now when minutes matter** (an admin session in an attacker's
+   hands): the tokens are signed JWTs that verifiers accept offline, so the
+   remaining lever is the edge. Block the client (IP, user agent) at the load
+   balancer until 15.5 min after the revocation. Restarting verifying
+   replicas does not help (their denylist starts empty), nor does rotating
+   the signing key: retired keys stay published (see `rotate-key --revoke`,
+   §10).
+4. **Afterwards.** Check the audit log for what the session did between the
+   revocation and its last token's `exp`, and record the outage window in the
+   incident report.
 
 ## 10. Open items for the pentest and before GA
 

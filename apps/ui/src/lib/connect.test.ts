@@ -37,14 +37,22 @@ describe("isEnvironmentName", () => {
 });
 
 describe("connectSnippet", () => {
-  it("has an install line and code for every framework, with the key, app and environment", () => {
+  it("has an install line and code for every framework, with the app and environment, and the key only in the environment", () => {
     for (const f of FRAMEWORKS) {
       const s = connectSnippet({ ...base, framework: f.id });
       expect(s.install, f.id).not.toBe("");
       expect(s.file, f.id).not.toBe("");
       expect(s.code, f.id).not.toBe("");
+      expect(s.code, f.id).not.toContain("apl_live_x");
+      if (s.variables === undefined) {
+        expect(s.env, f.id).toBe("export APILENS_API_KEY=apl_live_x");
+        expect(s.code, f.id).toContain("APILENS_API_KEY");
+      } else {
+        // OpenTelemetry: the key is one of the variables it starts with.
+        expect(s.env, f.id).toBeUndefined();
+        expect(s.variables, f.id).toContain("apl_live_x");
+      }
       const settings = s.variables ?? s.code;
-      expect(settings, f.id).toContain("apl_live_x");
       expect(settings, f.id).toContain("payments-api");
       expect(settings, f.id).toContain("production");
     }
@@ -73,7 +81,8 @@ describe("connectSnippet", () => {
     const s = connectSnippet({ ...base, framework: "fastapi" });
     expect(s.install).toBe('pip install "apilenss[fastapi]"');
     expect(s.code).toContain('env="production"');
-    expect(s.code).toContain('api_key="apl_live_x"');
+    expect(s.code).toContain('api_key=os.environ["APILENS_API_KEY"]');
+    expect(s.code.startsWith("import os")).toBe(true);
   });
   it("always names the install's own ingest URL, for every framework", () => {
     const otlp = 'OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.example.com/otlp"';
@@ -104,6 +113,10 @@ describe("frameworksOf", () => {
 
 describe("connectState", () => {
   const app = { id: "1", slug: "payments-api", name: "payments-api" };
+  it("doesn't call an app that only existed before the step opened connected", () => {
+    expect(connectState({ app, connected: false, received: false, rejection: null }, 1000)).toBe("starting");
+    expect(connectState({ app, connected: true, received: false, rejection: null }, 1000)).toBe("connected");
+  });
   it("starts, then shows the checklist after two minutes", () => {
     expect(connectState(null, 0)).toBe("starting");
     expect(connectState({ app: null, received: false, rejection: null }, STILL_WAITING_MS - 1)).toBe("starting");

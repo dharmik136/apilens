@@ -225,13 +225,14 @@ Terms/Privacy line. No passkey button (a passkey belongs to an existing account)
   `POST /api/v1/auth/email/start`, intent `signup`) and identity sets them only when the code
   creates the account, so a new account never sees the name step. "Resend code" sends no names:
   identity keeps those of the email it replaces.
-- **Address already has an account** (decision D1): identity answers `409 account_exists` and
-  sends nothing; the field says "You already have an account. Sign in instead" (G7
-  [119:11544](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=119-11544)), which opens
-  `/sign-in?email=…` with the address filled in (G8
-  [119:11478](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=119-11478)). This reveals
-  that the address has an account; it sits behind the same per-IP and per-email rate limits as
-  sending a code.
+- **Address already has an account**: identity answers exactly as for a new address and emails the
+  same code (#1278 L8, replacing decision D1's `409 account_exists`, which revealed that the
+  address had an account). `/verify` then signs in to the existing account; the typed names are
+  only applied to an account the code creates. The field's "You already have an account. Sign in
+  instead" state (G7
+  [119:11544](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=119-11544), G8
+  [119:11478](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=119-11478)) stays in the
+  UI for a server that still answers `account_exists`, but identity no longer does.
 
 ## Verify (`/verify`)
 
@@ -559,8 +560,20 @@ turn it on. A second factor is a confirmed authenticator app or a passkey.
 
 - **Pending**: "Join Acme on APILens", "Ada invited you to join Acme as a Member" (plus any
   project roles), the masked invited address and when it expires.
-  - Signed out: **Accept invitation** opens `/sign-up?next=/invite/{token}` (`/sign-in` on a
-    device that remembers an account). Every way in (code, magic link, passkey, second factor,
+  - Signed out, the invitee signs in right here and never types an address
+    ([657:18628](https://www.figma.com/design/3l2Rg6sLHuIB8eOZ0Jw9Lj?node-id=657-18628)). The
+    lookup's `sign_in` says what it takes (`identity.InvitedSignIn`):
+
+    | `sign_in` | When | What the page asks for |
+    |---|---|---|
+    | `join` | No account, link emailed in the last 15 minutes | A name; no code |
+    | `code` | No account, older link | A name, then a code sent to the invited address |
+    | `existing` | The address has an account | A code, always |
+    | `restore` | The account is scheduled for deletion | A code, which also restores it |
+    | `sso` | The domain enforces single sign-on | Continue with SSO, nothing else |
+
+    A resend makes the link fresh again. **Try another way** opens `/sign-in` or `/sign-up` with
+    `?next=/invite/{token}`. Every way in (this page, code, magic link, passkey, second factor,
     recovery) accepts the invitation on the way through (`signedIn` in `lib/auth-routes.ts`), so
     the page isn't shown again; Verify says which organization it joins (V25, V26).
   - Signed in as the invited address: one click.
@@ -672,7 +685,7 @@ the entry and Verify rows.
 | `/auth/recovery` (request) | Shown | Bounce to `/` |
 | `/auth/recovery/status`, `/cancel` | Shown (emailed links) | Shown: the real owner cancels from here |
 | `/auth/recovery/done` | No session: on to sign in | "Two-factor is off", set it up again |
-| `/invite/{token}` | Shown; Accept → `/sign-up` (or `/sign-in` on a remembered device) `?next=/invite/{token}` | Shown; Accept joins, wrong address → sign in as the invited one |
+| `/invite/{token}` | Shown; signs in and joins on the page itself | Shown; Accept joins, wrong address → sign in as the invited one |
 | `/onboarding/*` | → `/sign-up`, keeping a step's own `next` | Name first if missing; Welcome until the user has an organization |
 | `/two-factor-required` | → `/sign-in?next=…` | Shown while the session is restricted, else straight to `next` |
 | `/` | → `/sign-in` | Last project, or Welcome |

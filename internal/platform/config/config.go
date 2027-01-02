@@ -46,6 +46,7 @@ type Config struct {
 	Authz      AuthzConfig      `koanf:"authz"`
 	Email      EmailConfig      `koanf:"email"`
 	Exports    ExportsConfig    `koanf:"exports"`
+	Query      QueryConfig      `koanf:"query"`
 	Alerts     AlertsConfig     `koanf:"alerts"`
 	Retention  RetentionConfig  `koanf:"retention"`
 	Access     AccessConfig     `koanf:"access"`
@@ -177,6 +178,7 @@ type IngestConfig struct {
 	// disables it.
 	MaxNewAppsPerHour int         `koanf:"max_new_apps_per_hour"`
 	Quota             QuotaConfig `koanf:"quota"`
+	Spike             SpikeConfig `koanf:"spike"`
 	// RecordKeyIP stores the client IP of an API key's last ingest request
 	// (api_keys.last_used_ip, personal data) for access reviews. When false
 	// the IP is not recorded and a recorded one is cleared on next use.
@@ -185,6 +187,40 @@ type IngestConfig struct {
 	// keys of a project; creating one more answers key_limit_reached. 0
 	// disables it.
 	MaxKeysPerProject int `koanf:"max_keys_per_project"`
+	// AuthFailuresPerIP bounds the ingest calls refused for an unknown API
+	// key (401) per client IP: a token bucket of Limit refilled over Window,
+	// kept in each ingest process. Once it is empty, calls from that IP get
+	// 429 before their key is looked up, so a flood of made-up keys does not
+	// reach Postgres. The client IP honours
+	// identity.rate_limits.trusted_proxies. A zero Limit disables it.
+	AuthFailuresPerIP RateLimit `koanf:"auth_failures_per_ip"`
+	// MaxJSONObjects bounds the JSON objects in one ingest body, counted on
+	// the decompressed bytes before the body is decoded: a small compressed
+	// body of millions of empty objects would otherwise decode into far more
+	// memory than its size. Over it the call gets 413. 0 disables it.
+	MaxJSONObjects int `koanf:"max_json_objects"`
+	// MaxConcurrentBodies bounds the ingest calls with a body handled at
+	// once by one process; a call over it gets 503 with Retry-After at once.
+	// 0 disables it.
+	MaxConcurrentBodies int `koanf:"max_concurrent_bodies"`
+	// RUM bounds browser data, which is sent with public keys.
+	RUM RUMLimitsConfig `koanf:"rum"`
+}
+
+// RUMLimitsConfig bounds browser data (POST /v1/rum and /v1/rum/replay): a
+// browser key sits in the page source and its Origin check is only as good
+// as the client sending it. Both limits are token buckets in Valkey shared
+// by every edge replica, charged with the project quota; without Valkey they
+// are not enforced, as per-key rate limits are not. Over a limit a call gets
+// 429 with Retry-After. Zero disables a limit.
+type RUMLimitsConfig struct {
+	// EventsPerIPPerMinute bounds the events (and replay segments) one
+	// client IP may send per minute, for all projects. The client IP
+	// honours identity.rate_limits.trusted_proxies.
+	EventsPerIPPerMinute int64 `koanf:"events_per_ip_per_minute"`
+	// KeyEventsPerMinute is the rate limit of a browser key that has no
+	// rate_limit_per_minute of its own.
+	KeyEventsPerMinute int64 `koanf:"key_events_per_minute"`
 }
 
 // QuotaConfig caps how much one project may ingest. Each limit is a token
@@ -203,6 +239,36 @@ type QuotaConfig struct {
 // Enabled reports whether any quota is set.
 func (q QuotaConfig) Enabled() bool { return q.RecordsPerMinute > 0 || q.BytesPerDay > 0 }
 
+// ForProject returns the limits of one project: each of its own limits
+// (projects.quota_records_per_minute, projects.quota_bytes_per_day) that is
+// set replaces the install default in q; nil keeps the default, 0 means
+// unlimited for the project.
+func (q QuotaConfig) ForProject(recordsPerMinute, bytesPerDay *int64) QuotaConfig {
+	if recordsPerMinute != nil {
+		q.RecordsPerMinute = max(*recordsPerMinute, 0)
+	}
+	if bytesPerDay != nil {
+		q.BytesPerDay = max(*bytesPerDay, 0)
+	}
+	return q
+}
+
+// SpikeConfig configures spike protection: while a project ingests far more
+// request records in a minute than it usually does, the edge stores its
+// successful requests as base records only (no headers or bodies) and
+// answers X-APILens-Capture: limited. Nothing is refused. It needs Valkey
+// (the per-minute and per-day counters); without it spikes are not detected.
+type SpikeConfig struct {
+	Enabled bool `koanf:"enabled"`
+	// Multiplier: a minute is a spike when its accepted records exceed
+	// Multiplier times the project's baseline (its average accepted records
+	// per minute over the last 7 complete UTC days). At least 1.
+	Multiplier float64 `koanf:"multiplier"`
+	// FloorPerMinute: a minute below this many accepted records is never a
+	// spike, whatever the baseline. At least 1.
+	FloorPerMinute int64 `koanf:"floor_per_minute"`
+}
+
 // SinkConfig configures how ingested rows reach ClickHouse.
 type SinkConfig struct {
 	Mode          string        `koanf:"mode"` // direct (kafka arrives in M3)
@@ -214,6 +280,14 @@ type SinkConfig struct {
 	// RetryWindow is how long a failing insert is retried with exponential
 	// backoff before its submitters get 503 (D7: never drop silently).
 	RetryWindow time.Duration `koanf:"retry_window"`
+	// SpoolDir is where batches that still fail after RetryWindow are kept
+	// on local disk and replayed from once ClickHouse is back, instead of
+	// being answered 503; empty means apilens-spool under the OS temp
+	// directory. Give it a persistent volume so a restart keeps the batches.
+	SpoolDir string `koanf:"spool_dir"`
+	// SpoolMaxBytes bounds the spool; past it, batches fail with 503 as
+	// without a spool. 0 turns the spool off.
+	SpoolMaxBytes int64 `koanf:"spool_max_bytes"`
 }
 
 // OTelConfig configures APILens's own tracing. An empty Endpoint disables it.
@@ -231,6 +305,27 @@ type OTelConfig struct {
 // see the same directory.
 type ExportsConfig struct {
 	Dir string `koanf:"dir"`
+	// MaxActivePerUser and MaxActivePerProject cap the exports queued or
+	// running at once for one user and for one project; another answers
+	// 429 until one finishes.
+	MaxActivePerUser    int `koanf:"max_active_per_user"`
+	MaxActivePerProject int `koanf:"max_active_per_project"`
+	// MaxRowsToRead and MaxBytesToRead bound what one export query may read
+	// in ClickHouse (max_rows_to_read, max_bytes_to_read); past them the
+	// export fails instead of scanning on.
+	MaxRowsToRead  int64 `koanf:"max_rows_to_read"`
+	MaxBytesToRead int64 `koanf:"max_bytes_to_read"`
+}
+
+// QueryConfig bounds the dashboard reads that have not moved onto the query
+// engine yet. MaxRowsToRead and MaxBytesToRead are each read's
+// max_rows_to_read and max_bytes_to_read in ClickHouse: past them the read
+// fails instead of scanning on. MaxConcurrentPerProject caps the reads of
+// one project running at once in each query process; more wait for a slot.
+type QueryConfig struct {
+	MaxRowsToRead           int64 `koanf:"max_rows_to_read"`
+	MaxBytesToRead          int64 `koanf:"max_bytes_to_read"`
+	MaxConcurrentPerProject int   `koanf:"max_concurrent_per_project"`
 }
 
 // AlertsConfig configures alerting. HealthChecksAllowPrivate lets active
@@ -278,14 +373,10 @@ type IdentityConfig struct {
 	EmailCodeMaxAttempts int           `koanf:"email_code_max_attempts"`
 	// DevEmailCode, when set, is the code every sign-in email carries instead
 	// of a random one, so dev sign-ins need no inbox. DEV ONLY. Six digits.
-	// Refused unless the deployment is explicitly non-production: public_ui_url
-	// on localhost, or NonProduction set. Never set it anywhere real.
+	// Refused unless public_ui_url is on localhost or a loopback address:
+	// anywhere reachable, a known code lets anyone sign in as anyone. Never
+	// set it anywhere real.
 	DevEmailCode string `koanf:"dev_email_code"`
-	// NonProduction declares this deployment a dev or test environment (a
-	// shared dev server, say). It is what allows DevEmailCode when
-	// public_ui_url is not on localhost. Default false; never set it in
-	// production.
-	NonProduction bool `koanf:"non_production"`
 	// PreAuthTTL bounds the window between the first factor and MFA.
 	PreAuthTTL time.Duration `koanf:"pre_auth_ttl"`
 	// RecoveryDelay is the cooling-off period between requesting account
@@ -348,12 +439,15 @@ type RateLimitsConfig struct {
 	EmailStartPerIP     RateLimit `koanf:"email_start_per_ip"`
 	CodeVerifyPerEmail  RateLimit `koanf:"code_verify_per_email"`
 	RefreshPerIP        RateLimit `koanf:"refresh_per_ip"`
-	SecondFactorPerUser RateLimit `koanf:"second_factor_per_user"` // passkey and 2FA verify, 2FA settings code checks
+	SecondFactorPerUser RateLimit `koanf:"second_factor_per_user"` // passkey and 2FA verify, sign-in 2FA exchange, 2FA settings code checks
 	OAuthStartPerIP     RateLimit `koanf:"oauth_start_per_ip"`
 	HandoffPerIP        RateLimit `koanf:"handoff_per_ip"` // one-time handoff code redemptions
 	SSOLookupPerIP      RateLimit `koanf:"sso_lookup_per_ip"`
 	PasskeyLoginPerIP   RateLimit `koanf:"passkey_login_per_ip"` // passkey sign-in options and verify, each
 	SlugCheckPerUser    RateLimit `koanf:"slug_check_per_user"`  // slug availability checks
+	// EmailChangePerUser limits each of the email change start and confirm
+	// requests per user.
+	EmailChangePerUser RateLimit `koanf:"email_change_per_user"`
 	// RecoveryRequestPerEmail limits account recovery requests per address.
 	RecoveryRequestPerEmail RateLimit `koanf:"recovery_request_per_email"`
 	// RecoveryPerIP limits each recovery endpoint (request, status,
@@ -547,6 +641,9 @@ func Defaults() map[string]any {
 		"ingest.max_keys_per_project":      50,
 		"ingest.quota.records_per_minute":  0,
 		"ingest.quota.bytes_per_day":       0,
+		"ingest.spike.enabled":             true,
+		"ingest.spike.multiplier":          3.0,
+		"ingest.spike.floor_per_minute":    1000,
 		"sink.mode":                        "direct",
 		"sink.ack":                         "flush",
 		"sink.batch_size":                  10_000,
@@ -554,6 +651,8 @@ func Defaults() map[string]any {
 		"sink.queue_size":                  4096,
 		"sink.insert_timeout":              "10s",
 		"sink.retry_window":                "30s",
+		"sink.spool_dir":                   "",
+		"sink.spool_max_bytes":             1 << 30,
 		"otel.endpoint":                    "",
 		"otel.insecure":                    false,
 		"otel.service_name":                "apilens",
@@ -567,7 +666,6 @@ func Defaults() map[string]any {
 		"identity.email_code_ttl":          "15m",
 		"identity.email_code_max_attempts": 5,
 		"identity.dev_email_code":          "",
-		"identity.non_production":          false,
 		"identity.pre_auth_ttl":            "5m",
 		"identity.recovery_delay":          "24h",
 		"identity.key_encryption_key":      "",
@@ -582,6 +680,14 @@ func Defaults() map[string]any {
 		"jobs.max_workers":                 10,
 		"jobs.metrics_interval":            "15s",
 		"exports.dir":                      "",
+		"exports.max_active_per_user":      3,
+		"exports.max_active_per_project":   10,
+		"exports.max_rows_to_read":         int64(10_000_000_000),
+		"exports.max_bytes_to_read":        int64(2_000_000_000_000),
+
+		"query.max_rows_to_read":           int64(2_000_000_000),
+		"query.max_bytes_to_read":          int64(200_000_000_000),
+		"query.max_concurrent_per_project": 16,
 
 		"replay.storage.backend":              ReplayBackendClickHouse,
 		"replay.storage.s3.endpoint":          "",
@@ -600,6 +706,13 @@ func Defaults() map[string]any {
 		"identity.sensitive_action_max_age": "10m",
 
 		"access.max_direct_members_per_project": 500,
+
+		"ingest.auth_failures_per_ip.limit":   60,
+		"ingest.auth_failures_per_ip.window":  "1m",
+		"ingest.max_json_objects":             262_144,
+		"ingest.max_concurrent_bodies":        256,
+		"ingest.rum.events_per_ip_per_minute": 1200,
+		"ingest.rum.key_events_per_minute":    60_000,
 
 		"integrations.allow_any_repository_host": false,
 
@@ -633,6 +746,8 @@ func Defaults() map[string]any {
 		"identity.rate_limits.passkey_login_per_ip.window":       "15m",
 		"identity.rate_limits.slug_check_per_user.limit":         60,
 		"identity.rate_limits.slug_check_per_user.window":        "1m",
+		"identity.rate_limits.email_change_per_user.limit":       10,
+		"identity.rate_limits.email_change_per_user.window":      "15m",
 		"identity.rate_limits.recovery_request_per_email.limit":  3,
 		"identity.rate_limits.recovery_request_per_email.window": "1h",
 		"identity.rate_limits.recovery_per_ip.limit":             20,
@@ -777,6 +892,15 @@ func (c *Config) Validate() error {
 	if c.Ingest.MaxKeysPerProject < 0 {
 		errs = append(errs, errors.New("ingest.max_keys_per_project must be >= 0 (0 disables)"))
 	}
+	if l := c.Ingest.AuthFailuresPerIP; l.Limit < 0 || (l.Limit > 0 && l.Window <= 0) {
+		errs = append(errs, errors.New("ingest.auth_failures_per_ip: limit must be >= 0 (0 disables) and window > 0"))
+	}
+	if c.Ingest.MaxJSONObjects < 0 || c.Ingest.MaxConcurrentBodies < 0 {
+		errs = append(errs, errors.New("ingest.max_json_objects and ingest.max_concurrent_bodies must be >= 0 (0 disables)"))
+	}
+	if c.Ingest.RUM.EventsPerIPPerMinute < 0 || c.Ingest.RUM.KeyEventsPerMinute < 0 {
+		errs = append(errs, errors.New("ingest.rum.events_per_ip_per_minute and ingest.rum.key_events_per_minute must be >= 0 (0 disables)"))
+	}
 	if c.Access.MaxDirectMembersPerProject < 0 {
 		errs = append(errs, errors.New("access.max_direct_members_per_project must be >= 0 (0 disables)"))
 	}
@@ -784,6 +908,7 @@ func (c *Config) Validate() error {
 		errs = append(errs, errors.New("ingest.key_cache_size must be > 0"))
 	}
 	errs = append(errs, c.validateQuota()...)
+	errs = append(errs, c.validateSpike()...)
 	switch c.Sink.Mode {
 	case "direct":
 	case "kafka":
@@ -802,6 +927,9 @@ func (c *Config) Validate() error {
 	if c.Sink.RetryWindow < 0 {
 		errs = append(errs, errors.New("sink.retry_window must be >= 0"))
 	}
+	if c.Sink.SpoolMaxBytes < 0 {
+		errs = append(errs, errors.New("sink.spool_max_bytes must be >= 0 (0 turns the spool off)"))
+	}
 	if c.Sink.Ack == "flush" && c.Server.WriteTimeout > 0 && c.Sink.RetryWindow+c.Sink.FlushInterval >= c.Server.WriteTimeout {
 		errs = append(errs, errors.New("sink.retry_window + sink.flush_interval must be < server.write_timeout with sink.ack=flush, or a failed insert cannot be answered with 503"))
 	}
@@ -813,6 +941,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Jobs.MetricsInterval <= 0 {
 		errs = append(errs, errors.New("jobs.metrics_interval must be > 0"))
+	}
+	if c.Exports.MaxActivePerUser <= 0 || c.Exports.MaxActivePerProject <= 0 || c.Exports.MaxRowsToRead <= 0 || c.Exports.MaxBytesToRead <= 0 {
+		errs = append(errs, errors.New("exports.max_active_per_user, max_active_per_project, max_rows_to_read and max_bytes_to_read must be > 0"))
+	}
+	if c.Query.MaxRowsToRead <= 0 || c.Query.MaxBytesToRead <= 0 || c.Query.MaxConcurrentPerProject <= 0 {
+		errs = append(errs, errors.New("query.max_rows_to_read, max_bytes_to_read and max_concurrent_per_project must be > 0"))
 	}
 	errs = append(errs, c.validateIdentity()...)
 	errs = append(errs, c.validateAuthz()...)
@@ -845,6 +979,13 @@ func isLocalURL(raw string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// LocalUI reports whether identity.public_ui_url is on localhost: the
+// deployment runs on a developer's machine. Unlike NonProduction it cannot be
+// switched on for a box that serves a public address.
+func (c IdentityConfig) LocalUI() bool {
+	return isLocalURL(c.PublicUIURL)
+}
+
 // validateIdentity checks the identity section. The key encryption key is
 // required only when the identity role runs, but is checked whenever set.
 func (c *Config) validateIdentity() []error {
@@ -868,8 +1009,11 @@ func (c *Config) validateIdentity() []error {
 		if !devEmailCodeRE.MatchString(id.DevEmailCode) {
 			errs = append(errs, errors.New("identity.dev_email_code: want 6 digits"))
 		}
-		if !isLocalURL(id.PublicUIURL) && !id.NonProduction {
-			errs = append(errs, fmt.Errorf("identity.dev_email_code is DEV ONLY: it is only allowed when identity.public_ui_url is on localhost (not %q) or the deployment is declared non-production with APILENS_IDENTITY__NON_PRODUCTION=true", id.PublicUIURL))
+		// No flag overrides this: a shared server declared "non-production"
+		// is still reachable, and a fixed code there signs anyone in as
+		// anyone.
+		if !isLocalURL(id.PublicUIURL) {
+			errs = append(errs, fmt.Errorf("identity.dev_email_code is DEV ONLY: it is only allowed when identity.public_ui_url is on localhost or a loopback address (not %q)", id.PublicUIURL))
 		}
 	}
 	for _, o := range id.WebAuthn.Origins {
@@ -934,6 +1078,7 @@ func (r RateLimitsConfig) validate() []error {
 		{"invitation_lookup_per_ip", r.InvitationLookupPerIP},
 		{"passkey_login_per_ip", r.PasskeyLoginPerIP},
 		{"slug_check_per_user", r.SlugCheckPerUser},
+		{"email_change_per_user", r.EmailChangePerUser},
 		{"recovery_request_per_email", r.RecoveryRequestPerEmail},
 		{"recovery_per_ip", r.RecoveryPerIP},
 	}
@@ -1055,6 +1200,23 @@ func (c *Config) validateQuota() []error {
 	}
 	if q.Enabled() && !c.Valkey.Enabled() {
 		errs = append(errs, errors.New("ingest.quota needs valkey.addr: quota buckets are shared through Valkey"))
+	}
+	return errs
+}
+
+// validateSpike checks ingest.spike when it is enabled. Without Valkey it
+// is simply inactive, so a default install without Valkey stays valid.
+func (c *Config) validateSpike() []error {
+	s := c.Ingest.Spike
+	if !s.Enabled {
+		return nil
+	}
+	var errs []error
+	if math.IsNaN(s.Multiplier) || s.Multiplier < 1 {
+		errs = append(errs, errors.New("ingest.spike.multiplier must be >= 1"))
+	}
+	if s.FloorPerMinute < 1 {
+		errs = append(errs, errors.New("ingest.spike.floor_per_minute must be >= 1"))
 	}
 	return errs
 }

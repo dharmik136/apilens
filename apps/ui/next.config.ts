@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { securityHeaders } from "./src/lib/security-headers";
 
 // Self-host overrides for the public links in src/lib/links.ts, inlined into the client bundle.
 const linkEnv = Object.fromEntries(

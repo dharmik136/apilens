@@ -60,7 +60,7 @@ type SSOConnectionOutput struct {
 type PutSSOConnectionInput struct {
 	OrgSlugInput
 	Body struct {
-		Issuer       string   `json:"issuer" minLength:"1" maxLength:"2048" doc:"The identity provider's issuer URL, exactly as its discovery document states it: https (http only on a loopback host), no query or fragment."`
+		Issuer       string   `json:"issuer" minLength:"1" maxLength:"2048" doc:"The identity provider's issuer URL, exactly as its discovery document states it: https (http only on a loopback host, in local development), no query or fragment."`
 		ClientID     string   `json:"client_id" minLength:"1" maxLength:"255" doc:"The client registered with the identity provider."`
 		ClientSecret *string  `json:"client_secret,omitempty" minLength:"1" maxLength:"1024" writeOnly:"true" doc:"The client secret, stored encrypted and never returned. Required for a new connection; omit it (or send ********) to keep the stored one."`
 		Domains      []string `json:"domains" minItems:"1" maxItems:"50" doc:"Email domains whose users sign in through this connection: lower-case hostnames, not public email providers (domain_not_allowed). Duplicates are dropped."`
@@ -136,11 +136,11 @@ func (s *SSOConnections) Register(api huma.API) {
 		Summary:     "Create or replace the organization's SSO connection",
 		Description: "Saves the organization's OIDC connection. The client secret is stored encrypted; omit it (or send `********`) to keep the stored one, a new connection needs one (`invalid_request`). " + owners +
 			" Turning `enforce` on needs the caller to have signed in through this connection since it was created (`sso_untested`), and a domain another organization enforces SSO for answers `sso_domain_taken`. " +
-			"A public email domain answers `domain_not_allowed`. Audited as `sso.updated`.",
+			"A public email domain answers `domain_not_allowed`; a newly listed domain the organization has not verified by DNS (Organization settings) answers `domain_not_owned`. Audited as `sso.updated`.",
 		Tags:        []string{server.TagOrganizations},
 		Security:    security,
 		Middlewares: guard,
-	}, identity.CodeInvalidRequest, identity.CodeDomainNotAllowed, identity.CodeUnauthenticated, identity.CodeForbidden, identity.CodeNotFound,
+	}, identity.CodeInvalidRequest, identity.CodeDomainNotAllowed, identity.CodeDomainNotOwned, identity.CodeUnauthenticated, identity.CodeForbidden, identity.CodeNotFound,
 		identity.CodeSSOUntested, identity.CodeSSODomainTaken, identity.CodeAuthzUnavailable, identity.CodeInternal), s.put)
 
 	huma.Register(api, identity.Operation(api, huma.Operation{
@@ -175,6 +175,7 @@ func (s *SSOConnections) problem(ctx context.Context, op string, err error) erro
 	var notAllowed *orgs.DomainNotAllowedError
 	var taken *orgs.SSODomainTakenError
 	var unverified *orgs.DomainNotVerifiedError
+	var notOwned *orgs.DomainNotOwnedError
 	switch {
 	case errors.Is(err, orgs.ErrNotFound):
 		return identity.Err(identity.CodeNotFound)
@@ -190,6 +191,8 @@ func (s *SSOConnections) problem(ctx context.Context, op string, err error) erro
 		return identity.Err(identity.CodeDomainNotAllowed)
 	case errors.As(err, &unverified):
 		return identity.Err(identity.CodeDomainNotVerified)
+	case errors.As(err, &notOwned):
+		return identity.Err(identity.CodeDomainNotOwned)
 	case errors.Is(err, orgs.ErrInvalid), errors.Is(err, orgs.ErrSSOSecretRequired):
 		return identity.Err(identity.CodeInvalidRequest)
 	default:

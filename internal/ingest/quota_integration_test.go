@@ -108,6 +108,27 @@ func TestQuotaLowLimitsInValkey(t *testing.T) {
 		}
 	})
 
+	t.Run("a project's own limits replace the defaults", func(t *testing.T) {
+		q := NewValkeyQuota(client, config.QuotaConfig{RecordsPerMinute: 2})
+		project := uuid.New()
+		own := Charge{ProjectID: project, ProjectRecordsPerMinute: ptr64(5), Records: 1, Bytes: 1}
+		for i := range 5 {
+			if d, err := q.Admit(ctx, own); err != nil || !d.Allowed {
+				t.Fatalf("batch %d under the project's limit = %+v, %v", i+1, d, err)
+			}
+		}
+		if d, err := q.Admit(ctx, own); err != nil || d.Allowed || d.Reason != ReasonRecordsPerMinute {
+			t.Fatalf("over the project's limit = %+v, %v", d, err)
+		}
+		// 0: unlimited for this project, whatever the default.
+		free := Charge{ProjectID: uuid.New(), ProjectRecordsPerMinute: ptr64(0), Records: 1000, Bytes: 1}
+		for i := range 3 {
+			if d, err := q.Admit(ctx, free); err != nil || !d.Allowed {
+				t.Fatalf("unlimited project, batch %d = %+v, %v", i+1, d, err)
+			}
+		}
+	})
+
 	t.Run("a batch larger than the budget waits for a full refill", func(t *testing.T) {
 		q := NewValkeyQuota(client, config.QuotaConfig{RecordsPerMinute: 10})
 		project := uuid.New()
@@ -178,6 +199,32 @@ func TestQuotaLowLimitsInValkey(t *testing.T) {
 		}
 		if d, err := q.Admit(ctx, Charge{ProjectID: project, KeyID: uuid.New(), Records: 7, Bytes: 1}); err != nil || !d.Allowed {
 			t.Fatalf("rest of the project budget = %+v, %v", d, err)
+		}
+	})
+
+	t.Run("client IP limit of browser data, separate per IP, stored hashed", func(t *testing.T) {
+		q := NewValkeyQuota(client, config.QuotaConfig{})
+		ip, other := "198.51.100.77", "198.51.100.78"
+		c := Charge{ProjectID: uuid.New(), KeyID: uuid.New(), IP: ip, IPRecordsPerMinute: 3, Records: 3, Bytes: 1}
+		if d, err := q.Admit(ctx, c); err != nil || !d.Allowed {
+			t.Fatalf("first = %+v, %v", d, err)
+		}
+		// Another project, same client: the IP's bucket is shared.
+		d, err := q.Admit(ctx, Charge{ProjectID: uuid.New(), IP: ip, IPRecordsPerMinute: 3, Records: 1, Bytes: 1})
+		if err != nil || d.Allowed || d.Reason != ReasonIPRecordsPerMinute || d.RetryAfter <= 0 || d.RetryAfter > 20*time.Second+time.Millisecond {
+			t.Fatalf("over the client limit = %+v, %v", d, err)
+		}
+		if d, err := q.Admit(ctx, Charge{ProjectID: uuid.New(), IP: other, IPRecordsPerMinute: 3, Records: 3, Bytes: 1}); err != nil || !d.Allowed {
+			t.Fatalf("another IP = %+v, %v", d, err)
+		}
+		keys, err := client.Do(ctx, client.B().Keys().Pattern(quotaKeyPrefix+ReasonIPRecordsPerMinute+":*").Build()).AsStrSlice()
+		if err != nil || len(keys) < 2 {
+			t.Fatalf("ip buckets = %v, %v", keys, err)
+		}
+		for _, k := range keys {
+			if strings.Contains(k, ip) || strings.Contains(k, other) {
+				t.Fatalf("bucket key %q holds the IP in clear", k)
+			}
 		}
 	})
 }

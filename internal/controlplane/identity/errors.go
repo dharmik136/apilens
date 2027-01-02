@@ -81,6 +81,10 @@ const (
 	// CodeOAuthStateMismatch: the OAuth/OIDC callback state or PKCE verifier
 	// does not match the login attempt.
 	CodeOAuthStateMismatch ErrCode = "oauth_state_mismatch"
+	// CodeBrowserMismatch: a browser sign-in's handoff code was redeemed
+	// from another browser than the one that started the sign-in (login
+	// CSRF guard). The code is spent; start signing in again.
+	CodeBrowserMismatch ErrCode = "browser_mismatch"
 	// CodeOAuthEmailUnverified: the external provider did not assert a
 	// verified email, so it cannot be linked to an account.
 	CodeOAuthEmailUnverified ErrCode = "oauth_email_unverified"
@@ -127,10 +131,11 @@ const (
 	// CodeEmailTaken: another account uses the address. Only answered to a
 	// signed-in user changing their own email, never on sign-in or sign-up.
 	CodeEmailTaken ErrCode = "email_taken"
-	// CodeAccountExists: sign up (email start with intent signup) for an
-	// address that already has an account; no code is sent and the UI offers
-	// sign in with the address kept (decision D1). It reveals that the
-	// account exists, so it sits behind the same rate limits as email start.
+	// CodeAccountExists: sign up for an address that already has an account.
+	// Email start no longer answers it (#1278 L8: sign up for an existing
+	// address emails the same code as for a new one, and the code signs in),
+	// so it would reveal nothing new; it stays in the catalogue for clients
+	// that still handle it (decision D1's "sign in instead").
 	CodeAccountExists ErrCode = "account_exists"
 	// CodeAccountDeleting: the sign-in matched an account that was deleted
 	// and is waiting out its grace period. The problem carries
@@ -157,8 +162,8 @@ const (
 	// verified email is not at.
 	CodeDomainNotVerified ErrCode = "domain_not_verified"
 
-	// CodeDomainTaken: another organization already allows joining with
-	// this domain.
+	// CodeDomainTaken: another organization has already verified this
+	// domain.
 	CodeDomainTaken ErrCode = "domain_taken"
 	// CodeLastOwner: the change would leave the organization without an
 	// owner; make someone else an owner first.
@@ -180,6 +185,20 @@ const (
 	// CodeSSODomainTaken: another organization already enforces single
 	// sign-on for one of the domains.
 	CodeSSODomainTaken ErrCode = "sso_domain_taken"
+	// CodeSSOAccountNotLinked: single sign-on vouched for an address whose
+	// account already exists and is not a member of the connection's
+	// organization, so it cannot sign in that way. A browser callback
+	// redirects with ?error=sso_account_not_linked.
+	CodeSSOAccountNotLinked ErrCode = "sso_account_not_linked"
+	// CodeDomainNotOwned: an SSO connection lists a domain the organization
+	// has not verified with a DNS TXT record.
+	CodeDomainNotOwned ErrCode = "domain_not_owned"
+	// CodeDomainTXTNotFound: the domain has no TXT record with the
+	// organization's verification token (yet).
+	CodeDomainTXTNotFound ErrCode = "domain_txt_not_found"
+	// CodeDomainInUse: the domain is listed on the organization's SSO
+	// connection, so it cannot be removed.
+	CodeDomainInUse ErrCode = "domain_in_use"
 	// CodeAPIKeyGone: the project has no API key with that id. Only
 	// answered to members of the project's organization.
 	CodeAPIKeyGone ErrCode = "api_key_gone"
@@ -249,6 +268,7 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodePasskeyAccountMismatch: {http.StatusConflict, "Passkey for another account", "This passkey belongs to a different account than the one entered. Confirm to sign in to it."},
 	CodePasskeyGone:            {http.StatusGone, "Passkey removed", "The passkey was removed or is not on this account."},
 	CodeOAuthStateMismatch:     {http.StatusBadRequest, "Sign-in state mismatch", "The sign-in attempt could not be matched. Start again."},
+	CodeBrowserMismatch:        {http.StatusForbidden, "Different browser", "Finish signing in in the browser where you started."},
 	CodeOAuthEmailUnverified:   {http.StatusForbidden, "Email not verified", "The provider did not confirm a verified email address."},
 	CodeInviteExpired:          {http.StatusGone, "Invitation expired", "The invitation has expired or was revoked."},
 	CodeInviteEmailMismatch:    {http.StatusForbidden, "Invitation email mismatch", "The invitation was sent to a different email address."},
@@ -272,7 +292,7 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodeSlugImmutable:          {http.StatusConflict, "Slug cannot be changed", "This slug cannot be changed."},
 	CodeDomainNotAllowed:       {http.StatusBadRequest, "Domain not allowed", "Public email domains cannot be claimed by an organization."},
 	CodeDomainNotVerified:      {http.StatusUnprocessableEntity, "Domain not verified", "You can only allow joining with a domain your own verified email is at."},
-	CodeDomainTaken:            {http.StatusConflict, "Domain taken", "Another organization already allows joining with this domain."},
+	CodeDomainTaken:            {http.StatusConflict, "Domain taken", "Another organization has already verified this domain."},
 	CodeLastOwner:              {http.StatusConflict, "Last owner", "An organization must keep at least one owner."},
 	CodeMemberGone:             {http.StatusGone, "Member gone", "The user is not a member of this organization."},
 	CodeAPIKeyGone:             {http.StatusGone, "API key gone", "The project has no such API key."},
@@ -286,6 +306,10 @@ var catalogue = map[ErrCode]catalogueEntry{
 	CodeSSONotConfigured:       {http.StatusConflict, "Single sign-on not configured", "This organization has no single sign-on connection."},
 	CodeSSOUntested:            {http.StatusConflict, "Single sign-on untested", "Sign in through single sign-on at least once before enforcing it."},
 	CodeSSODomainTaken:         {http.StatusConflict, "Domain enforced elsewhere", "Another organization already enforces single sign-on for this domain."},
+	CodeSSOAccountNotLinked:    {http.StatusForbidden, "Account not linked", "The account with this email is not a member of this organization, so single sign-on cannot open it. Sign in another way, then ask an owner to invite you."},
+	CodeDomainNotOwned:         {http.StatusUnprocessableEntity, "Domain not verified", "Verify the domain with a DNS TXT record in Organization settings before using it for single sign-on."},
+	CodeDomainTXTNotFound:      {http.StatusUnprocessableEntity, "Verification record missing", "The domain has no TXT record with this organization's verification value yet. DNS changes can take a while to show up."},
+	CodeDomainInUse:            {http.StatusConflict, "Domain used by single sign-on", "Remove the domain from the single sign-on connection first."},
 	CodeForbidden:              {http.StatusForbidden, "Forbidden", "You do not have permission to perform this action."},
 	CodeNotFound:               {http.StatusNotFound, "Not found", "The resource does not exist or you do not have access to it."},
 	CodeAuthzUnavailable:       {http.StatusServiceUnavailable, "Authorization unavailable", "Permissions could not be checked. Try again shortly."},

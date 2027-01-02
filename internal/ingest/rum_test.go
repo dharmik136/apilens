@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -151,6 +152,7 @@ func TestRumHappyPath(t *testing.T) {
 	resource.TraceID, resource.SpanID = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
 	failure.Type, failure.EventID, failure.ErrorType, failure.Message = "error", "e4", "TypeError", "x is undefined"
 	failure.Stack, failure.Attributes = "TypeError: x is undefined\n    at cart.js:1:2", map[string]string{"component": "cart", "n": "3"}
+	failure.AttrNumber = map[string]float64{"n": 3}
 	for i, want := range []pipeline.RumEventRow{view, vital, resource, failure} {
 		got := sink.rum[i]
 		if got.Timestamp.Equal(want.Timestamp) {
@@ -505,6 +507,25 @@ func TestRumErrorsAreRedacted(t *testing.T) {
 	}
 }
 
+// A browser error's numeric attributes are numbers in attr_number too, and
+// an attribute the policy masks loses its number.
+func TestRumErrorNumericAttributes(t *testing.T) {
+	sink := &fakeSink{}
+	e, h := newRumEdge(t, rumVerifier{}, sink)
+	e.WithPrivacy(fakePolicies{byApp: map[uuid.UUID]privacy.Policy{testApp: {BodyFields: []string{"^pin$"}}}})
+	ev := rumEventJSON("error", "e1", `"error_type":"Error","message":"boom","attributes":{"cart.items":3,"cart.total":19.5,"pin":1234,"plan":"2"}`)
+	if rec := postRum(t, h, rumTestKey, rumBatch(ev), nil); rec.Code != http.StatusOK || len(sink.rum) != 1 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	row := sink.rum[0]
+	if want := map[string]float64{"cart.items": 3, "cart.total": 19.5}; !reflect.DeepEqual(row.AttrNumber, want) {
+		t.Errorf("attr_number = %v, want %v", row.AttrNumber, want)
+	}
+	if row.Attributes["cart.total"] != "19.5" || row.Attributes["pin"] != privacy.Redacted || row.Attributes["plan"] != "2" {
+		t.Errorf("attributes = %v", row.Attributes)
+	}
+}
+
 // An attribute is redacted before it is cut to length: an email that
 // straddles the cut must not leave its first half behind.
 func TestRumErrorAttributeRedactedBeforeCut(t *testing.T) {
@@ -595,5 +616,53 @@ func TestRumSampleRateIsBounded(t *testing.T) {
 		if got := sink.rum[0].SamplingWeight; math.Abs(got-c.want) > 1e-9 {
 			t.Errorf("sample_rate %s: weight = %v, want %v", c.rate, got, c.want)
 		}
+	}
+}
+
+// Browser data is charged to the client IP (ingest.rum.events_per_ip_per_minute)
+// and, for a key without a rate limit of its own, to the default browser key
+// limit (ingest.rum.key_events_per_minute); a key's own limit wins.
+func TestRumClientAndDefaultKeyLimits(t *testing.T) {
+	newEdge := func(v Verifier) (*fakeQuota, *fakeSink, http.Handler) {
+		cfg := config.IngestConfig{MaxBodyBytes: 1 << 20, MaxRecordsPerRequest: 1000,
+			RUM: config.RUMLimitsConfig{EventsPerIPPerMinute: 600, KeyEventsPerMinute: 6000}}
+		q, sink := &fakeQuota{decision: QuotaDecision{Allowed: true}}, &fakeSink{}
+		e := New(v, fakeApps{}, sink, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil).WithQuota(q)
+		e.now = func() time.Time { return fixedNow }
+		mux := http.NewServeMux()
+		e.Register(mux)
+		return q, sink, mux
+	}
+	q, _, h := newEdge(rumVerifier{})
+	if rec := postRum(t, h, rumTestKey, rumBatch(rumViewEvent, rumVitalEvent), nil); rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := postReplay(t, h, rumTestKey, replayBody(replayHeader(t, nil), gzipBytes(t, []byte(replayEvents))), nil); rec.Code != http.StatusOK {
+		t.Fatalf("replay status %d: %s", rec.Code, rec.Body.String())
+	}
+	for i, c := range q.charges {
+		if c.KeyRecordsPerMinute != 6000 || c.IPRecordsPerMinute != 600 || c.IP != "203.0.113.9" {
+			t.Fatalf("charge %d = %+v, want the default key limit and the client IP", i, c)
+		}
+	}
+	if len(q.charges) != 2 {
+		t.Fatalf("charges = %+v", q.charges)
+	}
+
+	q, _, h = newEdge(rumVerifier{limit: 120})
+	postRum(t, h, rumTestKey, rumBatch(rumViewEvent), nil)
+	if len(q.charges) != 1 || q.charges[0].KeyRecordsPerMinute != 120 {
+		t.Fatalf("a key's own limit must win: %+v", q.charges)
+	}
+
+	q, sink, h := newEdge(rumVerifier{})
+	q.decision = QuotaDecision{Reason: ReasonIPRecordsPerMinute, RetryAfter: 1500 * time.Millisecond}
+	rec := postRum(t, h, rumTestKey, rumBatch(rumViewEvent), nil)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "2" ||
+		!strings.Contains(rec.Body.String(), "Too many events from this address (ip_records_per_minute)") || len(sink.rum) != 0 {
+		t.Fatalf("over the client limit: %d %q %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
+	}
+	if rec.Header().Get("Access-Control-Allow-Origin") != rumTestOrigin {
+		t.Error("the page must be able to read the 429")
 	}
 }
