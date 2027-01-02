@@ -53,6 +53,10 @@ type EmailVerifyDeps struct {
 	Sessions SessionCreator
 	PreAuth  PreAuthStore
 	Audit    AuditRecorder
+	// SSO refuses a code or link of an address whose organization enforces
+	// single sign-on (sso_required), also one emailed before enforcement was
+	// turned on. Nil checks nothing.
+	SSO *SSOEnforcement
 }
 
 // EmailVerifyBody is the request body of POST /api/v1/auth/email/verify.
@@ -119,9 +123,10 @@ func (e *EmailVerify) Register(api huma.API) {
 			"a wrong guess counted against a live code also carries `attempts_left`, kept on the server so a page refresh does not reset it; " +
 			"a code whose email was already used (by its link or code) or superseded by a resend answers `code_used` and counts no attempt; " +
 			"the fifth wrong code locks the email (`too_many_attempts`) until a new one is requested. " +
+			"An address whose organization enforces single sign-on (also when it started enforcing after the email was sent) answers 403 `sso_required` with `start_url`. " +
 			"Rate-limited per email address (429 `rate_limited` with Retry-After).",
 		Tags: []string{server.TagAuth},
-	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeUsed, CodeCodeExpired, CodeTooManyAttempts, CodeRateLimited, CodeInternal), e.verify)
+	}, CodeInvalidRequest, CodeInvalidCode, CodeCodeUsed, CodeCodeExpired, CodeTooManyAttempts, CodeSSORequired, CodeRateLimited, CodeInternal), e.verify)
 	e.registerLink(api)
 }
 
@@ -130,41 +135,50 @@ func (e *EmailVerify) verify(ctx context.Context, in *EmailVerifyInput) (*SignIn
 	if !ok {
 		return nil, Err(CodeInvalidRequest)
 	}
+	row, err := e.checkCode(ctx, addr, in.Body.Code)
+	if err != nil {
+		return nil, err
+	}
+	return e.signIn(ctx, addr, row, in.Body.Remember, "email verify")
+}
 
+// checkCode consumes the sign-in code emailed to addr (normalized) and returns
+// its email row, or the problem to answer.
+func (e *EmailVerify) checkCode(ctx context.Context, addr, code string) (db.AuthEmailToken, error) {
 	res, err := e.limiter.Allow(ctx, "code_verify:email", addr, e.perEmail)
 	if err != nil {
 		e.logger.ErrorContext(ctx, "email verify: rate limiter unavailable; refusing", "error", err)
-		return nil, huma.Error503ServiceUnavailable("rate limiter unavailable, retry later")
+		return db.AuthEmailToken{}, huma.Error503ServiceUnavailable("rate limiter unavailable, retry later")
 	}
 	if !res.Allowed {
-		return nil, ErrRetryAfter(CodeRateLimited, res.RetryAfter)
+		return db.AuthEmailToken{}, ErrRetryAfter(CodeRateLimited, res.RetryAfter)
 	}
 
-	row, err := e.deps.Codes.VerifyCode(ctx, addr, in.Body.Code)
+	row, err := e.deps.Codes.VerifyCode(ctx, addr, code)
 	switch {
 	case err == nil:
 	case errors.Is(err, emailauth.ErrCodeUsed):
-		return nil, e.fail(ctx, addr, CodeCodeUsed)
+		return db.AuthEmailToken{}, e.fail(ctx, addr, CodeCodeUsed)
 	case errors.Is(err, emailauth.ErrInvalidCode):
 		p := e.fail(ctx, addr, CodeInvalidCode)
 		if left, ok := emailauth.AttemptsLeft(err); ok {
 			p.AttemptsLeft = left
 		}
-		return nil, p
+		return db.AuthEmailToken{}, p
 	case errors.Is(err, emailauth.ErrCodeExpired):
-		return nil, e.fail(ctx, addr, CodeCodeExpired)
+		return db.AuthEmailToken{}, e.fail(ctx, addr, CodeCodeExpired)
 	case errors.Is(err, emailauth.ErrTooManyAttempts):
-		return nil, e.fail(ctx, addr, CodeTooManyAttempts)
+		return db.AuthEmailToken{}, e.fail(ctx, addr, CodeTooManyAttempts)
 	default:
 		e.logger.ErrorContext(ctx, "email verify: verify code", "error", err)
-		return nil, Err(CodeInternal)
+		return db.AuthEmailToken{}, Err(CodeInternal)
 	}
 	// Only sign-in and sign-up emails sign in; a code sent to verify or
 	// change an address does not.
 	if !signInIntent(row) {
-		return nil, e.fail(ctx, addr, CodeInvalidCode)
+		return db.AuthEmailToken{}, e.fail(ctx, addr, CodeInvalidCode)
 	}
-	return e.signIn(ctx, addr, row, in.Body.Remember, "email verify")
+	return row, nil
 }
 
 // signInIntent reports whether the email row may sign in: only sign-in and
@@ -178,15 +192,30 @@ func signInIntent(row db.AuthEmailToken) bool {
 // finds or creates the user of addr and answers the session bundle or
 // 2fa_required. op prefixes log messages.
 func (e *EmailVerify) signIn(ctx context.Context, addr string, row db.AuthEmailToken, remember bool, op string) (*SignInOutput, error) {
-	var next string
-	if row.NextPath != nil {
-		next = *row.NextPath
+	startURL, required, err := e.deps.SSO.Required(ctx, addr)
+	if err != nil {
+		e.logger.ErrorContext(ctx, op+": sso enforcement", "error", err)
+		return nil, Err(CodeInternal)
 	}
-
+	if required {
+		p := e.fail(ctx, addr, CodeSSORequired)
+		p.StartURL = startURL
+		return nil, p
+	}
 	user, created, err := e.deps.Users.FindOrCreateVerified(ctx, addr)
 	if err != nil {
 		e.logger.ErrorContext(ctx, op+": find or create user", "error", err)
 		return nil, Err(CodeInternal)
+	}
+	return e.finish(ctx, user, created, row, remember, "email", op)
+}
+
+// finish signs user in after their address was proven, by the code of row or
+// by an invitation link. method is what the audit trail records.
+func (e *EmailVerify) finish(ctx context.Context, user db.User, created bool, row db.AuthEmailToken, remember bool, method, op string) (*SignInOutput, error) {
+	var next string
+	if row.NextPath != nil {
+		next = *row.NextPath
 	}
 	// A new user starts onboarding unless the sign-in asked to go elsewhere.
 	if created && next == "" {
@@ -234,7 +263,7 @@ func (e *EmailVerify) signIn(ctx context.Context, addr string, row db.AuthEmailT
 		User:  &user.ID,
 		Actor: &user.ID,
 		Kind:  audit.LoginSucceeded,
-		Meta:  map[string]any{"method": "email", "session_id": t.Session.ID.String(), "remember": remember},
+		Meta:  map[string]any{"method": method, "session_id": t.Session.ID.String(), "remember": remember},
 	}); err != nil {
 		e.logger.ErrorContext(ctx, op+": audit", "error", err, "user_id", user.ID)
 	}

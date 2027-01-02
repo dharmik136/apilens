@@ -152,6 +152,12 @@ const (
 	MuteDeleted              Kind = "mute.deleted"
 	// OrgRestored: an owner brought back an organization they deleted.
 	OrgRestored Kind = "org.restored"
+	// InboundFiltersUpdated: a project's inbound filters were saved.
+	InboundFiltersUpdated Kind = "inbound_filters.updated"
+	// OrgDomainVerified: an organization proved control of an email domain
+	// with a DNS TXT record; meta released_from lists the organizations
+	// that had only claimed it and lost it.
+	OrgDomainVerified Kind = "org.domain_verified"
 )
 
 var kinds = []Kind{
@@ -174,6 +180,8 @@ var kinds = []Kind{
 	ProjectPurged,
 	DetectorSettingsUpdated, DetectorExclusionCreated, DetectorExclusionDeleted, MuteCreated, MuteDeleted,
 	OrgRestored,
+	InboundFiltersUpdated,
+	OrgDomainVerified,
 }
 
 // Kinds returns every known event kind, in catalogue order.

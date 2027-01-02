@@ -369,6 +369,17 @@ type HealthCheck struct {
 	UpdatedAt      time.Time
 }
 
+type InboundFilter struct {
+	ProjectID    uuid.UUID
+	HealthChecks bool
+	Bots         bool
+	Localhost    bool
+	Paths        []string
+	Ips          []string
+	UpdatedAt    time.Time
+	UpdatedBy    *uuid.UUID
+}
+
 type Incident struct {
 	ID                 uuid.UUID
 	ProjectID          uuid.UUID
@@ -630,6 +641,14 @@ type OauthToken struct {
 	RevokedAt        *time.Time
 }
 
+type OrgDomainVerification struct {
+	OrgID      uuid.UUID
+	Domain     string
+	Token      string
+	CreatedAt  time.Time
+	VerifiedAt *time.Time
+}
+
 type OrgSsoConnection struct {
 	OrgID           uuid.UUID
 	Issuer          string
@@ -700,21 +719,23 @@ type PrivacyPolicy struct {
 }
 
 type Project struct {
-	ID              uuid.UUID
-	OrgID           uuid.UUID
-	Slug            string
-	Name            string
-	CreatedAt       time.Time
-	DeletedAt       *time.Time
-	DefaultAccess   string
-	Description     string
-	UpdatedAt       time.Time
-	CreatedBy       *uuid.UUID
-	RepositoryUrl   *string
-	PausedAt        *time.Time
-	PausedBy        *uuid.UUID
-	PurgeAfter      *time.Time
-	ReleaseOrdering string
+	ID                    uuid.UUID
+	OrgID                 uuid.UUID
+	Slug                  string
+	Name                  string
+	CreatedAt             time.Time
+	DeletedAt             *time.Time
+	DefaultAccess         string
+	Description           string
+	UpdatedAt             time.Time
+	CreatedBy             *uuid.UUID
+	RepositoryUrl         *string
+	PausedAt              *time.Time
+	PausedBy              *uuid.UUID
+	PurgeAfter            *time.Time
+	ReleaseOrdering       string
+	QuotaRecordsPerMinute *int32
+	QuotaBytesPerDay      *int64
 }
 
 type ProjectMember struct {

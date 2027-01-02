@@ -85,8 +85,7 @@ async function signIn(page: Page, next = PAGE) {
 const totals = (page: Page) => page.locator(".tr-totals__line");
 const plot = (page: Page) => page.getByRole("group", { name: /^Requests over time: / });
 const endpointsTable = (page: Page) => page.getByRole("table", { name: "Endpoints" });
-/** The endpoints with traffic; routes declared without any have a group of their own. */
-const endpointRows = (page: Page) => endpointsTable(page).locator("tbody").first().locator("tr");
+const endpointRows = (page: Page) => endpointsTable(page).locator("tbody tr");
 const timeRange = (page: Page) => page.getByRole("region", { name: "Filters" }).getByRole("button", { name: /^Time range: / });
 /** The title row's App or Environment select. */
 const scopeSelect = (page: Page, field: "App" | "Environment") => page.getByRole("group", { name: "Scope" }).getByRole("button", { name: new RegExp(`^${field}: `) });
@@ -452,27 +451,18 @@ test("sorts before paging and starts again at page 1 (#1001)", async ({ page }) 
   await expect(endpointsTable(page).locator("tbody .tr-ep code").first()).toHaveText("/items/29");
 });
 
-test("collapses routes declared without traffic into one group under the table (#1003)", async ({ page }) => {
+test("lists routes declared without traffic as ordinary rows with zero counts (#1003)", async ({ page }) => {
   const declared = (method: string, path: string) => ({ method, path, requests: 0, client_errors: 0, server_errors: 0, error_rate: 0, p50_ms: 0, p95_ms: 0, apdex: null, discovered_only: true });
   await seed({ "": { summary: SUMMARY, points: POINTS, endpoints: [...ENDPOINTS, declared("GET", "/health"), declared("DELETE", "/orders/{id}")] } });
   await signIn(page);
-  // Only the endpoints with traffic are rows: no "0 / 0 ms / n/a" row reads like a fast endpoint.
-  await expect(endpointRows(page)).toHaveCount(2);
-  const health = endpointsTable(page).getByRole("link", { name: "/health" });
-  await expect(health).toHaveCount(0);
+  await expect(endpointRows(page)).toHaveCount(4);
+  const health = endpointRows(page).filter({ hasText: "/health" });
+  await expect(health.locator('[data-col="requests"]')).toHaveText("0");
+  await expect(page.getByText("Declared routes without traffic")).toHaveCount(0);
+  // The drill-down keeps the page's scope (D4 of #963).
+  await expect(health.getByRole("link", { name: "/health" })).toHaveAttribute("href", "/project/shop/explore?range=24h&method=GET&path=%2Fhealth");
 
   await drawn(page);
-  const toggle = endpointsTable(page).getByRole("button", { name: "Declared routes without traffic 2 Your apps declared these, but none was called in the last 24 hours." });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  const rows = endpointsTable(page).getByRole("rowgroup", { name: "2 declared routes without traffic" }).getByRole("row");
-  await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0).getByRole("cell")).toHaveText(["GET", "/health", "No requests"]);
-  await expect(rows.nth(1).getByRole("cell")).toHaveText(["DELETE", "/orders/{id}", "No requests"]);
-  // The drill-down keeps the page's scope (D4 of #963).
-  await expect(health).toHaveAttribute("href", "/project/shop/explore?range=24h&method=GET&path=%2Fhealth");
-
   const a11y = await new AxeBuilder({ page }).include(".tr-sec--table").analyze();
   expect(a11y.violations).toEqual([]);
 });
@@ -483,7 +473,7 @@ test("finds an endpoint by path in the filter bar, keeping the scope and sort (#
   await seed({ "": { summary: SUMMARY, points: POINTS, endpoints: many } });
   await signIn(page, `${PAGE}?range=6h&sort=p95&dir=asc`);
   const paths = () => endpointRows(page).locator(".tr-ep code");
-  await expect(paths()).toHaveText(["/users", "/orders/{id}", "/charge"]);
+  await expect(paths()).toHaveText(["/orders/export", "/users", "/orders/{id}", "/charge"]);
 
   await drawn(page);
   await page.getByRole("combobox", { name: "Filter traffic" }).click();
@@ -505,7 +495,7 @@ test("finds an endpoint by path in the filter bar, keeping the scope and sort (#
   // Removing the filter keeps the rest.
   await page.getByRole("list", { name: "Active filters" }).getByRole("button", { name: "Remove filter: Endpoint is /orders/{id}" }).click();
   await page.waitForURL(at(null));
-  await expect(paths()).toHaveText(["/users", "/orders/{id}", "/charge"]);
+  await expect(paths()).toHaveText(["/orders/export", "/users", "/orders/{id}", "/charge"]);
 
   const a11y = await new AxeBuilder({ page }).include(".tr-sec--table").analyze();
   expect(a11y.violations).toEqual([]);

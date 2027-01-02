@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -22,12 +23,23 @@ const AppTrafficPath = server.APIPrefix + "/traffic/apps"
 // AppHeartbeatStore is the control-plane read the Apps overview takes the reporting state from;
 // *db.Queries satisfies it. Without it the apps answer without reporting.
 type AppHeartbeatStore interface {
-	ListProjectAppHeartbeats(ctx context.Context, projectID uuid.UUID) ([]db.ListProjectAppHeartbeatsRow, error)
+	ListProjectAppHeartbeats(ctx context.Context, arg db.ListProjectAppHeartbeatsParams) ([]db.ListProjectAppHeartbeatsRow, error)
 }
 
 // sdkVersionWindow is how far back from an app's last heartbeat the overview lists SDK versions:
 // versions no instance ran in the day before it are history.
 const sdkVersionWindow = 24 * time.Hour
+
+// environmentWindow is how long after its last heartbeat an environment is still listed: an
+// environment used once (a laptop's "development") drops out instead of reading "not reporting"
+// forever. An app's newest environment always stays, so a stopped app still says where it ran.
+const environmentWindow = 7 * 24 * time.Hour
+
+// recentEnvironment reports whether an environment last seen at seen is still listed, the app's
+// newest heartbeat being newest.
+func recentEnvironment(now, seen, newest time.Time) bool {
+	return !seen.Before(now.Add(-environmentWindow)) || !seen.Before(newest)
+}
 
 type appTrafficInput struct {
 	RangeInput
@@ -59,13 +71,34 @@ type AppEnvironmentReporting struct {
 	LastSeenAt  time.Time `json:"last_seen_at" doc:"Time of the last heartbeat in the environment."`
 }
 
+// AppRunningRelease is a release an app's live instances run in one environment.
+type AppRunningRelease struct {
+	Environment   string `json:"environment" doc:"Environment name the heartbeats reported."`
+	Release       string `json:"release" doc:"The release (app version) the instances sent; empty when they sent none."`
+	LiveInstances int    `json:"live_instances" doc:"Instances running this release that sent a heartbeat in the last 2 minutes."`
+}
+
+// AppIngestToday is how much of an app's data did not arrive today (UTC): records the ingest
+// edge refused and records its SDKs dropped before sending.
+type AppIngestToday struct {
+	Accepted   int64  `json:"accepted" doc:"Records stored today."`
+	Rejected   int64  `json:"rejected" doc:"Records refused today for any reason, inbound filters (filtered) and retried batches included; see rejected_by_reason."`
+	Filtered   int64  `json:"filtered" doc:"The part of rejected the project's inbound filters dropped on purpose (health checks, bots, ...): not a problem to fix."`
+	// RejectedByReason splits rejected; empty when the counter store keeps no reasons.
+	RejectedByReason []RejectedRecords `json:"rejected_by_reason" doc:"rejected split by reason (records_per_minute, bytes_per_day, key_records_per_minute, invalid, storage_unavailable, filtered_*, an app or environment refusal code), most records first. A batch the SDK retries counts once per attempt."`
+	SDKDropped int64  `json:"sdk_dropped" doc:"Records the app's SDKs dropped today before sending, every signal and reason."`
+	DropReason string `json:"drop_reason" doc:"The reason behind most of sdk_dropped, as the SDKs name it (queue_full, retries_exhausted, ...); empty without drops."`
+}
+
 // AppReporting is whether an app's SDKs are reporting, as get-app-status says it, without the
 // instances.
 type AppReporting struct {
-	Status       string                    `json:"status" enum:"reporting,stale,silent,never" doc:"reporting when any instance sent a heartbeat in the last 2 minutes, stale in the last hour, silent when the last one is older, never when none arrived."`
-	LastSeenAt   *time.Time                `json:"last_seen_at" required:"true" nullable:"true" doc:"Time of the last heartbeat; null when none arrived."`
-	Environments []AppEnvironmentReporting `json:"environments" doc:"Reporting state per environment, by name."`
-	SDKs         []AppSDK                  `json:"sdks" doc:"SDKs the app's instances ran in the day before its last heartbeat, by name; outdated_instances counts those instances."`
+	Status        string                    `json:"status" enum:"reporting,stale,silent,never" doc:"reporting when any instance sent a heartbeat in the last 2 minutes, stale in the last hour, silent when the last one is older, never when none arrived."`
+	LastSeenAt    *time.Time                `json:"last_seen_at" required:"true" nullable:"true" doc:"Time of the last heartbeat; null when none arrived."`
+	Environments  []AppEnvironmentReporting `json:"environments" doc:"Reporting state per environment, by name; an environment silent for over 7 days is left out unless it is the app's newest."`
+	SDKs          []AppSDK                  `json:"sdks" doc:"SDKs the app's instances ran in the day before its last heartbeat, by name; outdated_instances counts the live instances that run an outdated version."`
+	LiveInstances int                       `json:"live_instances" doc:"Running instances that sent a heartbeat in the last 2 minutes."`
+	Releases      []AppRunningRelease       `json:"releases" doc:"Releases the live instances run, per environment, by environment then release; empty when no instance is live."`
 }
 
 // AppTraffic is one app of the Apps overview.
@@ -86,6 +119,7 @@ type AppTraffic struct {
 	Points               []AppTrafficPoint `json:"points" doc:"Requests and errors per bucket of the range (bucket_seconds wide), oldest first, zero-filled."`
 	Reporting            *AppReporting     `json:"reporting,omitempty" doc:"Whether the app's SDKs are reporting; left out when heartbeats cannot be read."`
 	OpenIncidentSeverity *string           `json:"open_incident_severity" required:"true" nullable:"true" enum:"critical,high,medium,low" doc:"The worst Severity of the app's open or acknowledged Incidents (in env when given, else in every environment); null without one, or when Incidents cannot be read."`
+	IngestToday          *AppIngestToday   `json:"ingest_today,omitempty" doc:"Today's (UTC) refused and SDK-dropped records of the app, every environment; left out when the counter store is not configured."`
 }
 
 type appTrafficOutput struct {
@@ -141,7 +175,7 @@ func (s *Service) appTraffic(ctx context.Context, in *appTrafficInput) (*appTraf
 	tenant, targs := tenantFilter(p.ProjectID, in.Env)
 	where, args := rules.withoutExcluded(tenant, targs)
 
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
 	cur, err := s.appTotals(qctx, rules, tenant, targs, where, args, w)
 	if err != nil {
@@ -162,7 +196,7 @@ func (s *Service) appTraffic(ctx context.Context, in *appTrafficInput) (*appTraf
 	}
 	var reporting map[uuid.UUID]*AppReporting
 	if store, ok := s.catalog.(AppHeartbeatStore); ok {
-		rows, err := store.ListProjectAppHeartbeats(ctx, p.ProjectID)
+		rows, err := store.ListProjectAppHeartbeats(ctx, db.ListProjectAppHeartbeatsParams{ProjectID: p.ProjectID, LiveAfter: now.Add(-ReportingWindow)})
 		if err != nil {
 			return nil, internalError("app heartbeats", err)
 		}
@@ -204,10 +238,72 @@ func (s *Service) appTraffic(ctx context.Context, in *appTrafficInput) (*appTraf
 		if reporting != nil {
 			row.Reporting = reporting[a.ID]
 			if row.Reporting == nil {
-				row.Reporting = &AppReporting{Status: StatusNever, Environments: []AppEnvironmentReporting{}, SDKs: []AppSDK{}}
+				row.Reporting = &AppReporting{Status: StatusNever, Environments: []AppEnvironmentReporting{}, SDKs: []AppSDK{}, Releases: []AppRunningRelease{}}
 			}
 		}
+		if s.ingestStats != nil {
+			today, err := s.appIngestToday(ctx, a.ID, now)
+			if err != nil {
+				return nil, err
+			}
+			row.IngestToday = today
+		}
 		b.Apps = append(b.Apps, row)
+	}
+	return out, nil
+}
+
+// appIngestToday reads an app's ingest counters and SDK drops of the current UTC day.
+func (s *Service) appIngestToday(ctx context.Context, app uuid.UUID, now time.Time) (*AppIngestToday, error) {
+	days := []time.Time{now.UTC().Truncate(24 * time.Hour)}
+	counts, err := s.ingestStats.Days(ctx, app, days)
+	if err != nil {
+		return nil, internalError("ingest stats", err)
+	}
+	out := &AppIngestToday{RejectedByReason: []RejectedRecords{}}
+	if len(counts) == 1 {
+		out.Accepted, out.Rejected = counts[0].Accepted, counts[0].Rejected
+	}
+	if u, ok := s.ingestStats.(UsageReader); ok && out.Rejected > 0 {
+		usage, err := u.AppUsage(ctx, app, days)
+		if err != nil {
+			return nil, internalError("ingest usage", err)
+		}
+		byReason := map[string]int64{}
+		for _, d := range usage {
+			for reason, n := range d.RejectedBy {
+				byReason[reason] += n
+			}
+		}
+		for reason, n := range byReason {
+			if strings.HasPrefix(reason, "filtered_") {
+				out.Filtered += n
+			}
+			out.RejectedByReason = append(out.RejectedByReason, RejectedRecords{Reason: reason, Records: n})
+		}
+		slices.SortFunc(out.RejectedByReason, func(a, b RejectedRecords) int {
+			return cmp.Or(cmp.Compare(b.Records, a.Records), cmp.Compare(a.Reason, b.Reason))
+		})
+	}
+	r, ok := s.ingestStats.(SDKDropReader)
+	if !ok {
+		return out, nil
+	}
+	drops, err := r.SDKDrops(ctx, app, days)
+	if err != nil {
+		return nil, internalError("SDK drops", err)
+	}
+	byReason := map[string]int64{}
+	for _, day := range drops {
+		for _, d := range day {
+			out.SDKDropped += d.Records
+			byReason[d.Reason] += d.Records
+		}
+	}
+	for reason, n := range byReason {
+		if top := byReason[out.DropReason]; n > top || (n == top && reason < out.DropReason) {
+			out.DropReason = reason
+		}
 	}
 	return out, nil
 }
@@ -326,8 +422,9 @@ func appReportings(rows []db.ListProjectAppHeartbeatsRow, now time.Time) map[uui
 	}
 	out := make(map[uuid.UUID]*AppReporting, len(byApp))
 	for app, rs := range byApp {
-		rep := &AppReporting{Status: StatusNever, Environments: []AppEnvironmentReporting{}, SDKs: []AppSDK{}}
+		rep := &AppReporting{Status: StatusNever, Environments: []AppEnvironmentReporting{}, SDKs: []AppSDK{}, Releases: []AppRunningRelease{}}
 		envs := map[string]time.Time{}
+		releases := map[[2]string]int{}
 		var last time.Time
 		for _, r := range rs {
 			seen := r.LastSeenAt.UTC()
@@ -337,12 +434,25 @@ func appReportings(rows []db.ListProjectAppHeartbeatsRow, now time.Time) map[uui
 			if seen.After(last) {
 				last = seen
 			}
+			if r.LiveInstances > 0 {
+				rep.LiveInstances += int(r.LiveInstances)
+				releases[[2]string{r.Environment, r.Release}] += int(r.LiveInstances)
+			}
 		}
+		for k, n := range releases {
+			rep.Releases = append(rep.Releases, AppRunningRelease{Environment: k[0], Release: k[1], LiveInstances: n})
+		}
+		slices.SortFunc(rep.Releases, func(a, b AppRunningRelease) int {
+			return cmp.Or(cmp.Compare(a.Environment, b.Environment), cmp.Compare(a.Release, b.Release))
+		})
 		if !last.IsZero() {
 			rep.LastSeenAt = &last
 			rep.Status = reportingState(now, last)
 		}
 		for env, seen := range envs {
+			if !recentEnvironment(now, seen, last) {
+				continue
+			}
 			rep.Environments = append(rep.Environments, AppEnvironmentReporting{Environment: env, Status: reportingState(now, seen), LastSeenAt: seen})
 		}
 		slices.SortFunc(rep.Environments, func(a, b AppEnvironmentReporting) int { return cmp.Compare(a.Environment, b.Environment) })
@@ -361,7 +471,8 @@ func appReportings(rows []db.ListProjectAppHeartbeatsRow, now time.Time) map[uui
 				sdk.Versions = append(sdk.Versions, r.SdkVersion)
 			}
 			if sdkOutdated(r.SdkVersion, sdk.LatestVersion) {
-				sdk.OutdatedInstances += int(r.Instances)
+				// Only running instances: processes of earlier deploys are history.
+				sdk.OutdatedInstances += int(r.LiveInstances)
 			}
 		}
 		for _, sdk := range sdks {

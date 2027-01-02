@@ -2,7 +2,7 @@ import { formatCount, formatPerMinute } from "@/lib/consumers";
 import { bucketHrefs, exploreHrefFor } from "@/lib/explore";
 import { formatPercent, formatSpan, ratio } from "@/lib/format";
 import type { ReactNode } from "react";
-import type { EndpointTraffic, NamedApp, SavedView, TrafficPoint, TrafficSummary } from "@/lib/identity";
+import type { EndpointTraffic, NamedApp, QueryRange, SavedView, TrafficPoint, TrafficSummary } from "@/lib/identity";
 import {
   ENDPOINTS_LIMIT,
   ENDPOINTS_LOAD_FAILED,
@@ -14,7 +14,6 @@ import {
   type TrafficState,
   apdexRating,
   appName,
-  declaredLabel,
   appOptions,
   ariaSort,
   endpointHref,
@@ -26,7 +25,6 @@ import {
   trafficTotals,
   scopeText,
   sortEndpoints,
-  splitDeclared,
   trafficHref,
   TRAFFIC_HIDDEN_COLUMNS,
 } from "@/lib/traffic";
@@ -35,10 +33,10 @@ import { Pagination } from "../pagination/pagination";
 import { TrafficTimeline } from "./timeline";
 import { TrafficTotals } from "./totals";
 import { trafficChanges } from "@/lib/traffic-compare";
-import { meetsMetrics, metricText } from "@/lib/traffic-metrics";
+import { type MetricCond, impossibleMetrics, meetsMetrics, metricLabel, metricText } from "@/lib/traffic-metrics";
+import { statusText } from "@/lib/traffic-status";
 import { TrafficToolbar } from "./toolbar";
 import { FieldMenu } from "../explore/field-menu";
-import { DeclaredToggle } from "./declared-toggle";
 import { EndpointRowMenu, EndpointRowMenus } from "./row-menu";
 import "./traffic.css";
 import { ErrorState } from "../states";
@@ -110,15 +108,12 @@ export function TrafficView({
   // Every endpoint the API listed, paged here; the range and environment links leave `page` out,
   // so they start again at page 1, and a page past the end (the list shrank while live) clamps.
   // Sorted by the column in `?sort=&dir=` (#1001) before paging, so a page is a slice of the order.
-  // The routes an app declared without traffic (`discovered_only`) are not rows but one collapsed
-  // group under the table. Paths are narrowed by the Endpoint filter (sidebar, filter bar).
+  // Routes an app declared without traffic (`discovered_only`) are ordinary rows with zero counts.
+  // Paths are narrowed by the Endpoint filter (sidebar, filter bar).
   const sort = parseEndpointSort(params);
-  // The metric conditions (`?m=`, 4xx/5xx/p50/p95/p99) keep the rows that meet them; declared routes
-  // without traffic only show while none is set.
+  // The metric conditions (`?m=`, 4xx/5xx/p50/p95/p99) keep the rows that meet them.
   const metrics = q.metrics ?? [];
-  const split = splitDeclared(endpoints ?? []);
-  const active = metrics.length ? split.active.filter((ep) => meetsMetrics(ep, metrics)) : split.active;
-  const declared = metrics.length ? [] : split.declared;
+  const active = metrics.length ? (endpoints ?? []).filter((ep) => meetsMetrics(ep, metrics)) : (endpoints ?? []);
   const sorted = sortEndpoints(active, sort, (id) => appName(apps, id));
   const page = slicePage(sorted, parsePage(params));
   const sortHref = (key: EndpointSortKey) => hrefWithoutPage(trafficHref(project, {}), params, nextEndpointSort(sort, key));
@@ -131,7 +126,7 @@ export function TrafficView({
   // with the window's ends to fill in, keeping every other filter.
   const select = {
     page: trafficHref(project, { ...q, from: "__FROM__", to: "__TO__" }),
-    explore: exploreHrefFor(project, { range: q.range, env: q.env, app: q.app, method: q.method, path: q.path, from: "__FROM__", to: "__TO__" }),
+    explore: exploreHrefFor(project, { range: (q.last ?? q.range) as QueryRange, env: q.env, app: q.app, method: q.method, path: q.path, from: "__FROM__", to: "__TO__" }),
   };
   // Narrowed to one endpoint without a row, as one excluded from metrics is: its settings stay in reach.
   const alone = q.method && q.path && apps?.length ? (
@@ -201,12 +196,16 @@ export function TrafficView({
                 {/* Only this scrolls (as Supabase's Unified Logs): the toolbar, chart and stats stay put. */}
                 <div className="tr-scroll">
                 {active.length === 0 ? (
-                  <p className="tr-empty" role="status">
-                    {metrics.length ? <>No endpoints in {scope} where {metrics.map(metricText).join(" and ")}.</> : <>No endpoints with requests in {scope}.</>}
-                  </p>
+                  metrics.length ? (
+                    <MetricsHideAll project={project} q={q} metrics={metrics} endpoints={endpoints.length} scope={scope} />
+                  ) : (
+                    <p className="tr-empty" role="status">
+                      No endpoints with requests in {scope}.
+                    </p>
+                  )
                 ) : null}
-                {active.length > 0 || declared.length > 0 ? (
-                  <EndpointsTable project={project} q={q} endpoints={page.rows} apps={appColumn} sort={sort} sortHref={sortHref} total={total} declared={declared} scope={scope} settings={Boolean(apps?.length)} />
+                {active.length > 0 ? (
+                  <EndpointsTable project={project} q={q} endpoints={page.rows} apps={appColumn} sort={sort} sortHref={sortHref} total={total} settings={Boolean(apps?.length)} />
                 ) : null}
                 {endpoints.length >= ENDPOINTS_LIMIT ? <p className="tr-cap">The {formatCount(ENDPOINTS_LIMIT)} busiest endpoints are listed.</p> : null}
                 </div>
@@ -222,55 +221,29 @@ export function TrafficView({
 }
 
 /**
- * The routes an app declared without traffic in the range (#1003), the endpoints table's last
- * group so their zero counts never read like fast endpoints: a header row (DeclaredToggle: chevron,
- * title, count, why they're here) that shows their rows in the table's own columns (method,
- * endpoint and app with their ⋯ menus), each marked "No requests". Folded at first.
+ * The table when its number conditions (`?m=`) leave no endpoint: how many endpoints the scope has,
+ * which conditions none of them meets, any the Status filter makes impossible (a 5xx count above 0
+ * while only 2xx–3xx are counted), and a link that takes the conditions out. The chart and totals
+ * above don't use these conditions, so they still count the scope's requests.
  */
-function DeclaredRoutes({ project, q, routes, apps, scope }: { project: string; q: TrafficState; routes: EndpointTraffic[]; apps: NamedApp[] | null; scope: string }) {
-  // Method, Endpoint, App (when shown) and the eight number columns.
-  const span = (apps ? 3 : 2) + 8;
-  const target = "tr-declared-rows";
+function MetricsHideAll({ project, q, metrics, endpoints, scope }: { project: string; q: TrafficState; metrics: MetricCond[]; endpoints: number; scope: string }) {
+  const impossible = impossibleMetrics(q.status, metrics);
+  const n = `${formatCount(endpoints)} ${endpoints === 1 ? "endpoint has" : "endpoints have"}`;
   return (
-    <>
-      <tbody className="tr-declared">
-        <tr>
-          <td colSpan={span} className="tr-declared__cell">
-            <DeclaredToggle target={target} count={routes.length} lead={`Your apps declared these, but none was called in ${scope}.`} />
-          </td>
-        </tr>
-      </tbody>
-      <tbody id={target} className="tr-declared__rows" aria-label={declaredLabel(routes.length)} hidden>
-        {routes.map((ep) => {
-          const method = ep.method.toUpperCase();
-          const app = ep.app_id || q.app;
-          return (
-            <tr key={`${ep.app_id} ${ep.method} ${ep.path}`} className="tr-row">
-              <td className="tr-method has-menu" data-label="Method">
-                <span>{method}</span>
-                <FieldMenu label="Method" shown={method} actions={[{ label: `Show only ${method}`, icon: "filter", href: trafficHref(project, { ...q, method }) }]} />
-              </td>
-              <td className="tr-ep has-menu" data-label="Endpoint">
-                <a className="tr-ep__link" href={endpointHref(project, ep, { ...q, app })} title="Open it in Explore">
-                  <code>{ep.path}</code>
-                </a>
-                <span className="tr-ep__acts">
-                  <FieldMenu label="Endpoint" shown={`${method} ${ep.path}`} actions={[{ label: "Open it in Explore", icon: "explore", href: endpointHref(project, ep, { ...q, app }) }]} />
-                </span>
-              </td>
-              {apps ? (
-                <td className="tr-app" data-label="App" data-col="app">
-                  <span title={appName(apps, ep.app_id)}>{appName(apps, ep.app_id)}</span>
-                </td>
-              ) : null}
-              <td colSpan={8} className="tr-declared__none">
-                No requests
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </>
+    <div className="tr-empty tr-empty--box" role="status">
+      <p className="tr-empty__title">
+        {n} requests in {scope}, but none where {metrics.map(metricText).join(" and ")}.
+      </p>
+      {impossible.map((c) => (
+        <p key={c.field} className="tr-empty__why">
+          {metricLabel(c.field)} is always 0 here: Status only counts {statusText(q.status)}.
+        </p>
+      ))}
+      <p className="tr-empty__why">The chart and totals above don’t use these conditions; they only narrow the table.</p>
+      <Link className="tr-empty__link" href={trafficHref(project, { ...q, metrics: [] })}>
+        Show all {formatCount(endpoints)} {endpoints === 1 ? "endpoint" : "endpoints"}
+      </Link>
+    </div>
   );
 }
 
@@ -296,16 +269,11 @@ function EndpointsTable({
   sort,
   sortHref,
   total,
-  declared = [],
-  scope = "",
   settings = false,
 }: {
   project: string;
   q: TrafficState;
   endpoints: EndpointTraffic[];
-  /** Routes declared without traffic, folded under the rows (DeclaredRoutes). */
-  declared?: EndpointTraffic[];
-  scope?: string;
   /** Whether rows carry their endpoint's settings (row-menu.tsx); they need the project's apps. */
   settings?: boolean;
   /** The page's requests, for each row's share bar. */
@@ -347,7 +315,7 @@ function EndpointsTable({
           // The row's requests in Explore (#977): this endpoint of the row's app, in the page's scope.
           const method = ep.method.toUpperCase();
           const drill = (s: { status?: string; latency_min?: number }) =>
-            exploreHrefFor(project, { range: q.range, env: q.env, app: ep.app_id || q.app, method: ep.method, path: ep.path, status: q.status, consumer_id: q.consumer, from: q.from, to: q.to, ...s });
+            exploreHrefFor(project, { range: (q.last ?? q.range) as QueryRange, env: q.env, app: ep.app_id || q.app, method: ep.method, path: ep.path, status: q.status, consumer_id: q.consumer, from: q.from, to: q.to, ...s });
           // An error count under a status filter counts only the codes the filter holds.
           const errors = (cls: "4xx" | "5xx") => drill({ status: q.status?.split(",").filter((t) => t[0] === cls[0]).join(",") || cls });
           return (
@@ -428,7 +396,6 @@ function EndpointsTable({
           );
         })}
       </tbody>
-      {declared.length > 0 ? <DeclaredRoutes project={project} q={q} routes={declared} apps={apps} scope={scope} /> : null}
     </table>
   );
 }

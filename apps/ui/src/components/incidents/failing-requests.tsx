@@ -399,7 +399,6 @@ export function FailingRequests({ project, samples, apps, environment, tz, logs:
               id={drawer}
               row={null}
               inList={false}
-              link={exploreUrl(project, { range: "24h", ...around, conds: [], id: drawer })}
               api={{ conds: [], setConds: (conds) => router.push(toExplore(conds)), setWindow: (from, to) => router.push(toExplore([], { from, to })) }}
               onClose={() => setDrawer(null)}
               onMove={() => {}}

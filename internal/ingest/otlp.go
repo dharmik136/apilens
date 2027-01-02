@@ -124,6 +124,13 @@ func (e *Edge) otlpRequest(w http.ResponseWriter, r *http.Request, signal string
 		return p, c, 0, false
 	}
 	body, aerr := e.readBody(w, r)
+	if aerr == nil && c.json {
+		// hexIDsToBase64 decodes every object of the document.
+		aerr = e.checkJSONObjects(body)
+	}
+	if aerr == nil && !c.json && otlpWireOver(body, maxOTLPRecords) {
+		aerr = &apiError{status: http.StatusRequestEntityTooLarge, Detail: fmt.Sprintf("at most %d records, and %d resource and scope groups, per export", maxOTLPRecords, maxOTLPRecords)}
+	}
 	if aerr != nil {
 		e.otlpFail(w, c, signal, aerr)
 		return p, c, 0, false
@@ -265,7 +272,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 		e.otlpFail(w, c, signal, &apiError{status: http.StatusRequestEntityTooLarge, Detail: fmt.Sprintf("at most %d spans per export", maxOTLPRecords)})
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	if aerr := e.admit(r.Context(), p, total, size, t); aerr != nil {
 		e.rejectRecords(r.Context(), p.ProjectID, signal, resourceIdents(resources), t)
@@ -284,6 +291,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	var reqRows []pipeline.RequestRow
 	payloadCaps := map[uuid.UUID]int{}
 	rds := e.redactors(p.ProjectID)
+	filters := e.matcher(r.Context(), p.ProjectID)
 	var rejected int64
 	for i, rs := range req.GetResourceSpans() {
 		ri := resources[i]
@@ -305,7 +313,7 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 				}
 				row.ProjectID, row.AppID = p.ProjectID, appID
 				rows = append(rows, row)
-				if req, ok := serverRequest(row, otlpPayload(sp.GetAttributes())); ok {
+				if req, ok := serverRequest(row, otlpPayload(sp.GetAttributes())); ok && !e.filterRequestRow(filters, &req) {
 					red, aerr := rds.get(r.Context(), appID)
 					if aerr != nil {
 						e.otlpFail(w, c, signal, aerr)
@@ -352,6 +360,10 @@ func (e *Edge) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	// otlp_requests.go); like exception logs they are not counted as records.
 	if len(reqRows) > 0 {
 		stampResponseFingerprints(reqRows)
+		// Spike protection limits their capture like the SDKs' (spike.go).
+		if e.spikeLimited(r.Context(), w, p.ProjectID, len(rows)) {
+			e.limitRequestRows(reqRows, t)
+		}
 		if err := e.sink.SubmitRequests(r.Context(), reqRows); err != nil {
 			e.otlpFail(w, c, signal, e.submitError(err))
 			return
@@ -424,6 +436,7 @@ func spanRow(sp *tracepb.Span, ri resourceInfo, now time.Time) (row pipeline.Spa
 		Status:        st,
 		StatusCode:    statusCode,
 		Attributes:    attrs,
+		AttrNumber:    otlpNumbers(sp.GetAttributes(), attrs),
 		Release:       release(ri.release),
 		Commit:        commit(ri.commit),
 		StatusMessage: truncate(strings.TrimSpace(sp.GetStatus().GetMessage()), maxSpanStatusMessageChars),
@@ -626,7 +639,7 @@ func (e *Edge) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 		e.otlpFail(w, c, signal, &apiError{status: http.StatusRequestEntityTooLarge, Detail: fmt.Sprintf("at most %d log records per export", maxOTLPRecords)})
 		return
 	}
-	t := tally{}
+	t := newTally(signal, p.ProjectID)
 	defer e.flushStats(r.Context(), t)
 	if aerr := e.admit(r.Context(), p, total, size, t); aerr != nil {
 		e.rejectRecords(r.Context(), p.ProjectID, signal, resourceIdents(resources), t)

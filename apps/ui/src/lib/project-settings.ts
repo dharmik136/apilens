@@ -25,6 +25,7 @@ export const PROJECT_SECTIONS: readonly ProjectSection[] = [
   { slug: "stats", label: "Stats", group: "Project", summary: "What the project sent, what was lost on the way, the quota and how long data is kept." },
   { slug: "integrations", label: "Integrations", group: "Project", summary: "The repository this project deploys from." },
   { slug: "capture", label: "Capture", group: "Processing", summary: "What each app's SDKs capture and send." },
+  { slug: "inbound-filters", label: "Inbound filters", group: "Processing", summary: "Requests dropped at the ingest edge: health checks, bots, localhost, your paths and IPs." },
   { slug: "privacy", label: "Security & Privacy", group: "Processing", summary: "Fields masked at the ingest edge before anything is stored." },
   { slug: "alerts", label: "Notification channels", group: "Alerting", summary: "Where alert notifications go." },
   { slug: "detectors", label: "Detectors", group: "Alerting", summary: "Built-in checks that open Incidents without a rule." },

@@ -35,6 +35,10 @@ export const SIGN_IN_NOTICES: Record<string, Omit<SignInNotice, "code">> = {
     tone: "error",
     text: "That provider account has no verified email. Verify it with the provider, or sign in with an email code.",
   },
+  browser_mismatch: {
+    tone: "warn",
+    text: "That sign-in was started in another browser. Open the link in the browser where you started, or sign in again here.",
+  },
   oauth_denied: { tone: "info", text: "Google sign-in was cancelled. Try again, or use another way to sign in." },
   account_deleting: {
     tone: "warn",
@@ -43,6 +47,10 @@ export const SIGN_IN_NOTICES: Record<string, Omit<SignInNotice, "code">> = {
   sso_required: {
     tone: "info",
     text: "Your organization requires single sign-on. Sign in through your company’s identity provider.",
+  },
+  sso_account_not_linked: {
+    tone: "error",
+    text: "Your account isn’t part of this organization yet. Sign in another way, then ask an owner to invite you.",
   },
 };
 

@@ -167,7 +167,7 @@ func (q *Queries) GetProjectApp(ctx context.Context, arg GetProjectAppParams) (G
 
 const listAppEnvironmentsLastSeen = `-- name: ListAppEnvironmentsLastSeen :many
 SELECT environment, max(last_seen_at)::timestamptz AS last_seen_at,
-       count(*) FILTER (WHERE last_seen_at >= $1)::int AS live_instances
+       count(*) FILTER (WHERE ended_at IS NULL AND last_seen_at >= $1)::int AS live_instances
 FROM app_instances
 WHERE app_id = $2
 GROUP BY environment
@@ -186,7 +186,7 @@ type ListAppEnvironmentsLastSeenRow struct {
 }
 
 // The last heartbeat of an app per environment, and how many of its
-// instances were seen since @since.
+// running instances were seen since @since.
 func (q *Queries) ListAppEnvironmentsLastSeen(ctx context.Context, arg ListAppEnvironmentsLastSeenParams) ([]ListAppEnvironmentsLastSeenRow, error) {
 	rows, err := q.db.Query(ctx, listAppEnvironmentsLastSeen, arg.Since, arg.AppID)
 	if err != nil {
@@ -271,27 +271,37 @@ func (q *Queries) ListAppInstanceEvents(ctx context.Context, arg ListAppInstance
 }
 
 const listProjectAppHeartbeats = `-- name: ListProjectAppHeartbeats :many
-SELECT app_id, environment, sdk_name, sdk_version, max(last_seen_at)::timestamptz AS last_seen_at,
-       count(*)::int AS instances
+SELECT app_id, environment, sdk_name, sdk_version, release, max(last_seen_at)::timestamptz AS last_seen_at,
+       count(*)::int AS instances,
+       (count(*) FILTER (WHERE ended_at IS NULL AND last_seen_at >= $1::timestamptz))::int AS live_instances
 FROM app_instances
-WHERE project_id = $1
-GROUP BY app_id, environment, sdk_name, sdk_version
-ORDER BY app_id, environment, sdk_name, sdk_version
+WHERE project_id = $2
+GROUP BY app_id, environment, sdk_name, sdk_version, release
+ORDER BY app_id, environment, sdk_name, sdk_version, release
 `
 
-type ListProjectAppHeartbeatsRow struct {
-	AppID       uuid.UUID
-	Environment string
-	SdkName     string
-	SdkVersion  string
-	LastSeenAt  time.Time
-	Instances   int32
+type ListProjectAppHeartbeatsParams struct {
+	LiveAfter time.Time
+	ProjectID uuid.UUID
 }
 
-// The last heartbeat of every app of a project per environment and SDK
-// version, for the Apps overview: one read for all the apps.
-func (q *Queries) ListProjectAppHeartbeats(ctx context.Context, projectID uuid.UUID) ([]ListProjectAppHeartbeatsRow, error) {
-	rows, err := q.db.Query(ctx, listProjectAppHeartbeats, projectID)
+type ListProjectAppHeartbeatsRow struct {
+	AppID         uuid.UUID
+	Environment   string
+	SdkName       string
+	SdkVersion    string
+	Release       string
+	LastSeenAt    time.Time
+	Instances     int32
+	LiveInstances int32
+}
+
+// The last heartbeat of every app of a project per environment, SDK version
+// and release, for the Apps overview: one read for all the apps. live_instances
+// counts the instances still running that sent a heartbeat at or after
+// live_after.
+func (q *Queries) ListProjectAppHeartbeats(ctx context.Context, arg ListProjectAppHeartbeatsParams) ([]ListProjectAppHeartbeatsRow, error) {
+	rows, err := q.db.Query(ctx, listProjectAppHeartbeats, arg.LiveAfter, arg.ProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -304,8 +314,10 @@ func (q *Queries) ListProjectAppHeartbeats(ctx context.Context, projectID uuid.U
 			&i.Environment,
 			&i.SdkName,
 			&i.SdkVersion,
+			&i.Release,
 			&i.LastSeenAt,
 			&i.Instances,
+			&i.LiveInstances,
 		); err != nil {
 			return nil, err
 		}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectFormat, exceptionLog, exceptionLogs, frameLocation, parseException, parseJava, parseNode, parsePython, splitHeader } from "./stack-trace";
+import { detectFormat, exceptionLog, exceptionLogs, frameLocation, newestFirst, parseException, parseJava, parseNode, parsePython, splitHeader } from "./stack-trace";
 
 const PY_CHAIN = `Traceback (most recent call last):
   File "/app/shop/payments.py", line 6, in pay
@@ -189,5 +189,46 @@ describe("parseException", () => {
   it("formats a frame location", () => {
     expect(frameLocation({ fn: "pay", file: "a.py", line: 3, code: "", inApp: true })).toBe("a.py:3 in pay");
     expect(frameLocation({ fn: "", file: "node:x", line: null, code: "", inApp: false })).toBe("node:x");
+  });
+});
+
+describe("newestFirst", () => {
+  const lib = (fn: string) => ({ fn, file: "/site-packages/x.py", line: 1, code: "x", inApp: false });
+  const app = (fn: string) => ({ fn, file: "main.py", line: 9, code: "y", inApp: true });
+  it("puts Python's last frame first and leaves Node and Java alone", () => {
+    const frames = [lib("a"), app("b"), lib("c")];
+    expect(newestFirst(frames, "python").map((f) => f.fn)).toEqual(["c", "b", "a"]);
+    expect(newestFirst(frames, "java").map((f) => f.fn)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("Python 3.13 statements over several lines", () => {
+  const PY313 = `Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/fastapi/routing.py", line 212, in run_endpoint_function
+    return await dependant.call(
+    ...<3 lines>...
+    )
+  File "/usr/local/lib/python3.13/site-packages/anyio/to_thread.py", line 56, in run_sync
+    return await get_async_backend().run_sync_in_worker_thread(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/usr/local/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2779, in run_sync_in_worker_thread
+    return await future
+           ^^^^^^^^^^^^
+  File "/app/main.py", line 144, in flaky_checkout
+    raise PaymentGatewayError("payment gateway timed out after 3 retries")
+main.PaymentGatewayError: payment gateway timed out after 3 retries
+`;
+  it("keeps each frame's lines as its code, drops the carets, and reports no stray rows", () => {
+    const [b] = parseException(PY313).blocks;
+    expect(b.frames.map((f) => f.note ?? null)).toEqual([null, null, null, null]);
+    expect(b.frames[0].code).toBe("return await dependant.call(\n...<3 lines>...\n)");
+    expect(b.frames[1].code).toBe("return await get_async_backend().run_sync_in_worker_thread(\n    func, args, abandon_on_cancel=abandon_on_cancel, limiter=limiter\n)");
+    expect(b.frames[2].code).toBe("return await future");
+    expect(b.frames[3]).toMatchObject({ fn: "flaky_checkout", line: 144, inApp: true });
+    expect(b.type).toBe("main.PaymentGatewayError");
   });
 });

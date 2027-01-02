@@ -172,7 +172,11 @@ organization enforces single sign-on with `403 sso_required`, carrying the
 organization's `start_url` and the account's `email`, using the same
 `SSOEnforcement` check as the email start: a passkey never stands in for the
 identity provider (audited as `login.failed`, reason `sso_required`).
-Registration (`…/register/options`, `…/register/verify`) requires a session.
+Registration (`…/register/options`, `…/register/verify`) requires a session
+signed in less than `identity.sensitive_action_max_age` ago
+(`authz.RequireRecentAuth`, `reauth_required` otherwise): a passkey is a
+second factor that skips TOTP at sign-in and survives "sign out everywhere",
+so a stolen session must not be able to add one.
 
 Security settings manage the signed-in user's passkeys
 (`internal/controlplane/identity/passkeys.go`, `internal/controlplane/identity/passkey/manage.go`):
@@ -207,8 +211,11 @@ guesses cannot exceed the cap. A wrong code or backup code answers
 step of the last accepted code is kept in `user_totp.last_used_step`, and a
 code of that step or an earlier one answers `code_used` (a replay). Every
 refusal counts as an attempt; the fifth one answers `too_many_attempts` and
-deletes the token, so the sign-in starts over. An unknown, expired or used
-token answers `invalid_token`. A used backup code gets `used_at`, and the answer then carries
+deletes the token, so the sign-in starts over. Exchanges are also limited
+per user across all their pre-auth tokens (`second_factor_per_user`, 429
+`rate_limited`): anyone with the first factor can mint fresh tokens, so the
+per-token cap alone would not stop a brute force of the 6-digit code. An
+unknown, expired or used token answers `invalid_token`. A used backup code gets `used_at`, and the answer then carries
 `backup_codes_remaining` so the UI can remind people to make new ones; on success
 the token is deleted (single use), the session keeps the first step's
 `remember` and `next`, and `login.succeeded` records `method` (the first
@@ -340,16 +347,22 @@ connection lists them. It is rate-limited per IP
 handoff mechanics as social sign-in (`internal/controlplane/identity/sso.go`). The
 provider's endpoints come from OIDC discovery on the connection's `issuer`
 (cached per issuer); the redirect URI registered with it is
-`{issuer}/api/v1/auth/sso/{org}/callback`. Start takes `next`, `remember`
-and `login_hint` (forwarded to the provider), is rate-limited per IP
+`{issuer}/api/v1/auth/sso/{org}/callback`. Start takes `next`, `remember`,
+`login_hint` (forwarded to the provider) and the required `binding` (see
+below), is rate-limited per IP
 (`oauth_start_per_ip`) and answers 404 for an organization without a
 connection. The callback decrypts the client secret (AES-GCM under the
 identity key-encryption key, bound to the org id), verifies the `id_token`
 (signature, issuer, audience = client ID, expiry, nonce) and reads `email`:
-an explicit `email_verified: false` is `oauth_email_unverified`, and an email
-outside the connection's `domains` (or at a public mailbox provider) is
-`forbidden`. The user is found by email or created (`source: sso`) and joins
-the org with `default_role` if not already a member (just-in-time; the
+`email_verified` must be `true` (false or absent is `oauth_email_unverified`),
+and an email outside the connection's `domains` that the organization has
+verified by DNS (or at a public mailbox provider) is `forbidden`. The user is
+found by email or created (`source: sso`). An account that already exists is
+only signed in when it is a member of the connection's organization;
+otherwise the callback redirects with `sso_account_not_linked` and the
+account is left untouched, so an organization's provider cannot take over an
+account made some other way (#1278). A new user joins the org with
+`default_role` (just-in-time; the
 membership and its `membership.upserted` outbox row commit together). The
 session has `amr: ["sso"]` (or the sign-in answers `2fa_required`), the
 connection's `last_login_at` is set, and `login.succeeded` is audited with
@@ -357,6 +370,25 @@ connection's `last_login_at` is set, and `login.succeeded` is audited with
 those domains (`POST /auth/email/start`) answers 403 `sso_required` with the
 org's `start_url`, and social sign-in redirects to
 `/sign-in?error=sso_required`.
+
+Every browser sign-in is bound to the browser that started it (login CSRF
+guard, #1278 M5). The UI never links straight to a start endpoint: it goes
+through its own `GET /auth/start?to=<start url>`, which keeps a random nonce
+in the httpOnly, `SameSite=Lax` cookie `apilens_signin_binding` (30
+minutes, reused while it lives so parallel tabs share it) and
+redirects to the start URL with `binding=<base64url SHA-256 of the nonce>`.
+Google and SSO start refuse a missing or malformed `binding`
+(`invalid_request`); it rides in the sign-in state into the handoff, and
+`POST /auth/handoff` takes `{code, binding: <nonce>}` and answers 403
+`browser_mismatch` (the code is spent either way) unless the nonce hashes to
+it. So a handoff code an attacker got from their own sign-in cannot sign a
+victim into the attacker's account: the victim's browser holds a different
+nonce, and `/auth/callback` (and `POST /api/auth/handoff`) sends it to
+`/sign-in?error=browser_mismatch`.
+The magic link (`/verify?token=`, `POST /auth/email/verify-link`) is not
+bound: sign-in emails carry only the 6-digit code, and the only link issuer
+is the operator CLI (`apilens user magic-link`), whose link has no starting
+browser by design.
 
 Owners manage the connection with `GET/PUT/DELETE /api/v1/orgs/{slug}/sso`
 (api role, `internal/controlplane/api/sso.go`, `orgs.SSOConnections`). The
@@ -367,7 +399,22 @@ Reads also return the `redirect_uri` to register with the provider and the
 the connection since it was created (a `login.succeeded` with `method: sso`
 and the org's `org_id`, also after a second factor) or it answers
 `sso_untested`; a domain another organization already enforces answers
-`sso_domain_taken`. `POST …/sso/test` runs discovery on a given `issuer` (or
+`sso_domain_taken`. A domain newly listed on the connection must be verified
+by DNS first (`domain_not_owned`); domains listed before verification existed
+stay, but the sign-in, the SSO lookup and enforcement ignore them until they
+are verified.
+
+**Domain verification.** An organization's email domains
+(`allowed_domains`, Organization settings) start pending, each with a random
+token. An owner or admin adds a TXT record `apilens-verification=<token>` on
+the domain itself and calls `POST /api/v1/orgs/{slug}/domains/{domain}/verify`,
+which looks the record up (5 s timeout, rate-limited per user) and marks the
+domain verified (`org_domain_verifications`, migration 00093). At most one
+organization holds a domain verified; verifying takes it off the lists and
+SSO connections of organizations that only claimed it (audited as
+`org.domain_verified` with `released_from`). Only a verified domain can be
+used for SSO or keeps another organization from listing it
+(`domain_taken`). `POST …/sso/test` runs discovery on a given `issuer` (or
 the saved one) and reports the provider's metadata, or `ok: false` with
 `unreachable`, `bad_status`, `invalid_document`, `issuer_mismatch` or
 `missing_endpoints`. Changes are audited as `sso.updated` / `sso.deleted`.
@@ -548,7 +595,9 @@ Some API operations need a sign-in less than
 `identity.sensitive_action_max_age` (10 min) old, like GitHub's sudo mode
 (D12 in #753): creating and rotating an API key, deleting and restoring a
 project, renaming its slug, granting, changing and removing a project role,
-and changing the default access. `authz.RequireRecentAuth(api, maxAge)` (beside
+and changing the default access; in identity, registering a passkey and
+starting an email change.
+`authz.RequireRecentAuth(api, maxAge)` (beside
 `RequireProject` in `internal/controlplane/authz/require.go`) compares the access token's
 `auth_time` with the clock and answers `reauth_required` (403) when the
 sign-in is older, or when the token has no `auth_time` (issued before the
@@ -623,8 +672,7 @@ SHA-256 is stored. Lifetime is `identity.refresh_token_ttl` (30 days) with
 | `identity.access_token_ttl` | `15m` |
 | `identity.refresh_token_ttl` / `refresh_token_ttl_short` | `720h` / `24h` |
 | `identity.email_code_ttl` / `email_code_max_attempts` | `15m` / `5` |
-| `identity.dev_email_code` (`APILENS_IDENTITY__DEV_EMAIL_CODE`) | empty. **DEV ONLY.** Six digits that every sign-in email uses instead of a random code, so testers need no inbox. Issued through the normal path (stored hashed, 15 min expiry, single use, attempt and rate limits, email still sent). Refused at startup unless `public_ui_url` is on localhost or `identity.non_production` is true; a WARN is logged at startup (never the code) |
-| `identity.non_production` (`APILENS_IDENTITY__NON_PRODUCTION`) | `false`. Declares a shared dev or test deployment non-production; required for `dev_email_code` off localhost. Never set it in production |
+| `identity.dev_email_code` (`APILENS_IDENTITY__DEV_EMAIL_CODE`) | empty. **DEV ONLY.** Six digits that every sign-in email uses instead of a random code, so testers need no inbox. Issued through the normal path (stored hashed, 15 min expiry, single use, attempt and rate limits, email still sent). Refused at startup unless `public_ui_url` is on localhost or a loopback address, with no override: on any reachable server a known code lets anyone sign in as anyone. A WARN is logged at startup (never the code) |
 | `identity.pre_auth_ttl` | `5m` |
 | `identity.recovery_delay` | `24h` |
 | `identity.sensitive_action_max_age` | `10m` |
@@ -712,10 +760,15 @@ Implemented by `internal/controlplane/identity/email_change.go` and
    change of the user stops working. It answers `invalid_request` when the
    address is already the user's, and `email_taken` (409) when another active
    account has it. This is the one place identity reveals that an address is
-   in use, and only to a signed-in user changing their own email.
+   in use, and only to a signed-in user changing their own email. It needs a
+   recent sign-in (`reauth_required` otherwise), so a stolen session cannot
+   move the account, and is limited per user (`email_change_per_user`) and per
+   new address (`email_start_per_email`), so it cannot bomb an address.
 2. `POST /api/v1/users/me/email/confirm` `{code}` checks the code against the
    user's pending change (`invalid_code`, `code_expired`,
-   `too_many_attempts` as for sign-in codes). On success it sets the new
+   `too_many_attempts` as for sign-in codes), limited per user
+   (`email_change_per_user`) and per pending address (`code_verify_per_email`,
+   the same bucket as sign-in code checks). On success it sets the new
    email (verified), signs out every session except the current one (reason
    `email_changed`), retires outstanding sign-in emails to the old address,
    sends a `security_change` alert (`email_changed`) to the old address and
@@ -991,6 +1044,7 @@ Rules:
 | `passkey_already_registered` | 409 Conflict | This passkey is already registered. Use another authenticator. |
 | `passkey_gone` | 410 Gone | This passkey was already removed. Refresh the page. |
 | `oauth_state_mismatch` | 400 Bad Request | Sign-in couldn't be completed. Start again. |
+| `browser_mismatch` | 403 Forbidden | Open this link in the browser where you started signing in. |
 | `oauth_email_unverified` | 403 Forbidden | Your account with this provider has no verified email. Verify it there, or sign in with email. |
 | `oauth_identity_gone` | 410 Gone | This account was already disconnected. Refresh the page. |
 | `invite_expired` | 410 Gone | This invitation has expired. Ask for a new one. |
@@ -1008,14 +1062,17 @@ Rules:
 | `not_enabled` | 409 Conflict | Two-factor authentication is off. |
 | `reauth_required` | 403 Forbidden | For your security, sign in again to continue. |
 | `email_taken` | 409 Conflict | Another account already uses this email address. |
-| `account_exists` | 409 Conflict | You already have an account. Sign in instead. |
+| `account_exists` | 409 Conflict | You already have an account. Sign in instead. (No longer answered by email start since #1278 L8; kept for clients that handle it.) |
 | `account_deleting` | 409 Conflict | This account is scheduled for deletion on {delete_after}. Restore it to keep using it. |
 | `slug_taken` | 409 Conflict | That URL is taken. Try one of the suggestions. |
 | `recovery_not_ready` | 409 Conflict | Account recovery is still in its waiting period. Try again in {retry_after} seconds, or cancel it if you didn't ask for it. |
 | `slug_immutable` | 409 Conflict | This URL can't be changed yet. |
 | `domain_not_allowed` | 400 Bad Request | Public email domains like gmail.com can't be added. Use your company's domain. |
 | `domain_not_verified` | 422 Unprocessable Entity | A domain can only be added by a member whose own verified email is at it. |
-| `domain_taken` | 409 Conflict | Another active organization already allows joining with this domain. |
+| `domain_taken` | 409 Conflict | Another organization has already verified this domain. |
+| `domain_not_owned` | 422 Unprocessable Entity | Verify the domain with a DNS TXT record in Organization settings before using it for single sign-on. |
+| `domain_txt_not_found` | 422 Unprocessable Entity | The domain has no TXT record with this organization's verification value yet. DNS changes can take a while to show up. |
+| `domain_in_use` | 409 Conflict | Single sign-on uses this domain. Remove it from the connection first. |
 | `last_owner` | 409 Conflict | An organization needs at least one owner. Make someone else an owner first. |
 | `member_gone` | 410 Gone | This person is no longer a member. Refresh the page. |
 | `api_key_gone` | 410 Gone | This API key no longer exists. Refresh the page. |
@@ -1029,6 +1086,7 @@ Rules:
 | `sso_not_configured` | 409 Conflict | Single sign-on isn't set up for this organization yet. |
 | `sso_untested` | 409 Conflict | Sign in through single sign-on at least once before you enforce it, so nobody gets locked out. |
 | `sso_domain_taken` | 409 Conflict | Another organization already requires single sign-on for this domain. |
+| `sso_account_not_linked` | 403 Forbidden | The account with this email isn't a member of this organization, so single sign-on can't open it. Sign in another way, then ask an owner to invite you. |
 | `forbidden` | 403 Forbidden | You don't have permission to do that. |
 | `not_found` | 404 Not Found | We couldn't find that, or you don't have access to it. |
 | `authz_unavailable` | 503 Service Unavailable | We couldn't check your permissions. Try again in {retry_after} seconds. |
@@ -1058,3 +1116,4 @@ an unknown `?reason=` shows nothing. The copy lives in
 | `?error=account_deleting` | Sign-in to an account in its deletion grace period | This account is scheduled for deletion, so it can't sign in. Contact support to restore it. |
 | `?error=oauth_denied` | Google callback, consent declined | Google sign-in was cancelled. Try again, or use another way to sign in. |
 | `?error=sso_required` | Email or Google sign-in on an SSO-enforced domain | Your organization requires single sign-on. Sign in through your company's identity provider. |
+| `?error=sso_account_not_linked` | SSO callback for an existing account outside the organization | Your account isn't part of this organization yet. Sign in another way, then ask an owner to invite you. |

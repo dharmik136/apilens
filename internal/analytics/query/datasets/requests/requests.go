@@ -75,8 +75,9 @@ func Extracted(key string) bool {
 const LevelExpr = "multiIf(status_code >= 500, 'error', status_code >= 400, 'warning', 'success')"
 
 // Dataset returns the requests dataset. catalog lists the extracted fields
-// (api_request_fields); nil accepts them without listing them.
-func Dataset(catalog schema.Catalog) schema.Dataset {
+// (api_request_fields), attrs the custom request attributes (attr.<key>);
+// nil accepts them without listing them.
+func Dataset(catalog, attrs schema.Catalog) schema.Dataset {
 	return schema.Dataset{
 		Name:        Name,
 		Label:       "API requests",
@@ -100,7 +101,7 @@ func Dataset(catalog schema.Catalog) schema.Dataset {
 			Ops:         extractedOps,
 			Match:       schema.MatchExtracted,
 			Catalog:     catalog,
-		}},
+		}, schema.AttributePattern(attrs)},
 	}
 }
 
@@ -121,7 +122,7 @@ var requestFields = []schema.Field{
 		Key: "consumer", Label: "Consumer", Description: "The consumer the SDK identified: its id or its name.",
 		Synonyms: []string{"customer", "client", "user", "consumer_id"}, Type: schema.TypeString, Ops: textOps, Match: schema.MatchTextAny,
 		Columns: []string{"consumer_id", "consumer_name"}, Group: "consumer_id", Select: "consumer_id",
-		Facet: &schema.Facet{Value: "consumer_id", Label: "any(consumer_name)", NonEmpty: "consumer_id != ''", Search: "(consumer_id ILIKE ? OR consumer_name ILIKE ?)"},
+		Facet: &schema.Facet{Value: "consumer_id", Label: "argMaxIf(consumer_name, timestamp, consumer_name != '')", NonEmpty: "consumer_id != ''", Search: "(consumer_id ILIKE ? OR consumer_name ILIKE ?)"},
 	},
 	{Key: "consumer_name", Label: "Consumer name", Description: "The consumer's name the SDK reported.", Type: schema.TypeString, Select: "consumer_name"},
 	{

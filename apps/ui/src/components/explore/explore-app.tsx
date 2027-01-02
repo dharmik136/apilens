@@ -38,10 +38,13 @@ import { download, ExportMenu } from "./export-dialog";
 import { filterActions } from "./field-actions";
 import { FieldMenu } from "./field-menu";
 import { FacetPanel, useFieldCounts } from "./facets";
+import { PageFilters } from "./page-filters";
+import { TimeRangeFilter } from "./time-range";
 import { ScopeSelect } from "./scope-select";
 import { LogTable } from "./log-table";
 import { PillBar } from "./pill-bar";
 import { RequestDrawer, RequestPanel } from "./request-panel";
+import { requestPageUrl } from "@/lib/request-detail";
 import { Shortcuts } from "./shortcuts";
 import { Tip } from "./tip";
 import { FACETS_ACTIONS_ID, FACETS_SLOT_ID } from "./slots";
@@ -551,11 +554,6 @@ export function ExploreApp({
                 onSaveNew={() => setSaveOpen(true)}
               />
             </h1>
-            {/* App and Environment, the two scopes most read by: the same filter as their facets. */}
-            <div className="exr-scopes" role="group" aria-label="Scope">
-              <ScopeSelect project={project} query={q} field="app" onChange={setConds} refresh={refresh} />
-              <ScopeSelect project={project} query={q} field="env" onChange={setConds} refresh={refresh} environments={environments} />
-            </div>
             <div className="exr-head__end" ref={toolsEnd} role="toolbar" aria-label="Explore actions">
               <SaveView
                 surface={viewSurface}
@@ -603,8 +601,8 @@ export function ExploreApp({
               </Tip>
             </div>
           </div>
-          {/* The filter row (Figma 219:6911): the sidebar toggle, a hairline, then the filter bar:
-              the time pill, the condition pills, "Add filter…" and Clear. */}
+          {/* The filter row (Figma 219:6911): the sidebar toggle, a hairline, then the page
+              filters (app, environment, time range) and the filter box (Figma 3.31 Filter bar). */}
           <div className="exr-tools" role="toolbar" aria-label="Explore">
             <div className="exr-side">
               <Tip label={narrow ? "Show filters" : facetsHidden ? "Show filters" : "Hide filters"}>
@@ -622,6 +620,11 @@ export function ExploreApp({
               </Tip>
             </div>
             <span className="exr-divider" aria-hidden="true" />
+            <PageFilters>
+              <ScopeSelect project={project} query={q} field="app" onChange={setConds} refresh={refresh} />
+              <ScopeSelect project={project} query={q} field="env" onChange={setConds} refresh={refresh} environments={environments} />
+              <TimeRangeFilter query={q} onRange={setRange} />
+            </PageFilters>
             <div className="exr-filter">
               <PillBar project={project} query={q} conds={q.conds} onChange={setConds} onRange={setRange} inputRef={filterInput} />
             </div>
@@ -681,6 +684,7 @@ export function ExploreApp({
                 moreFailed={moreFailed}
                 onLoadMore={loadMore}
                 onOpen={onRow}
+                rowHref={(r) => (r.id ? requestPageUrl(project, r.id) : null)}
                 openId={q.id ?? null}
                 selected={selected}
                 onSelect={onSelect}
@@ -711,7 +715,6 @@ export function ExploreApp({
             id={q.id}
             row={openRow}
             inList={openRow !== null || rows === null}
-            link={exploreUrl(project, q)}
             api={filterApi}
             onClose={closeRequest}
             onMove={move}

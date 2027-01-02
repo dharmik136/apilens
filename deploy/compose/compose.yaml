@@ -63,6 +63,8 @@ x-apilens-env: &apilens-env
   APILENS_VALKEY__ADDR: valkey:6379
   APILENS_VALKEY__PASSWORD: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
   APILENS_SINK__MODE: direct
+  # Batches ClickHouse cannot take wait here and are replayed once it is back.
+  APILENS_SINK__SPOOL_DIR: /var/lib/apilens/spool
   APILENS_OTEL__ENDPOINT: ${APILENS_OTEL_ENDPOINT:-}
   # Identity (see .env.example). public_ui_url and the default WebAuthn origin
   # follow the dashboard URL.
@@ -75,10 +77,9 @@ x-apilens-env: &apilens-env
   APILENS_IDENTITY__REFRESH_TOKEN_TTL_SHORT: ${APILENS_IDENTITY__REFRESH_TOKEN_TTL_SHORT:-24h}
   APILENS_IDENTITY__EMAIL_CODE_TTL: ${APILENS_IDENTITY__EMAIL_CODE_TTL:-15m}
   # DEV ONLY, off unless set in .env: every sign-in email carries this code
-  # (six digits). Refused unless the public URL is on localhost or
-  # APILENS_IDENTITY__NON_PRODUCTION=true. Never set either in production.
+  # (six digits). Refused unless the public URL is on localhost or a
+  # loopback address. Never set it on a server others can reach.
   APILENS_IDENTITY__DEV_EMAIL_CODE: ${APILENS_IDENTITY__DEV_EMAIL_CODE:-}
-  APILENS_IDENTITY__NON_PRODUCTION: ${APILENS_IDENTITY__NON_PRODUCTION:-false}
   APILENS_IDENTITY__EMAIL_CODE_MAX_ATTEMPTS: ${APILENS_IDENTITY__EMAIL_CODE_MAX_ATTEMPTS:-5}
   APILENS_IDENTITY__PRE_AUTH_TTL: ${APILENS_IDENTITY__PRE_AUTH_TTL:-5m}
   APILENS_IDENTITY__RECOVERY_DELAY: ${APILENS_IDENTITY__RECOVERY_DELAY:-24h}
@@ -344,6 +345,8 @@ services:
       <<: *apilens-env
     ports:
       - "${APILENS_BIND_ADDR:+${APILENS_BIND_ADDR}:}${APILENS_INGEST_PORT:-8080}:8080"
+    volumes:
+      - apilens-spool:/var/lib/apilens/spool
     tmpfs:
       - /tmp:size=64m
     depends_on:
@@ -420,6 +423,7 @@ services:
     logging: *logging
 
 volumes:
+  apilens-spool:
   postgres-data:
   clickhouse-data:
   clickhouse-logs:

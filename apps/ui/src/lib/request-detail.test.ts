@@ -16,7 +16,10 @@ import {
   utf8Bytes,
   levelTone,
   markerSegments,
+  drawerTabs,
   moveTab,
+  readDrawerTab,
+  requestPageUrl,
   offsetMs,
   contentTypeOf,
   parseBody,
@@ -267,10 +270,25 @@ describe("small readers", () => {
   it("moves between tabs with arrows, Home and End", () => {
     expect(moveTab("ArrowRight", "request")).toBe("response");
     expect(moveTab("ArrowRight", "response")).toBe("timeline");
-    expect(moveTab("ArrowLeft", "request")).toBe("raw");
-    expect(moveTab("End", "timeline")).toBe("raw");
-    expect(moveTab("Home", "raw")).toBe("request");
-    expect(moveTab("Enter", "raw")).toBeNull();
+    expect(moveTab("ArrowLeft", "request")).toBe("services");
+    expect(moveTab("End", "request")).toBe("services");
+    expect(moveTab("Home", "services")).toBe("request");
+    expect(moveTab("Enter", "response")).toBeNull();
+    const withExc = drawerTabs(1);
+    expect(withExc).toEqual(["request", "response", "exception", "timeline", "services"]);
+    expect(moveTab("ArrowRight", "response", withExc)).toBe("exception");
+    expect(moveTab("ArrowRight", "exception", withExc)).toBe("timeline");
+    expect(drawerTabs(0)).toEqual(["request", "response", "timeline", "services"]);
+  });
+
+  it("reads a tab from a link, and builds a request's page link", () => {
+    expect(readDrawerTab("exception")).toBe("exception");
+    expect(readDrawerTab("timeline")).toBe("timeline");
+    expect(readDrawerTab(["response", "request"])).toBe("response");
+    expect(readDrawerTab("raw")).toBeUndefined();
+    expect(readDrawerTab(undefined)).toBeUndefined();
+    expect(requestPageUrl("shop", "MTc_x-1")).toBe("/project/shop/requests/MTc_x-1");
+    expect(requestPageUrl("my shop", "a/b", "response")).toBe("/project/my%20shop/requests/a%2Fb?tab=response");
   });
 
   it("encodes the Route Handler path", () => {

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono, Space_Grotesk } from "next/font/google";
 import { headers } from "next/headers";
 import { Agentation } from "agentation";
+import { SidebarScript } from "@/components/sidebar-script";
 import { SignInRecorder } from "@/components/sign-in-recorder";
 import { ThemeProvider } from "@/components/theme-provider";
 import { NONCE_HEADER } from "@/lib/security-headers";
@@ -23,6 +24,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en" suppressHydrationWarning className={`${sans.variable} ${mono.variable} ${wordmark.variable}`}>
       <body>
+        <SidebarScript nonce={nonce} />
         <ThemeProvider nonce={nonce}>
           {children}
           <SignInRecorder />

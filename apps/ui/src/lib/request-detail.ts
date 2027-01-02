@@ -5,32 +5,51 @@
 import type { RequestDetail, RequestDetailRead, TraceLog, TraceSpan } from "./identity";
 import { zoneLabel, zonedParts } from "./time-zone";
 
-/** The drawer's tabs, in order. */
+/** The drawer's tabs, in order. Exception is there only when the request raised one (drawerTabs). */
 export const DRAWER_TABS = [
   { slug: "request", label: "Request" },
   { slug: "response", label: "Response" },
+  { slug: "exception", label: "Exception" },
   { slug: "timeline", label: "Timeline" },
   { slug: "services", label: "Services" },
-  { slug: "raw", label: "Raw" },
 ] as const;
 export type DrawerTab = (typeof DRAWER_TABS)[number]["slug"];
 
+/** The tabs a request's drawer shows: all of them, without Exception when it raised none. */
+export function drawerTabs(exceptions: number): DrawerTab[] {
+  return DRAWER_TABS.map((t) => t.slug).filter((s) => s !== "exception" || exceptions > 0);
+}
+
 /** The tab after `current` for a key (arrows wrap, Home and End jump), or null for other keys. */
-export function moveTab(key: string, current: DrawerTab): DrawerTab | null {
-  const i = DRAWER_TABS.findIndex((t) => t.slug === current);
-  const n = DRAWER_TABS.length;
+export function moveTab(key: string, current: DrawerTab, tabs: readonly DrawerTab[] = drawerTabs(0)): DrawerTab | null {
+  const i = Math.max(0, tabs.indexOf(current));
+  const n = tabs.length;
   switch (key) {
     case "ArrowRight":
-      return DRAWER_TABS[(i + 1) % n].slug;
+      return tabs[(i + 1) % n];
     case "ArrowLeft":
-      return DRAWER_TABS[(i - 1 + n) % n].slug;
+      return tabs[(i - 1 + n) % n];
     case "Home":
-      return DRAWER_TABS[0].slug;
+      return tabs[0];
     case "End":
-      return DRAWER_TABS[n - 1].slug;
+      return tabs[n - 1];
     default:
       return null;
   }
+}
+
+/** A tab from a link (`?tab=`), or undefined when it names none of them. */
+export function readDrawerTab(v: string | string[] | undefined | null): DrawerTab | undefined {
+  const t = Array.isArray(v) ? v[0] : v;
+  return DRAWER_TABS.find((x) => x.slug === t)?.slug;
+}
+
+/**
+ * A request's own page: `/project/{slug}/requests/{id}`, with `?tab=` when one is asked for. It is
+ * the link Copy link gives, and where Full page, middle-click and links from other pages go.
+ */
+export function requestPageUrl(project: string, id: string, tab?: DrawerTab): string {
+  return `/project/${encodeURIComponent(project)}/requests/${encodeURIComponent(id)}${tab ? `?tab=${tab}` : ""}`;
 }
 
 /** The Route Handler the drawer reads: `GET /api/projects/{slug}/requests/{id}`. */

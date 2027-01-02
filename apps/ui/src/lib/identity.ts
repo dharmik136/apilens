@@ -691,6 +691,23 @@ export interface InvitationPreview {
    * is but isn't verified yet, `other` for another address. Absent when signed out.
    */
   viewer?: "invitee" | "unverified" | "other";
+  /** Signed out only: what the invitee has to do to sign in. */
+  sign_in?: InviteSignIn;
+  /** With `sign_in: "sso"`: where that single sign-on starts. */
+  sso_start_url?: string;
+}
+
+/**
+ * How a signed-out invitee signs in: `join` just their name (new, link emailed in the last 15
+ * minutes), `code` a name and an emailed code, `existing` a code to their account, `restore` the
+ * same for an account scheduled for deletion, `sso` their organization's single sign-on.
+ */
+export type InviteSignIn = "join" | "code" | "existing" | "restore" | "sso";
+
+/** `POST /auth/invitations/{token}/join`: a session, or the wait after emailing a code. */
+export interface InvitationJoined {
+  session?: SignInResult;
+  retry_after?: number;
 }
 
 /** `POST /auth/invitations/{token}/accept` (#282). */
@@ -791,9 +808,23 @@ export interface Org {
   name: string;
   role: OrgRole;
   allowed_domains?: string[];
+  /** `allowed_domains` in order with their DNS verification (#1278). */
+  domains?: OrgDomain[];
   project_count?: number;
   member_count?: number;
   created_at?: string;
+}
+
+/**
+ * A listed email domain and its DNS proof. Only a verified domain can be used for SSO or keeps
+ * other organizations from listing it.
+ */
+export interface OrgDomain {
+  domain: string;
+  verified: boolean;
+  verified_at?: string;
+  /** The TXT record value to add on the domain itself (`apilens-verification=…`). */
+  txt_record?: string;
 }
 
 /** `PATCH /orgs/{slug}` (#279): omitted fields are left unchanged. */
@@ -3503,7 +3534,8 @@ export type AppRejectionReason =
   | "app_limit"
   | "app_rate_limit"
   | "invalid_app_name"
-  | "unknown_app";
+  | "unknown_app"
+  | "environment_not_allowed";
 
 /** One app name and reason of `GET /projects/{slug}/app-rejections`. */
 export interface AppRejection {
@@ -3556,12 +3588,37 @@ export interface AppEnvironmentReporting {
   last_seen_at: string;
 }
 
+/** A release an app's live instances run in one environment (`GET /traffic/apps`). */
+export interface AppRunningRelease {
+  environment: string;
+  /** Empty when the instances sent no release. */
+  release: string;
+  live_instances: number;
+}
+
 /** Whether an app's SDKs are reporting, as `GET /traffic/apps` says it (get-app-status without the instances). */
 export interface AppTrafficReporting {
   status: AppReporting;
   last_seen_at: string | null;
   environments: AppEnvironmentReporting[] | null;
   sdks: AppSdk[] | null;
+  /** Running instances that sent a heartbeat in the last 2 minutes (absent from older servers). */
+  live_instances?: number;
+  releases?: AppRunningRelease[] | null;
+}
+
+/** Today's (UTC) records of an app that did not arrive: refused by the edge, dropped by its SDKs. */
+export interface AppIngestToday {
+  accepted: number;
+  /** Refused for any reason: inbound filters and each retry of a batch included. */
+  rejected: number;
+  /** The part of `rejected` the project's inbound filters dropped on purpose (health checks, bots). */
+  filtered?: number;
+  /** `rejected` by reason, most records first; empty when the store keeps no reasons. */
+  rejected_by_reason?: { reason: string; records: number }[] | null;
+  sdk_dropped: number;
+  /** The reason behind most drops, as the SDKs name it; empty without drops. */
+  drop_reason: string;
 }
 
 /** One app of `GET /traffic/apps` (the Apps overview): its totals, the window before, a sparkline and its reporting state. */
@@ -3585,6 +3642,8 @@ export interface AppTraffic {
   reporting?: AppTrafficReporting;
   /** The worst Severity of the app's open or acknowledged Incidents; null without one. */
   open_incident_severity?: IncidentSeverity | null;
+  /** Absent when the install keeps no ingest counters. */
+  ingest_today?: AppIngestToday;
 }
 
 /** `GET /traffic/apps`: every active app of the project at once. */
@@ -3745,6 +3804,8 @@ export interface QuotaUsage {
   /** `bytes_today / bytes_per_day`; null when bytes are unlimited. */
   bytes_today_ratio: number | null;
   rejected_today: number;
+  /** Request records stored today as base records only (spike protection); they count as accepted. */
+  limited_today: number;
 }
 
 /** `GET /projects/{slug}/usage?days=`: oldest day first; 503 when the install keeps no counters. */
@@ -4198,6 +4259,44 @@ export interface PutPrivacyPolicyRequest {
   mask_body_fields: string[];
 }
 
+/** Records each inbound filter dropped over the last `days` UTC days, summed over the project's apps. */
+export interface InboundFilteredCounts {
+  days: number;
+  health_checks: number;
+  bots: number;
+  localhost: number;
+  paths: number;
+  ips: number;
+}
+
+/** `GET|PUT /projects/{slug}/inbound-filters`: request records the ingest edge drops before storing them. */
+export interface InboundFilters {
+  /** Drop requests to /health, /healthz, /ready, /ping and the like. */
+  health_checks: boolean;
+  /** Drop requests from crawlers and uptime monitors, by user agent. */
+  bots: boolean;
+  /** Drop requests from 127.0.0.0/8 and ::1. */
+  localhost: boolean;
+  /** Path globs: `*` within a segment, `**` across. */
+  paths: string[] | null;
+  /** Client IPs or CIDR ranges, canonical. */
+  ips: string[] | null;
+  /** Null when the filters were never saved (the defaults apply). */
+  updated_at: string | null;
+  /** The user (id) who last saved them; null if never saved or that user is gone. */
+  updated_by: string | null;
+  /** Null when the install keeps no ingest counters. */
+  filtered: InboundFilteredCounts | null;
+}
+
+export interface PutInboundFiltersRequest {
+  health_checks: boolean;
+  bots: boolean;
+  localhost: boolean;
+  paths: string[];
+  ips: string[];
+}
+
 // Endpoint detail (#571, #572, #573), read by the endpoint page (#593). Shapes as in
 // api/openapi/apilens.v1.json; the path is the route template, sent as one encoded segment.
 
@@ -4583,7 +4682,7 @@ export function createClient(config: ClientConfig) {
       request<SignInResult>("POST", "/auth/email/verify", { ...o, body }),
     emailVerifyLink: (body: { token: string; remember?: boolean }, o?: CallOptions) =>
       request<SignInResult>("POST", "/auth/email/verify-link", { ...o, body }),
-    handoff: (body: { code: string }, o?: CallOptions) =>
+    handoff: (body: { code: string; binding: string }, o?: CallOptions) =>
       request<SignInResult>("POST", "/auth/handoff", { ...o, body }),
     twoFactorExchange: (body: TwoFactorExchangeRequest, o?: CallOptions) =>
       request<TwoFactorExchangeResult>("POST", "/auth/2fa/exchange", { ...o, body }),
@@ -4666,6 +4765,10 @@ export function createClient(config: ClientConfig) {
     // api: invitations --------------------------------------------------------------------
     invitationLookup: (token: string, o?: CallOptions) =>
       request<InvitationPreview>("GET", `/auth/invitations/${seg(token)}`, o),
+    invitationJoin: (token: string, body: { first_name?: string; last_name?: string; remember?: boolean }, o?: CallOptions) =>
+      request<InvitationJoined>("POST", `/auth/invitations/${seg(token)}/join`, { ...o, body }),
+    invitationVerify: (token: string, body: { code: string; remember?: boolean }, o?: CallOptions) =>
+      request<SignInResult>("POST", `/auth/invitations/${seg(token)}/verify`, { ...o, body }),
     invitationAccept: (token: string, o: Authed) =>
       request<InvitationAccepted>("POST", `/auth/invitations/${seg(token)}/accept`, o),
 
@@ -4683,6 +4786,9 @@ export function createClient(config: ClientConfig) {
     updateOrg: (slug: string, body: UpdateOrgRequest, o: Authed) =>
       request<Org>("PATCH", `/orgs/${seg(slug)}`, { ...o, body }),
     deleteOrg: (slug: string, o: Authed) => request<void>("DELETE", `/orgs/${seg(slug)}`, o),
+    // Looks up the domain's TXT record: `domain_txt_not_found` until it shows up, `domain_taken` when another org verified it.
+    verifyOrgDomain: (slug: string, domain: string, o: Authed) =>
+      request<Org>("POST", `/orgs/${seg(slug)}/domains/${seg(domain)}/verify`, o),
     createOrg: (body: CreateOrgRequest, o: Authed) =>
       request<Org>("POST", "/orgs", { ...o, body }),
     restoreOrg: (slug: string, o: Authed) => request<Org>("POST", `/orgs/${seg(slug)}/restore`, o),
@@ -5127,6 +5233,12 @@ export function createClient(config: ClientConfig) {
       request<PrivacyPolicy>("GET", `/projects/${seg(projectSlug)}/privacy-policy`, o),
     putPrivacyPolicy: (projectSlug: string, body: PutPrivacyPolicyRequest, o: Authed) =>
       request<PrivacyPolicy>("PUT", `/projects/${seg(projectSlug)}/privacy-policy`, { ...o, body }),
+
+    // api: project inbound filters -----------------------------------------------------------
+    getInboundFilters: (projectSlug: string, o: Authed) =>
+      request<InboundFilters>("GET", `/projects/${seg(projectSlug)}/inbound-filters`, o),
+    putInboundFilters: (projectSlug: string, body: PutInboundFiltersRequest, o: Authed) =>
+      request<InboundFilters>("PUT", `/projects/${seg(projectSlug)}/inbound-filters`, { ...o, body }),
 
     // query: request log exports (#579) -----------------------------------------------------
     createRequestExport: (projectSlug: string, body: ExportFilterBody, o: Authed) =>

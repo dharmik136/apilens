@@ -28,14 +28,16 @@ type IngestStatus struct {
 	Quota    IngestQuota `json:"quota" doc:"Ingest limits that apply to the project."`
 }
 
-// IngestQuota is the per-project ingest limit set (ingest.quota.*). Ingest
-// answers 429 with Retry-After once a limit is reached.
+// IngestQuota is the ingest limit set of a project: its own limits
+// (projects.quota_*) where set, else the install defaults (ingest.quota.*).
+// Ingest answers 429 with Retry-After once a limit is reached.
 type IngestQuota struct {
 	RecordsPerMinute int64 `json:"records_per_minute" doc:"Records (requests, logs, spans, deploys) accepted per minute; 0 means unlimited."`
 	BytesPerDay      int64 `json:"bytes_per_day" doc:"Decompressed ingest body bytes accepted per day; 0 means unlimited."`
 }
 
-// WithQuota sets the ingest limits ingest-status reports.
+// WithQuota sets the install's default ingest limits, which ingest-status
+// and project usage report for a project that sets none of its own.
 func (s *Service) WithQuota(q config.QuotaConfig) *Service {
 	s.quota = IngestQuota{RecordsPerMinute: q.RecordsPerMinute, BytesPerDay: q.BytesPerDay}
 	return s
@@ -71,13 +73,18 @@ func (s *Service) ingestStatus(ctx context.Context, _ *ingestStatusInput) (*inge
 	if !ok {
 		return nil, identity.Err(identity.CodeUnauthenticated)
 	}
-	qctx, cancel := queryCtx(ctx)
+	qctx, cancel := s.queryCtx(ctx)
 	defer cancel()
-	out := &ingestStatusOutput{Body: IngestStatus{Quota: s.quota}}
+	out := &ingestStatusOutput{}
 	first, last, err := s.requestHours(qctx, t.ProjectID)
 	if err != nil {
 		return nil, internalError("ingest status", err)
 	}
+	quota, err := s.projectQuota(ctx, t.ProjectID)
+	if err != nil {
+		return nil, internalError("project quotas", err)
+	}
+	out.Body.Quota = quota
 	hourAgo := s.now().UTC().Add(-time.Hour)
 	if last.After(hourAgo) {
 		last = hourAgo

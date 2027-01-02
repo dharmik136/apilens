@@ -327,7 +327,7 @@ describe("operations", () => {
     ["POST", "/auth/email/start", (c) => c.emailStart({ email: "a@b.co", intent: "signin" })],
     ["POST", "/auth/email/verify", (c) => c.emailVerify({ email: "a@b.co", code: "123456" })],
     ["POST", "/auth/email/verify-link", (c) => c.emailVerifyLink({ token: "t" })],
-    ["POST", "/auth/handoff", (c) => c.handoff({ code: "h" })],
+    ["POST", "/auth/handoff", (c) => c.handoff({ code: "h", binding: "n" })],
     ["POST", "/auth/2fa/exchange", (c) => c.twoFactorExchange({ pre_auth_token: "p", code: "1" })],
     ["POST", "/auth/2fa/pending", (c) => c.twoFactorPending({ pre_auth_token: "p" })],
     ["POST", "/auth/2fa/trusted", (c) => c.twoFactorTrusted({ pre_auth_token: "p", trusted_browser_token: "b" })],
@@ -439,6 +439,12 @@ describe("operations", () => {
       "PUT",
       "/projects/{slug}/privacy-policy",
       (c) => c.putPrivacyPolicy("a/b?c", { mask_query_params: [], mask_headers: [], mask_body_fields: [] }, authed),
+    ],
+    ["GET", "/projects/{slug}/inbound-filters", (c) => c.getInboundFilters("a/b?c", authed)],
+    [
+      "PUT",
+      "/projects/{slug}/inbound-filters",
+      (c) => c.putInboundFilters("a/b?c", { health_checks: true, bots: true, localhost: false, paths: [], ips: [] }, authed),
     ],
     ["GET", "/projects/{project}/alerts/health-checks", (c) => c.listHealthChecks("a/b?c", authed)],
     [
