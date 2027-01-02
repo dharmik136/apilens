@@ -221,7 +221,7 @@ func TestUpdateOrgPassesOnlySetFields(t *testing.T) {
 
 func TestVerifyOrgDomain(t *testing.T) {
 	svc := &fakeOrgs{}
-	resp := newOrgsAPI(t, svc, uuid.New()).Post(OrgsPath+"/acme/domains/Acme.IO/verify")
+	resp := newOrgsAPI(t, svc, uuid.New()).Post(OrgsPath + "/acme/domains/Acme.IO/verify")
 	if resp.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", resp.Code, resp.Body)
 	}
@@ -259,7 +259,7 @@ func TestVerifyOrgDomainErrors(t *testing.T) {
 		{orgs.ErrNotFound, http.StatusNotFound, "not_found"},
 		{orgs.ErrForbidden, http.StatusForbidden, "forbidden"},
 	} {
-		resp := newOrgsAPI(t, &fakeOrgs{verifyErr: tc.err}, uuid.New()).Post(OrgsPath+"/acme/domains/acme.dev/verify")
+		resp := newOrgsAPI(t, &fakeOrgs{verifyErr: tc.err}, uuid.New()).Post(OrgsPath + "/acme/domains/acme.dev/verify")
 		var p struct {
 			Code string `json:"code"`
 		}
@@ -268,7 +268,7 @@ func TestVerifyOrgDomainErrors(t *testing.T) {
 			t.Errorf("%v: %d %s", tc.err, resp.Code, resp.Body)
 		}
 	}
-	if resp := newOrgsAPI(t, &fakeOrgs{}, uuid.Nil).Post(OrgsPath+"/acme/domains/acme.dev/verify"); resp.Code != http.StatusUnauthorized {
+	if resp := newOrgsAPI(t, &fakeOrgs{}, uuid.Nil).Post(OrgsPath + "/acme/domains/acme.dev/verify"); resp.Code != http.StatusUnauthorized {
 		t.Errorf("signed out: %d", resp.Code)
 	}
 }

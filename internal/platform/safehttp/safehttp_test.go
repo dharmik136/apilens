@@ -33,7 +33,11 @@ func TestNewClient(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	if _, err := NewClient(false, time.Second).Get(srv.URL); !errors.Is(err, ErrBlockedAddress) {
+	blocked, err := NewClient(false, time.Second).Get(srv.URL)
+	if err == nil {
+		_ = blocked.Body.Close()
+	}
+	if !errors.Is(err, ErrBlockedAddress) {
 		t.Fatalf("loopback with guard: err = %v, want ErrBlockedAddress", err)
 	}
 	c := NewClient(true, time.Second)

@@ -71,7 +71,7 @@ type OrgDetail struct {
 	Org
 	AllowedDomains   []string    `json:"allowed_domains" doc:"Email domains (lower-case hostnames) the organization has claimed, used by SSO. They do not let anyone join on their own."`
 	Domains          []OrgDomain `json:"domains" doc:"allowed_domains in the same order, each with its DNS verification."`
-	RequireTwoFactor bool     `json:"require_two_factor" doc:"Whether members must have two-factor authentication (an authenticator app or a passkey). A member without it signs in to a session that can only set it up, and nobody can turn it off or remove their last factor."`
+	RequireTwoFactor bool        `json:"require_two_factor" doc:"Whether members must have two-factor authentication (an authenticator app or a passkey). A member without it signs in to a session that can only set it up, and nobody can turn it off or remove their last factor."`
 }
 
 // ListOrgsInput is the request of GET /api/v1/orgs.

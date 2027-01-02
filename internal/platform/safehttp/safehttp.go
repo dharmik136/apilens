@@ -56,5 +56,5 @@ func PublicAddr(a netip.Addr) bool {
 		a.IsInterfaceLocalMulticast() || a.IsMulticast() || a.IsUnspecified() {
 		return false
 	}
-	return !(a.Is4() && cgnat.Contains(a))
+	return !a.Is4() || !cgnat.Contains(a)
 }

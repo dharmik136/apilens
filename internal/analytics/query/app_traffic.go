@@ -81,13 +81,13 @@ type AppRunningRelease struct {
 // AppIngestToday is how much of an app's data did not arrive today (UTC): records the ingest
 // edge refused and records its SDKs dropped before sending.
 type AppIngestToday struct {
-	Accepted   int64  `json:"accepted" doc:"Records stored today."`
-	Rejected   int64  `json:"rejected" doc:"Records refused today for any reason, inbound filters (filtered) and retried batches included; see rejected_by_reason."`
-	Filtered   int64  `json:"filtered" doc:"The part of rejected the project's inbound filters dropped on purpose (health checks, bots, ...): not a problem to fix."`
+	Accepted int64 `json:"accepted" doc:"Records stored today."`
+	Rejected int64 `json:"rejected" doc:"Records refused today for any reason, inbound filters (filtered) and retried batches included; see rejected_by_reason."`
+	Filtered int64 `json:"filtered" doc:"The part of rejected the project's inbound filters dropped on purpose (health checks, bots, ...): not a problem to fix."`
 	// RejectedByReason splits rejected; empty when the counter store keeps no reasons.
 	RejectedByReason []RejectedRecords `json:"rejected_by_reason" doc:"rejected split by reason (records_per_minute, bytes_per_day, key_records_per_minute, invalid, storage_unavailable, filtered_*, an app or environment refusal code), most records first. A batch the SDK retries counts once per attempt."`
-	SDKDropped int64  `json:"sdk_dropped" doc:"Records the app's SDKs dropped today before sending, every signal and reason."`
-	DropReason string `json:"drop_reason" doc:"The reason behind most of sdk_dropped, as the SDKs name it (queue_full, retries_exhausted, ...); empty without drops."`
+	SDKDropped       int64             `json:"sdk_dropped" doc:"Records the app's SDKs dropped today before sending, every signal and reason."`
+	DropReason       string            `json:"drop_reason" doc:"The reason behind most of sdk_dropped, as the SDKs name it (queue_full, retries_exhausted, ...); empty without drops."`
 }
 
 // AppReporting is whether an app's SDKs are reporting, as get-app-status says it, without the
