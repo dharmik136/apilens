@@ -135,8 +135,7 @@ func otlpWireOver(body []byte, limit int) bool {
 	groups, records := 0, 0
 	// each calls f with the payload of every length-delimited field num of
 	// msg; false stops the walk.
-	var each func(msg []byte, num protowire.Number, f func([]byte) bool) bool
-	each = func(msg []byte, num protowire.Number, f func([]byte) bool) bool {
+	each := func(msg []byte, num protowire.Number, f func([]byte) bool) bool {
 		for len(msg) > 0 {
 			n, typ, l := protowire.ConsumeTag(msg)
 			if l < 0 {

@@ -72,7 +72,7 @@ func TestAlertRuleWebhookEndToEnd(t *testing.T) {
 		t.Skip("APILENS_E2E_BASE_URL / _MAILPIT_URL / _WEBHOOK_CERT / _WEBHOOK_KEY not set; see compose.ci.yaml")
 	}
 	c := authClient{t: t, base: base}
-	run := fmt.Sprintf("e2e%d", time.Now().UnixNano())
+	run := fmt.Sprintf("e2e-run-%d", time.Now().UnixNano())
 	secret := "e2e-only-" + run
 	hook, deliveries := webhookReceiver(t, certFile, keyFile)
 
